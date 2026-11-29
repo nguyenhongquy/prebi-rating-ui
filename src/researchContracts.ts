@@ -154,7 +154,7 @@ export interface AnalyticsContainer {
   rejection?: AnalyticsRejection | null
   source_schema_version: string
   source_model_version: string
-  source_commit?: string
+  source_commit: string
   uncertainty_explanations?: Record<string, unknown> | null
   segment_edit_history?: unknown[]
 }
@@ -212,6 +212,7 @@ function brandId<T>(value: string): T {
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ATTEMPT_ID = /^[A-Za-z0-9._:-]{1,128}$/
+const G1_BACKEND_COMMIT = '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98'
 
 function browserRandomUUID(): string {
   if (!globalThis.crypto?.randomUUID) throw new Error('UUID generation is unavailable in this browser environment.')
@@ -294,6 +295,9 @@ function validateEventPayload(event: ResearchEvent): void {
     if (details !== null && details !== undefined) requireThat(typeof details.preparation_method === 'string', 'reflection_prepared requires preparation_method.')
   } else if (type === 'feedback_requested') {
     requireThat(typeof details?.attempt_id === 'string' && ATTEMPT_ID.test(details.attempt_id), 'feedback_requested requires attempt_id.')
+    const reference = details.confirmed_analytics_reference as Record<string, unknown> | undefined
+    requireThat(reference?.type === 'analytics' && reference.revision === 0 && reference.state === 'confirmed',
+      'feedback_requested requires a confirmed analytics reference.')
   } else if (type === 'analytics_requested' || type === 'analytics_succeeded' || type === 'analytics_failed' || type === 'analytics_interrupted'
     || type === 'feedback_succeeded' || type === 'feedback_failed' || type === 'feedback_interrupted') {
     if (details !== null && details !== undefined) {
@@ -322,21 +326,84 @@ function validateAnalyticsState(session: ResearchSession): void {
   if (session.analytics) {
     requireThat(session.analytics.source_schema_version === '1.0.0', 'Unsupported ReflectionAnalytics schema version.')
     if (session.analytics.source_commit !== undefined) {
-      requireThat(session.analytics.source_commit === 'e90662838134803e89fdca11e4fe9a3b0dcff0bf', 'ReflectionAnalytics source commit is unsupported.')
+      requireThat(session.analytics.source_commit === G1_BACKEND_COMMIT, 'ReflectionAnalytics source commit is unsupported.')
     }
     const validateAnalyticsEnvelope = (artifact: unknown, label: string) => {
       requireThat(typeof artifact === 'object' && artifact !== null, `${label} analytics must be an object.`)
       requireThat(getReflectionAnalyticsValidator()(artifact as Record<string, unknown>), `Invalid backend ${label} ReflectionAnalytics artifact.`)
-      const preparation = artifact as { document: { document_id: string; segments: Array<{ text: string; order: number }> }; analysis: unknown }
-      requireThat(preparation.document.document_id === session.reflection_id, `${label} analytics document_id must match the session reflection_id.`)
-      const segments = [...preparation.document.segments].sort((a, b) => a.order - b.order)
-      requireThat(segments.every((segment, index) => segment.order === index), `${label} analytics segment order must be complete and source-ordered.`)
-      const joined = segments.map(segment => segment.text).join('')
-      requireThat(joined === session.prepared_text || segments.map(segment => segment.text).join('\n') === session.prepared_text,
-        `${label} analytics prepared text must match the session prepared_text.`)
+      const analytics = artifact as {
+        document_id: string
+        original_text: string
+        document_text: string
+        state: 'original' | 'working' | 'confirmed'
+        metadata: unknown
+        next_segment_number: number
+        segments: Array<{
+          segment_id: string
+          text: string
+          char_offset_start: number
+          char_offset_end: number
+          order: number
+          scope: 'in_scope' | 'out_of_scope' | 'uncertain'
+          scope_confidence: 'confirmed' | 'uncertain'
+          scope_explanation: string | null
+          boundary_uncertainty: string | null
+          process_labels: Array<{ label: string; confidence: 'confirmed' | 'uncertain'; explanation: string | null }>
+          edit_history: Array<{ before: unknown[]; after: unknown[]; operation: string }>
+        }>
+      }
+      requireThat(analytics.document_id === session.reflection_id, `${label} analytics document_id must match the session reflection_id.`)
+      requireThat(analytics.original_text === session.prepared_text, `${label} analytics original_text must match the immutable prepared baseline.`)
+      const metadata = analytics.metadata as { schema_version: string; codebook_version: string }
+      const semver = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:[-+][0-9A-Za-z.-]+)?$/
+      requireThat(semver.test(metadata.schema_version) && semver.test(metadata.codebook_version),
+        'Analytics schema and codebook versions must use semantic versioning.')
+      if (label === 'original') {
+        requireThat(analytics.state === 'original', 'Original analytics state must be original.')
+        requireThat(analytics.document_text === analytics.original_text, 'Original analytics document_text must match original_text.')
+        requireThat(analytics.segments.every(segment => (segment.edit_history ?? []).length === 0), 'Original analytics cannot contain lecturer edits.')
+      } else {
+        requireThat(['working', 'confirmed'].includes(analytics.state), 'Reviewed analytics must be working or confirmed.')
+      }
+      const seenIds = new Set<string>()
+      let cursor = 0
+      let maximumSegmentNumber = 0
+      for (let index = 0; index < analytics.segments.length; index++) {
+        const segment = analytics.segments[index]
+        requireThat(!seenIds.has(segment.segment_id), 'Segment IDs must be unique.')
+        seenIds.add(segment.segment_id)
+        maximumSegmentNumber = Math.max(maximumSegmentNumber, Number(segment.segment_id.slice(1)))
+        requireThat(segment.order === index, 'Segments must be ordered and contiguous.')
+        requireThat(segment.char_offset_start === cursor && segment.char_offset_end > cursor, 'Segments must have contiguous offsets.')
+        const codePoints = Array.from(analytics.document_text)
+        requireThat(codePoints.slice(cursor, segment.char_offset_end).join('') === segment.text, 'Segment text must match document offsets.')
+        requireThat(new Set(segment.process_labels.map(item => item.label)).size === segment.process_labels.length, 'Process labels must be unique.')
+        if (segment.scope === 'uncertain') requireThat(segment.scope_confidence === 'uncertain' && !!segment.scope_explanation?.trim(), 'Uncertain scope requires an explanation.')
+        for (const labelItem of segment.process_labels) {
+          if (labelItem.confidence === 'uncertain') requireThat(!!labelItem.explanation?.trim(), 'Uncertain process labels require an explanation.')
+          else requireThat(labelItem.explanation == null, 'Confirmed process labels must not contain an explanation.')
+        }
+        for (const edit of segment.edit_history ?? []) {
+          requireThat(Array.isArray(edit.before) && edit.before.length > 0 && Array.isArray(edit.after) && edit.after.length > 0, 'Edit history requires before and after snapshots.')
+          for (const snapshot of [...edit.before, ...edit.after]) {
+            const snapshotId = (snapshot as { segment_id?: string }).segment_id
+            if (snapshotId) maximumSegmentNumber = Math.max(maximumSegmentNumber, Number(snapshotId.slice(1)))
+          }
+        }
+        cursor = segment.char_offset_end
+      }
+      requireThat(cursor === Array.from(analytics.document_text).length, 'Segments must cover the entire document text.')
+      requireThat(analytics.next_segment_number > maximumSegmentNumber, 'next_segment_number must exceed all used and retired segment IDs.')
     }
     validateAnalyticsEnvelope(session.analytics.original, 'original')
-    if (session.analytics.reviewed) validateAnalyticsEnvelope(session.analytics.reviewed, 'reviewed')
+    if (session.analytics.reviewed) {
+      validateAnalyticsEnvelope(session.analytics.reviewed, 'reviewed')
+      const original = session.analytics.original as { original_text: string; metadata: unknown }
+      const reviewed = session.analytics.reviewed as { original_text: string; metadata: unknown; state: string }
+      requireThat(reviewed.original_text === original.original_text, 'Reviewed analytics must preserve original_text.')
+      requireThat(JSON.stringify(reviewed.metadata) === JSON.stringify(original.metadata), 'Reviewed analytics must preserve original metadata.')
+      if (session.analytics.confirmed_at) requireThat(reviewed.state === 'confirmed', 'Confirmed analytics must reference a confirmed reviewed artifact.')
+    }
     if (session.analytics.rejection) {
       requireThat(session.stage === 'analytics_rejected', 'Rejected analytics must be in analytics_rejected stage.')
     }
@@ -592,7 +659,7 @@ export function finishAnalyticsRequest(session: ResearchSession, attemptId: stri
     ...(result === 'succeeded' && analytics !== undefined ? {
       analytics: {
         ...(analytics as AnalyticsContainer),
-        source_commit: 'e90662838134803e89fdca11e4fe9a3b0dcff0bf',
+        source_commit: G1_BACKEND_COMMIT,
       },
     } : {}),
     analytics_request: { ...session.analytics_request, state, finished_at: timestamp, safe_error_category: safeErrorCategory ?? null },
@@ -610,8 +677,12 @@ export function confirmAnalytics(session: ResearchSession, timestamp = new Date(
   requireThat(session.analytics.locked_at == null, 'Locked analytics cannot be reconfirmed.')
   requireThat(session.analytics.confirmed_at == null, 'Analytics are already confirmed.')
   const analytics = structuredClone(session.analytics!)
-  analytics.source_commit = 'e90662838134803e89fdca11e4fe9a3b0dcff0bf'
-  analytics.reviewed = reviewed === undefined ? structuredClone(analytics.original) : structuredClone(reviewed)
+  analytics.source_commit = G1_BACKEND_COMMIT
+  const reviewedArtifact = reviewed === undefined ? structuredClone(analytics.original as Record<string, unknown>) : structuredClone(reviewed as Record<string, unknown>)
+  requireThat(typeof reviewedArtifact === 'object' && reviewedArtifact !== null, 'Reviewed analytics must be an object.')
+  reviewedArtifact.state = reviewed === undefined ? 'confirmed' : reviewedArtifact.state
+  requireThat(reviewedArtifact.state === 'working' || reviewedArtifact.state === 'confirmed', 'Reviewed analytics must be working or confirmed.')
+  analytics.reviewed = reviewedArtifact
   analytics.confirmed_at = timestamp
   const next = nextSession(session, { analytics, stage: 'analytics_confirmed', events: appendEvent(session, 'analytics_confirmed', timestamp) }, timestamp)
   requireThat(next.analytics_request?.state === 'succeeded', 'Confirmed analytics must preserve successful request state.')
@@ -643,7 +714,15 @@ export function beginFeedbackRequest(session: ResearchSession, attemptId: string
     feedback: feedback === undefined ? session.feedback : (feedback as FeedbackContainer),
     feedback_request: { state: 'pending', attempt_id: attemptId, started_at: timestamp, finished_at: null, safe_error_category: null },
     feedback_attempt_ids: [...(session.feedback_attempt_ids ?? []), attemptId],
-    events: appendEvent(session, 'feedback_requested', timestamp, { attempt_id: attemptId, confirmed_analytics_reference: 'original' }),
+    events: appendEvent(session, 'feedback_requested', timestamp, {
+      attempt_id: attemptId,
+      confirmed_analytics_reference: {
+        type: 'analytics',
+        revision: 0,
+        state: 'confirmed',
+        confirmed_at: session.analytics.confirmed_at,
+      },
+    }),
   }, timestamp)
 }
 
@@ -840,7 +919,17 @@ function canonicalWorkspace(workspace: WorkspaceExport): unknown {
   const sessions = workspace.sessions
     .map(session => structuredClone(session))
     .sort((a, b) => `${a.lecturer_id}:${a.reflection_id}`.localeCompare(`${b.lecturer_id}:${b.reflection_id}`))
-  return { kind: workspace.kind, schema_version: workspace.schema_version, lecturer_id: workspace.lecturer_id, sessions }
+  const canonicalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonicalize)
+    if (value && typeof value === 'object') {
+      return Object.keys(value as Record<string, unknown>).sort().reduce<Record<string, unknown>>((result, key) => {
+        result[key] = canonicalize((value as Record<string, unknown>)[key])
+        return result
+      }, {})
+    }
+    return value
+  }
+  return canonicalize({ kind: workspace.kind, schema_version: workspace.schema_version, lecturer_id: workspace.lecturer_id, sessions })
 }
 
 export function classifyWorkspaceRestore(
@@ -877,7 +966,9 @@ export function classifyWorkspaceRestore(
   if (JSON.stringify(currentCanonical) === JSON.stringify(importedCanonical)) {
     return { type: 'identical-workspace', message: 'Imported and existing workspace contents are identical.', replacement_confirmed: false }
   }
-  requireThat(replacementConfirmed === true, 'Different nonempty workspace restoration requires explicit replacement confirmation.')
+  if (!replacementConfirmed) {
+    return { type: 'different-workspace', message: 'Imported workspace differs; explicit replacement confirmation is required.', replacement_confirmed: false }
+  }
   return { type: 'different-workspace', message: 'Imported workspace differs and replacement was confirmed.', replacement_confirmed: true }
 }
 

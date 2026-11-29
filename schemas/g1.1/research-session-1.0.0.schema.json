@@ -76,7 +76,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["original", "source_schema_version", "source_model_version"],
+          "required": ["original", "source_schema_version", "source_model_version", "source_commit"],
           "properties": {
             "original": {
               "type": "object",

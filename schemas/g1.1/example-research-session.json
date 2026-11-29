@@ -6,47 +6,324 @@
   "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
   "reflection_id": "550e8400-e29b-41d4-a716-446655440001",
   "reflection_label": "R001",
-  "prepared_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben.",
+  "prepared_text": "😀 é text\nwith é",
   "revision": 5,
   "created_at": "2026-11-29T14:00:00.000Z",
   "updated_at": "2026-11-29T14:22:00.000Z",
   "stage": "approved",
   "analytics": {
     "original": {
-      "document": {
-        "document_id": "550e8400-e29b-41d4-a716-446655440001",
-        "segments": [
-          {
-            "segment_id": "s1",
-            "text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben.",
-            "order": 0
-          }
-        ]
-      },
-      "analysis": {
-        "source": "predicted",
-        "segments": [
-          {
-            "segment_id": "s1",
-            "scope": "in_scope",
-            "component_bands": {"SW": "1", "UA": "1", "HA": "1"}
-          }
-        ]
-      },
-      "segment_locations": [
+      "document_id": "550e8400-e29b-41d4-a716-446655440001",
+      "original_text": "😀 é text\nwith é",
+      "document_text": "😀 é text\nwith é",
+      "segments": [
         {
+          "scope": "uncertain",
+          "scope_confidence": "uncertain",
+          "scope_explanation": "Relevance is unclear.",
+          "boundary_uncertainty": "The boundary is unclear.",
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "uncertain",
+              "explanation": "Limited evidence."
+            },
+            {
+              "label": "UA",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
           "segment_id": "s1",
-          "page_number": 1,
-          "start_char": 0,
-          "end_char": 118
+          "text": "😀 é ",
+          "char_offset_start": 0,
+          "char_offset_end": 5,
+          "order": 0,
+          "edit_history": []
+        },
+        {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [],
+          "segment_id": "s2",
+          "text": "text\nwith é",
+          "char_offset_start": 5,
+          "char_offset_end": 16,
+          "order": 1,
+          "edit_history": []
         }
-      ]
+      ],
+      "state": "original",
+      "metadata": {
+        "schema_version": "1.0.0",
+        "codebook_version": "0.2.0",
+        "prompt_version": "1.1.0",
+        "model_identifier": "test-model",
+        "analysis_timestamp": "2026-11-29T14:27:41.210747Z"
+      },
+      "next_segment_number": 3
     },
-    "confirmed_at": "2026-11-29T14:10:00.000Z",
-    "locked_at": "2026-11-29T14:11:00.000Z",
-    "source_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf",
+    "confirmed_at": "2026-11-29T14:22:00.000Z",
+    "locked_at": "2026-11-29T14:22:00.000Z",
+    "source_commit": "25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98",
     "source_schema_version": "1.0.0",
-    "source_model_version": "codebook-1.2.0"
+    "source_model_version": "0.2.0",
+    "reviewed": {
+      "document_id": "550e8400-e29b-41d4-a716-446655440001",
+      "original_text": "😀 é text\nwith é",
+      "document_text": "Corrected 😀 é text\nwith é",
+      "segments": [
+        {
+          "scope": "uncertain",
+          "scope_confidence": "uncertain",
+          "scope_explanation": "Relevance is unclear.",
+          "boundary_uncertainty": "The boundary is unclear.",
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "uncertain",
+              "explanation": "Limited evidence."
+            },
+            {
+              "label": "UA",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
+          "segment_id": "s1",
+          "text": "Corrected 😀 é ",
+          "char_offset_start": 0,
+          "char_offset_end": 15,
+          "order": 0,
+          "edit_history": [
+            {
+              "timestamp": "2026-11-29T14:27:41.211145Z",
+              "actor": "lecturer",
+              "operation": "corrected_text",
+              "before": [
+                {
+                  "scope": "uncertain",
+                  "scope_confidence": "uncertain",
+                  "scope_explanation": "Relevance is unclear.",
+                  "boundary_uncertainty": "The boundary is unclear.",
+                  "process_labels": [
+                    {
+                      "label": "SW",
+                      "source": "llm",
+                      "confidence": "uncertain",
+                      "explanation": "Limited evidence."
+                    },
+                    {
+                      "label": "UA",
+                      "source": "llm",
+                      "confidence": "confirmed",
+                      "explanation": null
+                    }
+                  ],
+                  "segment_id": "s1",
+                  "text": "😀 é ",
+                  "char_offset_start": 0,
+                  "char_offset_end": 5,
+                  "order": 0
+                }
+              ],
+              "after": [
+                {
+                  "scope": "uncertain",
+                  "scope_confidence": "uncertain",
+                  "scope_explanation": "Relevance is unclear.",
+                  "boundary_uncertainty": "The boundary is unclear.",
+                  "process_labels": [
+                    {
+                      "label": "SW",
+                      "source": "llm",
+                      "confidence": "uncertain",
+                      "explanation": "Limited evidence."
+                    },
+                    {
+                      "label": "UA",
+                      "source": "llm",
+                      "confidence": "confirmed",
+                      "explanation": null
+                    }
+                  ],
+                  "segment_id": "s1",
+                  "text": "Corrected 😀 é ",
+                  "char_offset_start": 0,
+                  "char_offset_end": 15,
+                  "order": 0
+                }
+              ],
+              "rationale": "Lecturer text correction"
+            }
+          ]
+        },
+        {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "HA",
+              "source": "lecturer",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
+          "segment_id": "s2",
+          "text": "text",
+          "char_offset_start": 15,
+          "char_offset_end": 19,
+          "order": 1,
+          "edit_history": [
+            {
+              "timestamp": "2026-11-29T14:27:41.211360Z",
+              "actor": "lecturer",
+              "operation": "reclassified",
+              "before": [
+                {
+                  "scope": "in_scope",
+                  "scope_confidence": "confirmed",
+                  "scope_explanation": null,
+                  "boundary_uncertainty": null,
+                  "process_labels": [],
+                  "segment_id": "s2",
+                  "text": "text\nwith é",
+                  "char_offset_start": 15,
+                  "char_offset_end": 26,
+                  "order": 1
+                }
+              ],
+              "after": [
+                {
+                  "scope": "in_scope",
+                  "scope_confidence": "confirmed",
+                  "scope_explanation": null,
+                  "boundary_uncertainty": null,
+                  "process_labels": [
+                    {
+                      "label": "HA",
+                      "source": "lecturer",
+                      "confidence": "confirmed",
+                      "explanation": null
+                    }
+                  ],
+                  "segment_id": "s2",
+                  "text": "text\nwith é",
+                  "char_offset_start": 15,
+                  "char_offset_end": 26,
+                  "order": 1
+                }
+              ],
+              "rationale": "Confirmed process label"
+            },
+            {
+              "timestamp": "2026-11-29T14:27:41.211480Z",
+              "actor": "lecturer",
+              "operation": "split",
+              "before": [
+                {
+                  "scope": "in_scope",
+                  "scope_confidence": "confirmed",
+                  "scope_explanation": null,
+                  "boundary_uncertainty": null,
+                  "process_labels": [
+                    {
+                      "label": "HA",
+                      "source": "lecturer",
+                      "confidence": "confirmed",
+                      "explanation": null
+                    }
+                  ],
+                  "segment_id": "s2",
+                  "text": "text\nwith é",
+                  "char_offset_start": 15,
+                  "char_offset_end": 26,
+                  "order": 1
+                }
+              ],
+              "after": [
+                {
+                  "scope": "in_scope",
+                  "scope_confidence": "confirmed",
+                  "scope_explanation": null,
+                  "boundary_uncertainty": null,
+                  "process_labels": [
+                    {
+                      "label": "HA",
+                      "source": "lecturer",
+                      "confidence": "confirmed",
+                      "explanation": null
+                    }
+                  ],
+                  "segment_id": "s2",
+                  "text": "text",
+                  "char_offset_start": 15,
+                  "char_offset_end": 19,
+                  "order": 1
+                },
+                {
+                  "scope": "in_scope",
+                  "scope_confidence": "confirmed",
+                  "scope_explanation": null,
+                  "boundary_uncertainty": null,
+                  "process_labels": [
+                    {
+                      "label": "HA",
+                      "source": "lecturer",
+                      "confidence": "confirmed",
+                      "explanation": null
+                    }
+                  ],
+                  "segment_id": "s3",
+                  "text": "\nwith é",
+                  "char_offset_start": 19,
+                  "char_offset_end": 26,
+                  "order": 2
+                }
+              ],
+              "rationale": "Boundary correction"
+            }
+          ]
+        },
+        {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "HA",
+              "source": "lecturer",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
+          "segment_id": "s3",
+          "text": "\nwith é",
+          "char_offset_start": 19,
+          "char_offset_end": 26,
+          "order": 2,
+          "edit_history": []
+        }
+      ],
+      "state": "confirmed",
+      "metadata": {
+        "schema_version": "1.0.0",
+        "codebook_version": "0.2.0",
+        "prompt_version": "1.1.0",
+        "model_identifier": "test-model",
+        "analysis_timestamp": "2026-11-29T14:27:41.210747Z"
+      },
+      "next_segment_number": 4
+    }
   },
   "feedback": {
     "original": {
@@ -58,7 +335,9 @@
           "segment_id": "s1",
           "category": "suggestion",
           "text": "Sie könnten die Schülerinnen und Schüler auffordern, die Bruchrechnung mit Visualisierungen zu erkunden.",
-          "evidence": ["s1"],
+          "evidence": [
+            "s1"
+          ],
           "process_label": "SW"
         }
       ],
@@ -85,7 +364,9 @@
               "segment_id": "s1",
               "category": "suggestion",
               "text": "Sie könnten die Schülerinnen und Schüler auffordern, die Bruchrechnung mit Visualisierungen und konkreten Materialien zu erkunden.",
-              "evidence": ["s1"],
+              "evidence": [
+                "s1"
+              ],
               "process_label": "SW"
             }
           ],
@@ -179,7 +460,13 @@
       "timestamp": "2026-11-29T14:11:00.000Z",
       "type": "feedback_requested",
       "details": {
-        "attempt_id": "f1-001"
+        "attempt_id": "f1-001",
+        "confirmed_analytics_reference": {
+          "type": "analytics",
+          "revision": 0,
+          "state": "confirmed",
+          "confirmed_at": "2026-11-29T14:10:00.000Z"
+        }
       }
     },
     {

@@ -1,93 +1,401 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "prebi://backend/e90662838134803e89fdca11e4fe9a3b0dcff0bf/reflection-assessment-feedback/PreparationResponse",
-  "title": "PreparationResponse",
-  "description": "Exact Pydantic PreparationResponse JSON shape exported from backend commit e90662838134803e89fdca11e4fe9a3b0dcff0bf.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["document", "analysis", "segment_locations"],
-  "properties": {
-    "document": {
-      "$ref": "#/$defs/ReflectionDocument"
-    },
-    "analysis": {
-      "$ref": "#/$defs/IntermediateAnalysis"
-    },
-    "segment_locations": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/SegmentLocationResponse"
-      }
-    }
-  },
   "$defs": {
-    "ReflectionDocument": {
-      "type": "object",
+    "AnalyticsMetadata": {
       "additionalProperties": false,
-      "required": ["document_id", "segments"],
       "properties": {
-        "document_id": {"type": "string", "minLength": 1},
-        "segments": {
-          "type": "array",
+        "schema_version": {
+          "minLength": 1,
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "codebook_version": {
+          "minLength": 1,
+          "title": "Codebook Version",
+          "type": "string"
+        },
+        "prompt_version": {
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "model_identifier": {
+          "minLength": 1,
+          "title": "Model Identifier",
+          "type": "string"
+        },
+        "analysis_timestamp": {
+          "format": "date-time",
+          "title": "Analysis Timestamp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "codebook_version",
+        "prompt_version",
+        "model_identifier",
+        "analysis_timestamp"
+      ],
+      "title": "AnalyticsMetadata",
+      "type": "object"
+    },
+    "ProcessLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "enum": [
+            "SW",
+            "UA",
+            "HA"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "source": {
+          "default": "llm",
+          "enum": [
+            "llm",
+            "lecturer"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "confidence": {
+          "enum": [
+            "confirmed",
+            "uncertain"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "explanation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Explanation"
+        }
+      },
+      "required": [
+        "label",
+        "confidence"
+      ],
+      "title": "ProcessLabel",
+      "type": "object"
+    },
+    "SegmentAnalytics": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "enum": [
+            "in_scope",
+            "out_of_scope",
+            "uncertain"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "scope_confidence": {
+          "enum": [
+            "confirmed",
+            "uncertain"
+          ],
+          "title": "Scope Confidence",
+          "type": "string"
+        },
+        "scope_explanation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope Explanation"
+        },
+        "boundary_uncertainty": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Boundary Uncertainty"
+        },
+        "process_labels": {
+          "items": {
+            "$ref": "#/$defs/ProcessLabel"
+          },
+          "maxItems": 3,
+          "title": "Process Labels",
+          "type": "array"
+        },
+        "segment_id": {
+          "pattern": "^s[1-9][0-9]*$",
+          "title": "Segment Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "char_offset_start": {
+          "minimum": 0,
+          "title": "Char Offset Start",
+          "type": "integer"
+        },
+        "char_offset_end": {
+          "exclusiveMinimum": 0,
+          "title": "Char Offset End",
+          "type": "integer"
+        },
+        "order": {
+          "minimum": 0,
+          "title": "Order",
+          "type": "integer"
+        },
+        "edit_history": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SegmentEdit"
+          },
+          "title": "Edit History",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "scope_confidence",
+        "process_labels",
+        "segment_id",
+        "text",
+        "char_offset_start",
+        "char_offset_end",
+        "order"
+      ],
+      "title": "SegmentAnalytics",
+      "type": "object"
+    },
+    "SegmentEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "actor": {
+          "minLength": 1,
+          "title": "Actor",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "corrected_text",
+            "split",
+            "merged",
+            "relabeled",
+            "rescoped",
+            "reclassified"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "before": {
+          "items": {
+            "$ref": "#/$defs/SegmentSnapshot"
+          },
           "minItems": 1,
-          "items": {"$ref": "#/$defs/ReflectionSegment"}
-        }
-      }
-    },
-    "ReflectionSegment": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["segment_id", "text", "order"],
-      "properties": {
-        "segment_id": {"type": "string", "minLength": 1},
-        "text": {"type": "string", "minLength": 1},
-        "order": {"type": "integer", "minimum": 0}
-      }
-    },
-    "IntermediateAnalysis": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["source", "segments"],
-      "properties": {
-        "source": {"enum": ["predicted", "human"]},
-        "segments": {
-          "type": "array",
+          "title": "Before",
+          "type": "array"
+        },
+        "after": {
+          "items": {
+            "$ref": "#/$defs/SegmentSnapshot"
+          },
           "minItems": 1,
-          "items": {"$ref": "#/$defs/SegmentAnalysis"}
+          "title": "After",
+          "type": "array"
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rationale"
         }
-      }
+      },
+      "required": [
+        "timestamp",
+        "actor",
+        "operation",
+        "before",
+        "after"
+      ],
+      "title": "SegmentEdit",
+      "type": "object"
     },
-    "SegmentAnalysis": {
-      "type": "object",
+    "SegmentSnapshot": {
       "additionalProperties": false,
-      "required": ["segment_id", "scope", "component_bands"],
       "properties": {
-        "segment_id": {"type": "string", "minLength": 1},
-        "scope": {"enum": ["in_scope", "out_of_scope"]},
-        "component_bands": {
-          "type": "object",
-          "minProperties": 3,
-          "maxProperties": 3,
-          "additionalProperties": {"enum": ["N", "0", "1", "2", "3"]}
+        "scope": {
+          "enum": [
+            "in_scope",
+            "out_of_scope",
+            "uncertain"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "scope_confidence": {
+          "enum": [
+            "confirmed",
+            "uncertain"
+          ],
+          "title": "Scope Confidence",
+          "type": "string"
+        },
+        "scope_explanation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope Explanation"
+        },
+        "boundary_uncertainty": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Boundary Uncertainty"
+        },
+        "process_labels": {
+          "items": {
+            "$ref": "#/$defs/ProcessLabel"
+          },
+          "maxItems": 3,
+          "title": "Process Labels",
+          "type": "array"
+        },
+        "segment_id": {
+          "pattern": "^s[1-9][0-9]*$",
+          "title": "Segment Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "char_offset_start": {
+          "minimum": 0,
+          "title": "Char Offset Start",
+          "type": "integer"
+        },
+        "char_offset_end": {
+          "exclusiveMinimum": 0,
+          "title": "Char Offset End",
+          "type": "integer"
+        },
+        "order": {
+          "minimum": 0,
+          "title": "Order",
+          "type": "integer"
         }
-      }
-    },
-    "SegmentLocationResponse": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["segment_id", "page_number", "start_char", "end_char"],
-      "properties": {
-        "segment_id": {"type": "string", "minLength": 1},
-        "page_number": {"type": "integer"},
-        "start_char": {"type": "integer"},
-        "end_char": {"type": "integer"}
-      }
+      },
+      "required": [
+        "scope",
+        "scope_confidence",
+        "process_labels",
+        "segment_id",
+        "text",
+        "char_offset_start",
+        "char_offset_end",
+        "order"
+      ],
+      "title": "SegmentSnapshot",
+      "type": "object"
     }
   },
-  "x-prebi": {
-    "backend_repository": "prebi-backend",
-    "backend_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf",
-    "pydantic_model": "reflection_assessment_feedback.routes.PreparationResponse",
-    "source_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf"
-  }
+  "additionalProperties": false,
+  "properties": {
+    "document_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Document Id",
+      "type": "string"
+    },
+    "original_text": {
+      "minLength": 1,
+      "title": "Original Text",
+      "type": "string"
+    },
+    "document_text": {
+      "minLength": 1,
+      "title": "Document Text",
+      "type": "string"
+    },
+    "segments": {
+      "items": {
+        "$ref": "#/$defs/SegmentAnalytics"
+      },
+      "minItems": 1,
+      "title": "Segments",
+      "type": "array"
+    },
+    "state": {
+      "enum": [
+        "original",
+        "working",
+        "confirmed"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/AnalyticsMetadata"
+    },
+    "next_segment_number": {
+      "minimum": 1,
+      "title": "Next Segment Number",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "document_id",
+    "original_text",
+    "document_text",
+    "segments",
+    "state",
+    "metadata",
+    "next_segment_number"
+  ],
+  "title": "ReflectionAnalytics",
+  "type": "object"
 }

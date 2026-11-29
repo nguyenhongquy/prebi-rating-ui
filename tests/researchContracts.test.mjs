@@ -60,22 +60,38 @@ function createValidSession(overrides = {}) {
   }
   if (session.analytics && typeof session.analytics.original === 'object') {
     const original = session.analytics.original
-    if (!('document' in original) || !('analysis' in original) || !('segment_locations' in original)) {
+    if (!('state' in original)) {
       session.analytics.original = {
-        document: {
-          document_id: session.reflection_id,
-          segments: [{ segment_id: 's1', text: session.prepared_text, order: 0 }],
+        document_id: session.reflection_id,
+        original_text: session.prepared_text,
+        document_text: session.prepared_text,
+        segments: [{
+          segment_id: 's1',
+          text: session.prepared_text,
+          char_offset_start: 0,
+          char_offset_end: session.prepared_text.length,
+          order: 0,
+          scope: 'in_scope',
+          scope_confidence: 'confirmed',
+          scope_explanation: null,
+          boundary_uncertainty: null,
+          process_labels: [],
+          edit_history: [],
+        }],
+        state: 'original',
+        metadata: {
+          schema_version: '1.0.0',
+          codebook_version: '0.2.0',
+          prompt_version: '1.1.0',
+          model_identifier: 'test-model',
+          analysis_timestamp: now,
         },
-        analysis: {
-          source: 'predicted',
-          segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
-        },
-        segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: session.prepared_text.length }],
+        next_segment_number: 2,
       }
     }
   }
   if (session.analytics) {
-    session.analytics.source_commit ??= 'e90662838134803e89fdca11e4fe9a3b0dcff0bf'
+    session.analytics.source_commit ??= '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98'
   }
   return session
 }
@@ -202,7 +218,7 @@ test('ResearchSession: Session with analytics', () => {
   
   const parsed = domain.parseResearchSession(session)
   assert.strictEqual(parsed.stage, 'analytics_review')
-  assert.deepStrictEqual(parsed.analytics?.original.document.segments.length, 1)
+  assert.strictEqual(parsed.analytics?.original.segments.length, 1)
 })
 
 test('ResearchSession: Analytics confirmation locks feedback', () => {
@@ -375,7 +391,7 @@ test('ResearchSession: Semantic research events with monotonic sequences', () =>
       { sequence: 2, timestamp: now, type: 'analytics_requested', details: { attempt_id: 'a1' } },
       { sequence: 3, timestamp: now, type: 'analytics_succeeded', details: { attempt_id: 'a1' } },
       { sequence: 4, timestamp: now, type: 'analytics_confirmed' },
-      { sequence: 5, timestamp: now, type: 'feedback_requested', details: { attempt_id: 'f1' } },
+      { sequence: 5, timestamp: now, type: 'feedback_requested', details: { attempt_id: 'f1', confirmed_analytics_reference: { type: 'analytics', revision: 0, state: 'confirmed', confirmed_at: now } } },
     ],
   })
   
@@ -628,15 +644,31 @@ test('Correction: analytics and feedback request transitions persist attempts an
   assert.strictEqual(session.analytics_request.state, 'pending')
   session = domain.finishAnalyticsRequest(session, 'analytics-1', 'succeeded', now, {
     original: {
-      document: {
-        document_id: session.reflection_id,
-        segments: [{ segment_id: 's1', text: session.prepared_text, order: 0 }],
+      document_id: session.reflection_id,
+      original_text: session.prepared_text,
+      document_text: session.prepared_text,
+      segments: [{
+        segment_id: 's1',
+        text: session.prepared_text,
+        char_offset_start: 0,
+        char_offset_end: session.prepared_text.length,
+        order: 0,
+        scope: 'in_scope',
+        scope_confidence: 'confirmed',
+        scope_explanation: null,
+        boundary_uncertainty: null,
+        process_labels: [],
+        edit_history: [],
+      }],
+      state: 'original',
+      metadata: {
+        schema_version: '1.0.0',
+        codebook_version: '0.2.0',
+        prompt_version: '1.1.0',
+        model_identifier: 'test-model',
+        analysis_timestamp: now,
       },
-      analysis: {
-        source: 'predicted',
-        segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
-      },
-      segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: session.prepared_text.length }],
+      next_segment_number: 2,
     },
     source_schema_version: '1.0.0',
     source_model_version: 'v1',
@@ -689,24 +721,16 @@ test('Correction: Sonstiges rejection requires explanation and exposes reason co
 })
 
 test('Correction: analytics document identity and prepared text are enforced', () => {
-  const analytics = {
-    document: {
-      document_id: '550e8400-e29b-41d4-a716-446655440099',
-      segments: [{ segment_id: 's1', text: 'wrong text', order: 0 }],
-    },
-    analysis: {
-      source: 'predicted',
-      segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
-    },
-    segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: 10 }],
-  }
+  const analytics = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  analytics.document_id = '550e8400-e29b-41d4-a716-446655440099'
+  analytics.document_text = 'different'
   const session = createValidSession({
     reflection_id: '550e8400-e29b-41d4-a716-446655440001',
-    prepared_text: 'correct text',
+    prepared_text: analytics.original_text,
     stage: 'analytics_review',
     analytics: { original: analytics, source_schema_version: '1.0.0', source_model_version: 'v1' },
   })
-  assert.throws(() => domain.parseResearchSession(session), /document_id|prepared text/)
+  assert.throws(() => domain.parseResearchSession(session), /document_id|document_text|Invalid backend|invalid/)
 })
 
 test('Correction: questionnaire definitions match versioned identifiers', () => {
@@ -725,7 +749,7 @@ test('Correction: workspace restore classifies identical, new and different pair
   const identical = createValidExport([structuredClone(a)])
   assert.strictEqual(domain.classifyWorkspaceRestore(current, identical).type, 'identical-workspace')
   const mixed = createValidExport([structuredClone(a), b])
-  assert.throws(() => domain.classifyWorkspaceRestore(current, mixed), /replacement confirmation/)
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, mixed).replacement_confirmed, false)
   assert.strictEqual(domain.classifyWorkspaceRestore(current, mixed, true).type, 'different-workspace')
   const changed = structuredClone(a)
   changed.revision = 99
@@ -742,6 +766,51 @@ test('Correction: committed synthetic JSON examples parse against contracts', ()
   domain.parseWorkspaceExport(workspace)
 })
 
+test('Third review: backend-generated original, working and confirmed fixtures validate', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const working = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-working.json', import.meta.url), 'utf8'))
+  const confirmed = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-confirmed.json', import.meta.url), 'utf8'))
+  const bundle = domain.createReflectionBundle([{ reflection_label: 'ignored', prepared_text: original.original_text }])
+  const reflection = {
+    ...bundle.reflections[0],
+    reflection_id: original.document_id,
+  }
+  const base = domain.createResearchSession(domain.brandId('L03'), bundle.bundle_id, reflection)
+  const session = domain.beginAnalyticsRequest(base, 'backend-fixture-1', now)
+  const succeeded = domain.finishAnalyticsRequest(session, 'backend-fixture-1', 'succeeded', now, {
+    original,
+    source_schema_version: '1.0.0',
+    source_model_version: '0.2.0',
+  })
+  succeeded.analytics.reviewed = working
+  domain.parseResearchSession(succeeded)
+  const confirmedSession = domain.confirmAnalytics(succeeded, now, confirmed)
+  domain.parseResearchSession(confirmedSession)
+  assert.strictEqual(original.state, 'original')
+  assert.strictEqual(working.state, 'working')
+  assert.strictEqual(confirmed.state, 'confirmed')
+})
+
+test('Third review: invalid backend analytics and original text mismatch are rejected', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const clone = structuredClone(original)
+  clone.document_text = 'different text'
+  const bundle = domain.createReflectionBundle([{ reflection_label: 'R001', prepared_text: original.original_text }])
+  const session = createValidSession({
+    bundle_id: bundle.bundle_id,
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    stage: 'analytics_review',
+    analytics: {
+      original: clone,
+      source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+      source_schema_version: '1.0.0',
+      source_model_version: '0.2.0',
+    },
+  })
+  assert.throws(() => domain.parseResearchSession(session), /original_text|document_text|offset|invalid/)
+})
+
 test('Correction: complete prepared-to-confirmed analytics workflow round-trips', () => {
   let session = domain.createResearchSession(
     domain.brandId('L03'),
@@ -750,15 +819,31 @@ test('Correction: complete prepared-to-confirmed analytics workflow round-trips'
   )
   session = domain.beginAnalyticsRequest(session, 'analytics-workflow-1', now)
   const preparation = {
-    document: {
-      document_id: session.reflection_id,
-      segments: [{ segment_id: 's1', text: session.prepared_text, order: 0 }],
+    document_id: session.reflection_id,
+    original_text: session.prepared_text,
+    document_text: session.prepared_text,
+    segments: [{
+      segment_id: 's1',
+      text: session.prepared_text,
+      char_offset_start: 0,
+      char_offset_end: Array.from(session.prepared_text).length,
+      order: 0,
+      scope: 'in_scope',
+      scope_confidence: 'confirmed',
+      scope_explanation: null,
+      boundary_uncertainty: null,
+      process_labels: [],
+      edit_history: [],
+    }],
+    state: 'original',
+    metadata: {
+      schema_version: '1.0.0',
+      codebook_version: '0.2.0',
+      prompt_version: '1.1.0',
+      model_identifier: 'test-model',
+      analysis_timestamp: now,
     },
-    analysis: {
-      source: 'predicted',
-      segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
-    },
-    segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: session.prepared_text.length }],
+    next_segment_number: 2,
   }
   session = domain.finishAnalyticsRequest(session, 'analytics-workflow-1', 'succeeded', now, {
     original: preparation,
