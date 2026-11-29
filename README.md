@@ -88,6 +88,19 @@ Implementation entry points:
 - [`src/lecturerPersistence.ts`](./src/lecturerPersistence.ts): queued,
   conflict-checked persistence using the existing storage helpers.
 
+## G1.1 multi-session workspace (pilot foundation)
+
+The separate workspace is available at `?workflow=g1.1`. It provides a
+namespaced local workspace, session selection, prepared-bundle import,
+debounced contribution editing, interruption recovery, export, and confirmed
+replacement. Its synthetic request controls only persist pending states; they
+do not call a service or create research artifacts.
+
+See [`TECHNICAL_DESIGN_G1.1.md`](./TECHNICAL_DESIGN_G1.1.md) for the current
+storage and recovery design, verification limits, and the M3 contract
+compatibility blocker. This route does not change existing G1, lecturer,
+review, or expert-evaluation routes.
+
 Run `npm test` for domain/persistence tests and existing research regressions,
 and `npm run build` for type-checking and a production build. Browser checks
 were performed using the VS Code browser tools; no browser test runner was added.
