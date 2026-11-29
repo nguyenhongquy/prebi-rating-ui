@@ -96,6 +96,20 @@ test('persists 20 independent sessions and duplicate imports do not replace cont
   await reloaded.releaseEditing()
 })
 
+test('importing a different reflection persists it as the selected session after reload', async () => {
+  const workspace = await newWorkspace()
+  await workspace.importBundle(bundle(1), 'session-1')
+  await workspace.importBundle(bundle(2), 'session-2')
+  assert.equal((await workspace.metadata()).selected_session_id, 'session-2')
+  await workspace.releaseEditing()
+
+  const reloaded = new G11Workspace(storage)
+  workspaces.add(reloaded)
+  assert.equal(await reloaded.acquireEditing(), true)
+  assert.equal((await reloaded.metadata()).selected_session_id, 'session-2')
+  await reloaded.releaseEditing()
+})
+
 test('bundle import atomically writes its session and selected-session metadata', async () => {
   const workspace = await newWorkspace()
   writeFailure = new Error('QuotaExceededError')

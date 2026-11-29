@@ -213,10 +213,15 @@ export class G11Workspace {
     const metadata = await this.metadata()
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
     const existing = (await this.list()).find(session => session.lecturer_id === metadata.lecturer_id && session.reflection_id === bundle.reflection_id)
-    if (existing) return { session: existing, created: false }
+    if (existing) {
+      if (metadata.selected_session_id !== existing.session_id) {
+        await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: existing.session_id })
+      }
+      return { session: existing, created: false }
+    }
     requireThat(!(await this.load(sessionId)), 'Die Sitzungskennung ist bereits vergeben.')
     const session = createSession(bundle, metadata.lecturer_id, sessionId)
-    const nextMetadata = metadata.selected_session_id === null ? { ...metadata, selected_session_id: session.session_id } : metadata
+    const nextMetadata = { ...metadata, selected_session_id: session.session_id }
     await this.storage.writeSessionsAtomically([
       { key: this.sessionKey(session.session_id), value: session },
       { key: METADATA_KEY, value: nextMetadata },
