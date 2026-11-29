@@ -103,6 +103,23 @@ test('persists 20 independent M3 sessions and duplicate bundle imports preserve 
   await reloaded.releaseEditing()
 })
 
+test('importing a different reflection persists it as the selected session after reload', async () => {
+  const workspace = await newWorkspace()
+  const firstBundle = bundle(1)
+  const first = await workspace.importBundle(firstBundle, crypto.randomUUID())
+  const second = await workspace.importBundle(bundle(2), crypto.randomUUID())
+  assert.equal((await workspace.metadata()).selected_session_id, second.session.session_id)
+  await workspace.releaseEditing()
+
+  const reloaded = new G11Workspace(storage)
+  workspaces.add(reloaded)
+  assert.equal(await reloaded.acquireEditing(), true)
+  assert.equal((await reloaded.metadata()).selected_session_id, second.session.session_id)
+  await reloaded.importBundle(firstBundle, crypto.randomUUID())
+  assert.equal((await reloaded.metadata()).selected_session_id, first.session.session_id)
+  await reloaded.releaseEditing()
+})
+
 test('bundle import atomically writes all M3 sessions and metadata', async () => {
   const workspace = await newWorkspace()
   const multi = contracts.createReflectionBundle([

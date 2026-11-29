@@ -172,11 +172,12 @@ export class G11Workspace {
     if (!createdSessions.length) {
       const existing = existingSessions.find(session => `${session.lecturer_id}:${session.reflection_id}` === `${metadata.lecturer_id}:${bundle.reflections[0].reflection_id}`)
       requireThat(existing, 'Das Reflexionspaket ist nicht vorhanden.')
+      if (metadata.selected_session_id !== existing.session_id) {
+        await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: existing.session_id })
+      }
       return { session: existing, created: false }
     }
-    const nextMetadata = metadata.selected_session_id === null
-      ? { ...metadata, selected_session_id: createdSessions[0].session_id }
-      : metadata
+    const nextMetadata = { ...metadata, selected_session_id: createdSessions[0].session_id }
     await this.storage.writeSessionsAtomically([
       ...createdSessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
       { key: METADATA_KEY, value: nextMetadata },
