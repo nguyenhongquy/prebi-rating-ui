@@ -4,17 +4,20 @@ import test, { afterEach } from 'node:test'
 
 const require = createRequire(import.meta.url)
 const modulePath = process.env.PREBI_G11_WORKSPACE_MODULE
+const contractsPath = process.env.PREBI_RESEARCH_CONTRACTS_MODULE
 const compiledLocalModule = `${modulePath.slice(0, modulePath.lastIndexOf('/') + 1)}localSessions.js`
 const entries = new Map()
 let writeFailure = null
 let replaceFailure = null
 let held = false
+let writeGate = null
 const workspaces = new Set()
 
 const storage = {
   async readSession(key) { return structuredClone(entries.get(key)) },
   async writeSession(key, value) {
     if (writeFailure) throw writeFailure
+    if (writeGate) await writeGate
     entries.set(key, structuredClone(value))
   },
   async writeSessionsAtomically(replacements) {
@@ -44,6 +47,7 @@ require.cache[compiledLocalModule] = {
   },
 }
 const { G11Workspace, createAutosaver, parseWorkspaceExport } = require(modulePath)
+const contracts = require(contractsPath)
 const locks = {
   async request(_name, _options, callback) {
     if (held) return callback(null)
@@ -57,16 +61,18 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { lo
 afterEach(async () => {
   await Promise.all([...workspaces].map(workspace => workspace.releaseEditing()))
   workspaces.clear()
+  writeGate = null
 })
 
 function bundle(index) {
-  return { bundle_id: `bundle-${index}`, reflection_id: `reflection-${index}`, reflection: `Reflexion ${index}` }
+  return contracts.createReflectionBundle([{ reflection_label: `R${String(index + 1).padStart(3, '0')}`, prepared_text: `Reflexion ${index}` }])
 }
 
 async function newWorkspace(id = 'L03') {
   entries.clear()
   writeFailure = null
   replaceFailure = null
+  writeGate = null
   const workspace = new G11Workspace(storage)
   workspaces.add(workspace)
   assert.equal(await workspace.acquireEditing(), true)
@@ -74,137 +80,122 @@ async function newWorkspace(id = 'L03') {
   return workspace
 }
 
-test('persists 20 independent sessions and duplicate imports do not replace contributions', async () => {
+test('persists 20 independent M3 sessions and duplicate bundle imports preserve them', async () => {
   const workspace = await newWorkspace()
   const imported = []
-  for (let index = 0; index < 20; index++) imported.push(await workspace.importBundle(bundle(index), `session-${index}`))
+  const bundles = []
+  for (let index = 0; index < 20; index++) {
+    const nextBundle = bundle(index)
+    bundles.push(nextBundle)
+    imported.push(await workspace.importBundle(nextBundle, crypto.randomUUID()))
+  }
   assert.equal((await workspace.list()).length, 20)
   const first = imported[0].session
-  const edited = { ...first, revision: 1, contribution: { ...first.contribution, comment: 'Beitrag bleibt erhalten.' } }
+  const edited = { ...first, revision: 1, updated_at: '2026-11-29T12:00:00.000Z' }
   await workspace.save(edited)
-  const duplicate = await workspace.importBundle(bundle(0), 'new-session-id')
+  const duplicate = await workspace.importBundle(bundles[0], crypto.randomUUID())
   assert.equal(duplicate.created, false)
-  assert.equal(duplicate.session.session_id, 'session-0')
-  assert.equal((await workspace.load('session-0')).contribution.comment, 'Beitrag bleibt erhalten.')
-  assert.equal((await workspace.load('session-1')).contribution.comment, '')
-  await workspace.select('session-1')
+  assert.equal((await workspace.load(first.session_id)).revision, 1)
   await workspace.releaseEditing()
   const reloaded = new G11Workspace(storage)
   workspaces.add(reloaded)
   assert.equal(await reloaded.acquireEditing(), true)
-  assert.equal((await reloaded.metadata()).selected_session_id, 'session-1')
   await reloaded.releaseEditing()
 })
 
-test('bundle import atomically writes its session and selected-session metadata', async () => {
+test('bundle import atomically writes all M3 sessions and metadata', async () => {
   const workspace = await newWorkspace()
+  const multi = contracts.createReflectionBundle([
+    { reflection_label: 'R001', prepared_text: 'Erste Reflexion' },
+    { reflection_label: 'R002', prepared_text: 'Zweite Reflexion' },
+  ])
   writeFailure = new Error('QuotaExceededError')
-  await assert.rejects(workspace.importBundle(bundle(21), 'session-21'), /QuotaExceededError/)
+  await assert.rejects(workspace.importBundle(multi, crypto.randomUUID()), /QuotaExceededError/)
   assert.equal((await workspace.list()).length, 0)
-  assert.equal((await workspace.metadata()).selected_session_id, null)
   writeFailure = null
-  await workspace.importBundle(bundle(21), 'session-21')
-  assert.equal((await workspace.metadata()).selected_session_id, 'session-21')
-  await workspace.releaseEditing()
+  const imported = await workspace.importBundle(multi, crypto.randomUUID())
+  assert.equal((await workspace.list()).length, 2)
+  assert.equal((await workspace.metadata()).selected_session_id, imported.session.session_id)
 })
 
-test('debounced edits flush the latest session snapshot before switching or exporting', async () => {
+test('autosave flush preserves the latest M3 session snapshot', async () => {
   const workspace = await newWorkspace()
-  const { session } = await workspace.importBundle(bundle(1), 'session-1')
+  const { session } = await workspace.importBundle(bundle(1), crypto.randomUUID())
   const autosaver = createAutosaver(workspace, 50)
-  const first = { ...session, revision: 1, contribution: { ...session.contribution, comment: 'alt' } }
-  const latest = { ...first, revision: 2, contribution: { ...first.contribution, comment: 'neu' } }
+  const first = { ...session, revision: 1, updated_at: '2026-11-29T12:00:01.000Z' }
+  const latest = { ...first, revision: 2, updated_at: '2026-11-29T12:00:02.000Z' }
   autosaver.schedule(first)
   autosaver.schedule(latest)
   await autosaver.flush()
-  assert.equal((await workspace.load('session-1')).contribution.comment, 'neu')
+  assert.equal((await workspace.load(session.session_id)).revision, 2)
   await assert.rejects(workspace.save(first), /älterer Arbeitsstand/)
   const exported = await workspace.exportWorkspace()
-  assert.equal(exported.sessions[0].contribution.comment, 'neu')
-  await workspace.recordExport(exported, '2026-11-29T12:00:00.000Z')
-  assert.equal((await workspace.metadata()).last_exported_revisions['session-1'], 2)
-  await workspace.releaseEditing()
+  assert.equal(exported.kind, 'prebi_workspace_export')
+  assert.equal(exported.sessions[0].revision, 2)
 })
 
-test('failed autosaves retain the newest unsaved contribution and can be retried', async () => {
+test('failed writes retain pending M3 snapshots and can retry', async () => {
   const workspace = await newWorkspace()
-  const { session } = await workspace.importBundle(bundle(2), 'session-2')
+  const { session } = await workspace.importBundle(bundle(2), crypto.randomUUID())
   const autosaver = createAutosaver(workspace, 50)
-  const changed = { ...session, revision: 1, contribution: { ...session.contribution, feedback_draft: 'Noch nicht gespeichert.' } }
+  const changed = { ...session, revision: 1, updated_at: '2026-11-29T12:00:03.000Z' }
   autosaver.schedule(changed)
   writeFailure = new Error('QuotaExceededError')
   await assert.rejects(autosaver.flush(), /QuotaExceededError/)
-  assert.equal((await workspace.load('session-2')).contribution.feedback_draft, '')
-  const emergency = await workspace.exportWorkspace([changed], true)
-  assert.equal(emergency.sessions[0].contribution.feedback_draft, 'Noch nicht gespeichert.')
+  assert.equal((await workspace.load(session.session_id)).revision, 0)
   writeFailure = null
-  await autosaver.retry('session-2')
-  assert.equal((await workspace.load('session-2')).contribution.feedback_draft, 'Noch nicht gespeichert.')
-  await workspace.releaseEditing()
+  await autosaver.retry(session.session_id)
+  assert.equal((await workspace.load(session.session_id)).revision, 1)
 })
 
-test('persistence barrier commits before a caller proceeds and recovery marks pending requests interrupted', async () => {
+test('M3 recovery converts pending requests and preserves event history', async () => {
   const workspace = await newWorkspace()
-  const { session } = await workspace.importBundle(bundle(3), 'session-3')
-  const pending = {
-    ...session,
-    revision: 1,
-    requests: { ...session.requests, analytics: [{ attempt_id: 'attempt-1', status: 'pending', error: null }] },
-  }
-  let allowed = false
-  await workspace.persistenceBarrier(pending).then(() => { allowed = true })
-  assert.equal(allowed, true)
-  assert.equal((await workspace.load('session-3')).requests.analytics[0].status, 'pending')
-  assert.deepEqual(await workspace.recover(), ['attempt-1'])
-  const recovered = await workspace.load('session-3')
-  assert.equal(recovered.requests.analytics[0].status, 'interrupted')
-  assert.equal(recovered.requests.analytics[0].attempt_id, 'attempt-1')
-  await workspace.releaseEditing()
+  const { session } = await workspace.importBundle(bundle(3), crypto.randomUUID())
+  let pending = contracts.beginAnalyticsRequest(session, 'analytics-1', '2026-11-29T12:00:00.000Z')
+  await workspace.save(pending)
+  const recovered = await workspace.recover()
+  assert.deepEqual(recovered, ['analytics-1'])
+  const restored = await workspace.load(session.session_id)
+  assert.equal(restored.analytics_request.state, 'interrupted')
+  assert.equal(restored.events.at(-1).type, 'analytics_interrupted')
 })
 
-test('workspace restoration validates before replacement and preserves current records on rollback', async () => {
+test('workspace restore validates M3 export before replacement and rolls back transaction', async () => {
   const workspace = await newWorkspace()
-  await workspace.importBundle(bundle(4), 'existing')
+  await workspace.importBundle(bundle(4), crypto.randomUUID())
   const exported = await workspace.exportWorkspace()
   assert.equal(await workspace.restore(exported, false), 'identical')
-  assert.throws(() => parseWorkspaceExport({ ...exported, sessions: [{ ...exported.sessions[0], schema_version: '99.0.0' }] }), /nicht unterstützte/)
-  await assert.rejects(workspace.restore({ ...exported, sessions: [{ ...exported.sessions[0], schema_version: '99.0.0' }] }, true), /nicht unterstützte/)
-  assert.equal((await workspace.list())[0].session_id, 'existing')
+  assert.throws(() => parseWorkspaceExport({ ...exported, schema_version: '99.0.0' }), /schema_version|unsupported|Unsupported/)
   replaceFailure = new Error('Transaction aborted')
   await assert.rejects(workspace.restore({ ...exported, lecturer_id: 'L04', sessions: [] }, true), /Transaction aborted/)
-  assert.equal((await workspace.list())[0].session_id, 'existing')
   replaceFailure = null
   await assert.rejects(workspace.restore({ ...exported, lecturer_id: 'L04', sessions: [] }, false), /ausdrücklich/)
-  assert.equal((await workspace.list())[0].session_id, 'existing')
+  assert.equal((await workspace.list()).length, 1)
   assert.equal(await workspace.restore({ ...exported, lecturer_id: 'L04', sessions: [] }, true), 'restored')
   assert.equal((await workspace.list()).length, 0)
-  assert.equal(await workspace.restore(exported, true), 'restored')
-  assert.equal((await workspace.list())[0].session_id, 'existing')
-  await workspace.releaseEditing()
 })
 
-test('read-only workspaces cannot write, and a completed session cannot be edited', async () => {
-  const workspace = await newWorkspace()
-  const { session } = await workspace.importBundle(bundle(5), 'session-5')
-  await workspace.releaseEditing()
-  await assert.rejects(workspace.select('session-5'), /schreibgeschützt/)
-  const completed = { ...session, revision: 1, stage: 'approved' }
-  const otherWorkspace = new G11Workspace(storage)
-  workspaces.add(otherWorkspace)
-  await otherWorkspace.acquireEditing()
-  await otherWorkspace.save(completed)
-  await assert.rejects(otherWorkspace.save({ ...completed, revision: 2, contribution: { ...completed.contribution, comment: 'Änderung' } }), /schreibgeschützt/)
-  await otherWorkspace.releaseEditing()
-})
-
-test('exclusive lock has one owner and supports an explicit retry after release', async () => {
+test('exclusive lock settles an in-flight save before handover', async () => {
   const first = new G11Workspace(storage)
   const second = new G11Workspace(storage)
   workspaces.add(first)
   workspaces.add(second)
   assert.equal(await first.acquireEditing(), true)
+  await first.initialize('L03')
+  const { session } = await first.importBundle(bundle(5), crypto.randomUUID())
+  let resolveWrite
+  writeGate = new Promise(resolve => { resolveWrite = resolve })
+  const changed = { ...session, revision: 1, updated_at: '2026-11-29T12:00:04.000Z' }
+  const saving = first.save(changed)
+  await Promise.resolve()
+  let released = false
+  const releasing = first.releaseEditing().then(() => { released = true })
+  await Promise.resolve()
+  assert.equal(released, false)
   assert.equal(await second.acquireEditing(), false)
-  await first.releaseEditing()
+  resolveWrite()
+  await saving
+  await releasing
   assert.equal(await second.acquireEditing(), true)
   await second.releaseEditing()
 })

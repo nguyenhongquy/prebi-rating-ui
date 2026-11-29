@@ -59,11 +59,6 @@ function parseMetadata(value: unknown): WorkspaceMetadata {
   return structuredClone(value) as WorkspaceMetadata
 }
 
-function createSession(bundle: ReflectionBundle, lecturerId: string, sessionId: string): ResearchSession {
-  const reflection = bundle.reflections[0]
-  return createResearchSession(brandId(lecturerId), bundle.bundle_id, reflection, sessionId)
-}
-
 export class G11Workspace {
   private writable = false
   private closing = false
@@ -165,10 +160,10 @@ export class G11Workspace {
     const createdSessions: ResearchSession[] = []
     for (const [index, reflection] of bundle.reflections.entries()) {
       if (existingPairs.has(`${metadata.lecturer_id}:${reflection.reflection_id}`)) continue
-      const generatedId = index === 0 ? sessionId : brandUUID(globalThis.crypto.randomUUID())
+      const generatedId = index === 0 ? sessionId : brandUUID<ResearchSession['session_id']>(globalThis.crypto.randomUUID())
       requireThat(!(await this.load(generatedId)), 'Die Sitzungskennung ist bereits vergeben.')
       createdSessions.push(createResearchSession(
-        brandId(metadata.lecturer_id),
+        brandId<ResearchSession['lecturer_id']>(metadata.lecturer_id),
         bundle.bundle_id,
         reflection,
         generatedId,
@@ -193,11 +188,14 @@ export class G11Workspace {
   save(sessionValue: ResearchSession): Promise<void> {
     this.assertWritable()
     const session = parseResearchSession(sessionValue)
+    return this.enqueueSave(session)
+  }
+
+  private enqueueSave(session: ResearchSession): Promise<void> {
     const ownership = this.ownership
     this.pending.set(session.session_id, session)
     this.changed(session.session_id, 'saving')
     const operation = this.queue.then(async () => {
-      requireThat(!this.closing, 'Die Sperre wird gerade abgegeben; weitere Schreibvorgänge sind gesperrt.')
       requireThat(this.writable && this.ownership === ownership, 'Ein anderes Fenster hat inzwischen die Bearbeitung übernommen.')
       const current = await this.storage.readSession<unknown>(this.sessionKey(session.session_id))
       const previous = current === undefined ? undefined : parseResearchSession(current)
@@ -207,7 +205,7 @@ export class G11Workspace {
       }
       if (previous && session.revision === previous.revision && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Versionskonflikt: Der Arbeitsstand wurde in einem anderen Fenster geändert.')
       if (previous && ['approved', 'analytics_rejected', 'feedback_rejected'].includes(previous.stage) && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Abgeschlossene Sitzungen sind schreibgeschützt.')
-      requireThat(this.writable && this.ownership === ownership && !this.closing, 'Die Bearbeitung wurde während des Schreibens übernommen.')
+      requireThat(this.writable && this.ownership === ownership, 'Die Bearbeitung wurde während des Schreibens übernommen.')
       if (!previous || session.revision > previous.revision) await this.storage.writeSession(this.sessionKey(session.session_id), session)
       if (this.pending.get(session.session_id) === session) this.pending.delete(session.session_id)
     })
@@ -230,7 +228,7 @@ export class G11Workspace {
 
   async flush(): Promise<void> {
     await this.queue
-    for (const session of [...this.pending.values()]) await this.save(session)
+    for (const session of [...this.pending.values()]) await this.enqueueSave(session)
     await this.queue
   }
 
