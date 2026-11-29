@@ -1,0 +1,23 @@
+{
+  "kind": "prebi_reflection_bundle",
+  "schema_version": "1.0.0",
+  "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
+  "created_at": "2026-11-29T14:22:00.000Z",
+  "reflections": [
+    {
+      "reflection_id": "550e8400-e29b-41d4-a716-446655440001",
+      "reflection_label": "R001",
+      "prepared_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben. Besonders beim Addieren von Brüchen mit unterschiedlichen Nennern treten häufig Fehler auf. Ich frage mich, wie ich diese Konzepte verständlicher vermitteln kann und welche Strategien besonders wirksam sind."
+    },
+    {
+      "reflection_id": "550e8400-e29b-41d4-a716-446655440002",
+      "reflection_label": "R002",
+      "prepared_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen. Ich merkte, dass einige Lernende sehr zögerlich waren, ihre Gedanken zu teilen. Ich fragte mich, wie ich ein sichereres Umfeld schaffen kann, in dem sich alle trauen, ihre Fragen zu stellen und Unsicherheiten zu äußern."
+    },
+    {
+      "reflection_id": "550e8400-e29b-41d4-a716-446655440003",
+      "reflection_label": "R003",
+      "prepared_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile. Während einige durch visuelle Darstellungen lernen, bevorzugen andere verbale Erklärungen oder praktische Aktivitäten. Wie kann ich meinen Unterricht so gestalten, dass ich alle Lernstile berücksichtige und jedem Lernenden gerecht werde?"
+    }
+  ]
+}

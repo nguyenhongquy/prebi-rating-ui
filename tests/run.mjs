@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -7,6 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
 const temporaryDirectory = mkdtempSync(join(projectRoot, 'node_modules/.prebi-tests-'))
 try {
+  cpSync(join(projectRoot, 'schemas'), join(projectRoot, 'node_modules/schemas'), { recursive: true })
+  cpSync(join(projectRoot, 'questionnaires'), join(projectRoot, 'node_modules/questionnaires'), { recursive: true })
   const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc')
   const compilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/ratingValidation.ts', 'src/g1Api.ts', '--target', 'ES2022', '--module', 'ES2022', '--moduleResolution', 'Bundler', '--strict', '--skipLibCheck', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (compilation.status !== 0) throw new Error('Could not compile rating validation for tests.')
@@ -18,9 +20,9 @@ try {
   if (reviewCompilation.status !== 0) throw new Error('Could not compile review contract for tests.')
   const reviewModulePath = join(temporaryDirectory, 'reviewContract.cjs')
   renameSync(join(temporaryDirectory, 'reviewContract.js'), reviewModulePath)
-  const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
+  const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', 'src/researchContracts.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--resolveJsonModule', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--lib', 'ES2024,DOM', '--types', 'node', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
-  const result = spawnSync(process.execPath, ['--test', 'tests/ratingValidation.test.mjs', 'tests/reviewContract.test.mjs', 'tests/expertSession.test.mjs', 'tests/reviewSession.test.mjs', 'tests/pairwiseEvaluation.test.mjs', 'tests/lecturerSession.test.mjs', 'tests/lecturerPersistence.test.mjs', 'tests/lecturerApi.test.mjs', 'tests/g1Api.test.mjs', 'tests/g11Workspace.test.mjs'], {
+  const result = spawnSync(process.execPath, ['--test', 'tests/ratingValidation.test.mjs', 'tests/reviewContract.test.mjs', 'tests/expertSession.test.mjs', 'tests/reviewSession.test.mjs', 'tests/pairwiseEvaluation.test.mjs', 'tests/lecturerSession.test.mjs', 'tests/lecturerPersistence.test.mjs', 'tests/lecturerApi.test.mjs', 'tests/g1Api.test.mjs', 'tests/researchContracts.test.mjs', 'tests/g11Workspace.test.mjs'], {
     cwd: projectRoot,
     stdio: 'inherit',
     env: {
@@ -34,9 +36,12 @@ try {
       PREBI_LECTURER_SERVICE_MODULE: join(temporaryDirectory, 'lecturerService.js'),
       PREBI_LECTURER_PERSISTENCE_MODULE: join(temporaryDirectory, 'lecturerPersistence.js'),
       PREBI_G11_WORKSPACE_MODULE: join(temporaryDirectory, 'g11Workspace.js'),
+      PREBI_RESEARCH_CONTRACTS_MODULE: join(temporaryDirectory, 'src/researchContracts.js'),
     },
   })
   process.exitCode = result.status ?? 1
 } finally {
   rmSync(temporaryDirectory, { recursive: true, force: true })
+  rmSync(join(projectRoot, 'node_modules/schemas'), { recursive: true, force: true })
+  rmSync(join(projectRoot, 'node_modules/questionnaires'), { recursive: true, force: true })
 }

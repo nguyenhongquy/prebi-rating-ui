@@ -17,8 +17,7 @@ function message(error: unknown) {
 }
 
 function displayReflection(session: ResearchSession) {
-  const reflection = session.prepared_bundle.reflection
-  return typeof reflection === 'string' ? reflection : JSON.stringify(reflection, null, 2)
+  return session.prepared_text
 }
 
 export default function G11Workbench() {
@@ -121,15 +120,6 @@ export default function G11Workbench() {
     finally { setBusy(false) }
   }
 
-  function edit(patch: Partial<ResearchSession['contribution']>) {
-    if (!session || !writable || busy || ['approved', 'rejected'].includes(session.stage)) return
-    const next = { ...session, revision: session.revision + 1, contribution: { ...session.contribution, ...patch } }
-    setSession(next)
-    setSessions(current => current.map(item => item.session_id === next.session_id ? { ...item, revision: next.revision } : item))
-    setSaveState('unsaved')
-    autosaver.current.schedule(next)
-  }
-
   async function saveNow() {
     setBusy(true)
     try {
@@ -184,14 +174,7 @@ export default function G11Workbench() {
   }
 
   function startSyntheticRequest(type: 'analytics' | 'feedback') {
-    if (!session || !writable || ['approved', 'rejected'].includes(session.stage)) return
-    const attempt = { attempt_id: crypto.randomUUID(), status: 'pending' as const, error: null }
-    const next = { ...session, revision: session.revision + 1, requests: { ...session.requests, [type]: [...session.requests[type], attempt] } }
-    setSession(next)
-    setSessions(current => current.map(item => item.session_id === next.session_id ? { ...item, revision: next.revision } : item))
-    setSaveState('unsaved')
-    void workspace.current.save(next).catch(caught => setError(message(caught)))
-    setNotice('Synthetischer Testzustand: Es wurde keine externe Anfrage ausgelöst.')
+    setNotice(`Synthetische ${type === 'analytics' ? 'Analyse' : 'Feedback'}-Anfragen werden erst mit gültigen M3-Artefakten und Backend-Prozess gestartet.`)
   }
 
   const changedSinceExport = Boolean(session && metadata?.last_exported_revisions[session.session_id] !== session.revision)
@@ -233,22 +216,19 @@ export default function G11Workbench() {
         </section>
         {session && <section className="g11-detail">
           <h2>Reflexion {session.reflection_id}</h2>
-          <p>Arbeitsphase: {session.stage} · Anfragen: Analyse {session.requests.analytics.at(-1)?.status ?? 'keine'}, Feedback {session.requests.feedback.at(-1)?.status ?? 'keine'}</p>
+          <p>Arbeitsphase: {session.stage} · Analyse: {session.analytics_request?.state ?? 'idle'} · Feedback: {session.feedback_request?.state ?? 'idle'}</p>
           <pre>{displayReflection(session)}</pre>
           <label>Vorbereiteter Reflexionstext
-            <textarea value={session.contribution.reflection_text} onChange={event => edit({ reflection_text: event.target.value })} disabled={!writable || busy || ['approved', 'rejected'].includes(session.stage)} />
+            <textarea value={session.prepared_text} readOnly />
           </label>
-          <label>Kommentar
-            <textarea value={session.contribution.comment} onChange={event => edit({ comment: event.target.value })} disabled={!writable || busy || ['approved', 'rejected'].includes(session.stage)} />
-          </label>
-          <label>Feedbackentwurf
-            <textarea value={session.contribution.feedback_draft} onChange={event => edit({ feedback_draft: event.target.value })} disabled={!writable || busy || ['approved', 'rejected'].includes(session.stage)} />
+          <label>Feedback
+            <textarea value={typeof session.feedback?.draft === 'string' ? session.feedback.draft : session.feedback?.draft ? JSON.stringify(session.feedback.draft, null, 2) : typeof session.feedback?.original === 'string' ? session.feedback.original : session.feedback?.original ? JSON.stringify(session.feedback.original, null, 2) : ''} readOnly />
           </label>
           <p role="status">{stateLabels[saveState]}</p>
           {saveState !== 'saved' &&           <button disabled={!writable || busy} onClick={() => void saveNow()}>Speichern erneut versuchen</button>}
           <div className="g11-actions">
-            <button disabled={!writable || busy || ['approved', 'rejected'].includes(session.stage)} onClick={() => startSyntheticRequest('analytics')}>Synthetischen Analysezustand testen</button>
-            <button disabled={!writable || busy || ['approved', 'rejected'].includes(session.stage)} onClick={() => startSyntheticRequest('feedback')}>Synthetischen Feedbackzustand testen</button>
+            <button disabled={!writable || busy || ['approved', 'analytics_rejected', 'feedback_rejected'].includes(session.stage)} onClick={() => startSyntheticRequest('analytics')}>Synthetischen Analysezustand testen</button>
+            <button disabled={!writable || busy || ['approved', 'analytics_rejected', 'feedback_rejected'].includes(session.stage)} onClick={() => startSyntheticRequest('feedback')}>Synthetischen Feedbackzustand testen</button>
           </div>
           <small>Testschaltflächen erzeugen keine Forschungsartefakte und lösen keine Anfrage aus.</small>
         </section>}

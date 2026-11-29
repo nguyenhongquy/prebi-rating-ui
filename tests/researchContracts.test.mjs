@@ -1,0 +1,977 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+
+const require = createRequire(import.meta.url)
+const domain = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE || './dist/researchContracts.js')
+
+const now = '2026-11-29T14:22:00.000Z'
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+function createValidReflection(overrides = {}) {
+  return {
+    reflection_label: 'R001',
+    prepared_text: 'Während meines Unterrichts habe ich beobachtet, dass...',
+    ...overrides,
+  }
+}
+
+function createValidBundle(reflections = [createValidReflection()], overrides = {}) {
+  const bundleId = randomUUID()
+  return {
+    kind: 'prebi_reflection_bundle',
+    schema_version: '1.0.0',
+    bundle_id: bundleId,
+    created_at: now,
+    reflections: reflections.map(r => ({
+      reflection_id: randomUUID(),
+      ...r,
+    })),
+    ...overrides,
+  }
+}
+
+function createValidSession(overrides = {}) {
+  const bundleId = randomUUID()
+  const reflectionId = randomUUID()
+  const session = {
+    kind: 'prebi_research_session',
+    schema_version: '1.0.0',
+    session_id: randomUUID(),
+    lecturer_id: 'L03',
+    bundle_id: bundleId,
+    reflection_id: reflectionId,
+    reflection_label: 'R001',
+    prepared_text: 'Während meines Unterrichts...',
+    revision: 0,
+    created_at: now,
+    updated_at: now,
+    stage: 'prepared',
+    analytics: null,
+    feedback: null,
+    evaluations: [],
+    events: [],
+    ...overrides,
+  }
+  if (session.analytics && typeof session.analytics.original === 'object') {
+    const original = session.analytics.original
+    if (!('state' in original)) {
+      session.analytics.original = {
+        document_id: session.reflection_id,
+        original_text: session.prepared_text,
+        document_text: session.prepared_text,
+        segments: [{
+          segment_id: 's1',
+          text: session.prepared_text,
+          char_offset_start: 0,
+          char_offset_end: session.prepared_text.length,
+          order: 0,
+          scope: 'in_scope',
+          scope_confidence: 'confirmed',
+          scope_explanation: null,
+          boundary_uncertainty: null,
+          process_labels: [],
+          edit_history: [],
+        }],
+        state: 'original',
+        metadata: {
+          schema_version: '1.0.0',
+          codebook_version: '0.2.0',
+          prompt_version: '1.1.0',
+          model_identifier: 'test-model',
+          analysis_timestamp: now,
+        },
+        next_segment_number: 2,
+      }
+    }
+  }
+  if (session.analytics) {
+    session.analytics.source_commit ??= '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98'
+  }
+  return session
+}
+
+function createValidExport(sessions = [createValidSession()], overrides = {}) {
+  return {
+    kind: 'prebi_workspace_export',
+    schema_version: '1.0.0',
+    exported_at: now,
+    lecturer_id: 'L03',
+    application_version: '0.1.0',
+    sessions,
+    ...overrides,
+  }
+}
+
+// ============================================================================
+// ReflectionBundle Tests
+// ============================================================================
+
+test('ReflectionBundle: Valid bundle with single reflection', () => {
+  const bundle = createValidBundle()
+  const parsed = domain.parseReflectionBundle(bundle)
+  
+  assert.strictEqual(parsed.kind, 'prebi_reflection_bundle')
+  assert.strictEqual(parsed.schema_version, '1.0.0')
+  assert.strictEqual(parsed.reflections.length, 1)
+  assert.match(parsed.reflections[0].reflection_label, /^R\d{3,}$/)
+})
+
+test('ReflectionBundle: Multiple reflections with unique IDs and labels', () => {
+  const reflections = [
+    createValidReflection({ reflection_label: 'R001', prepared_text: 'Text 1' }),
+    createValidReflection({ reflection_label: 'R002', prepared_text: 'Text 2' }),
+    createValidReflection({ reflection_label: 'R003', prepared_text: 'Text 3' }),
+  ]
+  const bundle = createValidBundle(reflections)
+  const parsed = domain.parseReflectionBundle(bundle)
+  
+  assert.strictEqual(parsed.reflections.length, 3)
+  const ids = new Set(parsed.reflections.map(r => r.reflection_id))
+  assert.strictEqual(ids.size, 3)
+  const labels = new Set(parsed.reflections.map(r => r.reflection_label))
+  assert.strictEqual(labels.size, 3)
+})
+
+test('ReflectionBundle: Exact Unicode and whitespace preservation', () => {
+  const text = 'Text with\ttabs\nand\r\nnewlines and émojis 🎓'
+  const bundle = createValidBundle([createValidReflection({ prepared_text: text })])
+  const parsed = domain.parseReflectionBundle(bundle)
+  
+  assert.strictEqual(parsed.reflections[0].prepared_text, text)
+})
+
+test('ReflectionBundle: Reject duplicate reflection IDs', () => {
+  const id = randomUUID()
+  const bundle = createValidBundle([
+    createValidReflection({ reflection_label: 'R001' }),
+    createValidReflection({ reflection_label: 'R002' }),
+  ])
+  bundle.reflections[1].reflection_id = bundle.reflections[0].reflection_id
+  
+  assert.throws(() => domain.parseReflectionBundle(bundle), /unique/)
+})
+
+test('ReflectionBundle: Reject duplicate reflection labels', () => {
+  const bundle = createValidBundle([
+    createValidReflection({ reflection_label: 'R001' }),
+    createValidReflection({ reflection_label: 'R001' }),
+  ])
+  
+  assert.throws(() => domain.parseReflectionBundle(bundle), /unique/)
+})
+
+test('ReflectionBundle: Reject blank prepared text', () => {
+  const bundle = createValidBundle([createValidReflection({ prepared_text: '   \n\t  ' })])
+  
+  assert.throws(() => domain.parseReflectionBundle(bundle), /blank/)
+})
+
+test('ReflectionBundle: Reject unsupported schema versions', () => {
+  const bundle = createValidBundle()
+  bundle.schema_version = '2.0.0'
+  
+  assert.throws(() => domain.parseReflectionBundle(bundle))
+})
+
+test('ReflectionBundle: Round-trip through JSON serialization', () => {
+  const original = createValidBundle([
+    createValidReflection({ reflection_label: 'R001', prepared_text: 'First' }),
+    createValidReflection({ reflection_label: 'R002', prepared_text: 'Second' }),
+  ])
+  
+  const serialized = JSON.stringify(original)
+  const deserialized = JSON.parse(serialized)
+  const parsed = domain.parseReflectionBundle(deserialized)
+  
+  assert.deepStrictEqual(parsed, original)
+})
+
+// ============================================================================
+// ResearchSession Tests
+// ============================================================================
+
+test('ResearchSession: Valid empty prepared session', () => {
+  const session = createValidSession()
+  const parsed = domain.parseResearchSession(session)
+  
+  assert.strictEqual(parsed.kind, 'prebi_research_session')
+  assert.strictEqual(parsed.schema_version, '1.0.0')
+  assert.strictEqual(parsed.stage, 'prepared')
+  assert.strictEqual(parsed.revision, 0)
+})
+
+test('ResearchSession: Session with analytics', () => {
+  const session = createValidSession({
+    stage: 'analytics_review',
+    analytics: {
+      original: { segments: [] },
+      source_schema_version: '1.0.0',
+      source_model_version: 'codebook-1.2.0',
+    },
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.stage, 'analytics_review')
+  assert.strictEqual(parsed.analytics?.original.segments.length, 1)
+})
+
+test('ResearchSession: Analytics confirmation locks feedback', () => {
+  const session = createValidSession({
+    stage: 'analytics_confirmed',
+    analytics: {
+      original: {},
+      confirmed_at: now,
+      locked_at: now,
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.analytics?.locked_at, now)
+})
+
+test('ResearchSession: Analytics rejection prevents feedback', () => {
+  const session = createValidSession({
+    stage: 'analytics_rejected',
+    analytics: {
+      original: {},
+      rejection: {
+        timestamp: now,
+        explanation: 'Poor segmentation',
+      },
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.analytics?.rejection?.timestamp, now)
+})
+
+test('ResearchSession: Feedback with revision history', () => {
+  const session = createValidSession({
+    stage: 'feedback_review',
+    analytics: {
+      original: {},
+      confirmed_at: now,
+      locked_at: now,
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+    feedback: {
+      original: { text: 'Generated feedback' },
+      draft: { text: 'Edited feedback' },
+      revisions: [
+        {
+          revision: 1,
+          timestamp: now,
+          trigger: 'field_blur',
+          feedback: { text: 'First revision' },
+        },
+        {
+          revision: 2,
+          timestamp: now,
+          trigger: 'item_added',
+          feedback: { text: 'Second revision' },
+        },
+      ],
+    },
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.feedback?.revisions?.length, 2)
+  assert.strictEqual(parsed.feedback?.revisions?.[0].revision, 1)
+})
+
+test('ResearchSession: Approved feedback with revision reference', () => {
+  const session = createValidSession({
+    stage: 'approved',
+    analytics: {
+      original: {},
+      confirmed_at: now,
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+    feedback: {
+      original: {},
+      approval: {
+        timestamp: now,
+        feedback_revision: 2,
+      },
+    },
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.feedback?.approval?.feedback_revision, 2)
+})
+
+test('ResearchSession: Feedback rejection with reasons', () => {
+  const session = createValidSession({
+    stage: 'feedback_rejected',
+    analytics: {
+      original: {},
+      confirmed_at: now,
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+    feedback: {
+      original: {},
+      rejection: {
+        timestamp: now,
+        reasons: ['Inhaltlich fehlerhaft', 'Zu allgemein oder wenig hilfreich'],
+        feedback_revision: 0,
+        explanation: 'Multiple quality issues',
+      },
+    },
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.feedback?.rejection?.reasons.length, 2)
+})
+
+test('ResearchSession: Evaluations with artifact references', () => {
+  const session = createValidSession({
+    stage: 'approved',
+    analytics: {
+      original: {},
+      confirmed_at: now,
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+    feedback: {
+      original: {},
+      approval: { timestamp: now, feedback_revision: 0 },
+    },
+    evaluations: [
+      {
+        questionnaire_id: 'analytics_review',
+        questionnaire_version: '1.0.0',
+        status: 'submitted',
+        artifact: { type: 'analytics', revision: 0 },
+        timestamp: now,
+        responses: {
+          segmentation_quality: 4,
+          classification_quality: 3,
+          comment: 'Good overall',
+        },
+      },
+      {
+        questionnaire_id: 'feedback_baseline',
+        questionnaire_version: '1.0.0',
+        status: 'submitted',
+        artifact: { type: 'feedback', revision: 0 },
+        timestamp: now,
+        responses: { overall_quality: 4 },
+      },
+      {
+        questionnaire_id: 'feedback_final',
+        questionnaire_version: '1.0.0',
+        status: 'submitted',
+        artifact: { type: 'feedback', revision: 0 },
+        timestamp: now,
+        responses: { overall_quality: 5, satisfaction: 5 },
+      },
+    ],
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.evaluations.length, 3)
+})
+
+test('ResearchSession: Semantic research events with monotonic sequences', () => {
+  const session = createValidSession({
+    events: [
+      { sequence: 1, timestamp: now, type: 'reflection_prepared', details: { preparation_method: 'manual' } },
+      { sequence: 2, timestamp: now, type: 'analytics_requested', details: { attempt_id: 'a1' } },
+      { sequence: 3, timestamp: now, type: 'analytics_succeeded', details: { attempt_id: 'a1' } },
+      { sequence: 4, timestamp: now, type: 'analytics_confirmed' },
+      { sequence: 5, timestamp: now, type: 'feedback_requested', details: { attempt_id: 'f1', confirmed_analytics_reference: { type: 'analytics', revision: 0, state: 'confirmed', confirmed_at: now } } },
+    ],
+  })
+  
+  const parsed = domain.parseResearchSession(session)
+  assert.strictEqual(parsed.events.length, 5)
+  assert.strictEqual(parsed.events[0].sequence, 1)
+})
+
+test('ResearchSession: Reject duplicate event sequences', () => {
+  const session = createValidSession({
+    events: [
+      { sequence: 1, timestamp: now, type: 'reflection_prepared' },
+      { sequence: 1, timestamp: now, type: 'analytics_requested' },
+    ],
+  })
+  
+  assert.throws(() => domain.parseResearchSession(session), /sequence/)
+})
+
+test('ResearchSession: Reject non-monotonic event sequences', () => {
+  const session = createValidSession({
+    events: [
+      { sequence: 1, timestamp: now, type: 'reflection_prepared' },
+      { sequence: 3, timestamp: now, type: 'analytics_requested' },
+      { sequence: 2, timestamp: now, type: 'analytics_succeeded' },
+    ],
+  })
+  
+  assert.throws(() => domain.parseResearchSession(session), /monotonically/)
+})
+
+test('ResearchSession: Reject feedback without confirmed analytics', () => {
+  const session = createValidSession({
+    stage: 'feedback_review',
+    analytics: {
+      original: {},
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+    feedback: { original: {} },
+  })
+  
+  assert.throws(() => domain.parseResearchSession(session), /analytics/)
+})
+
+test('ResearchSession: Round-trip through JSON serialization', () => {
+  const original = createValidSession({
+    revision: 5,
+    stage: 'approved',
+    analytics: {
+      original: { test: true },
+      confirmed_at: now,
+      source_schema_version: '1.0.0',
+      source_model_version: 'v1',
+    },
+    feedback: {
+      original: { text: 'Feedback' },
+      approval: { timestamp: now, feedback_revision: 1 },
+    },
+  })
+  
+  const serialized = JSON.stringify(original)
+  const deserialized = JSON.parse(serialized)
+  const parsed = domain.parseResearchSession(deserialized)
+  
+  assert.deepStrictEqual(parsed, original)
+})
+
+// ============================================================================
+// WorkspaceExport Tests
+// ============================================================================
+
+test('WorkspaceExport: Valid export with single session', () => {
+  const exp = createValidExport()
+  const parsed = domain.parseWorkspaceExport(exp)
+  
+  assert.strictEqual(parsed.kind, 'prebi_workspace_export')
+  assert.strictEqual(parsed.schema_version, '1.0.0')
+  assert.strictEqual(parsed.sessions.length, 1)
+})
+
+test('WorkspaceExport: Multiple sessions with unique lecturer-reflection pairs', () => {
+  const bundleId = randomUUID()
+  const sessions = [
+    createValidSession({ lecturer_id: 'L03', bundle_id: bundleId, reflection_id: randomUUID() }),
+    createValidSession({ lecturer_id: 'L03', bundle_id: bundleId, reflection_id: randomUUID() }),
+    createValidSession({ lecturer_id: 'L03', bundle_id: bundleId, reflection_id: randomUUID() }),
+  ]
+  
+  const exp = createValidExport(sessions)
+  const parsed = domain.parseWorkspaceExport(exp)
+  
+  assert.strictEqual(parsed.sessions.length, 3)
+})
+
+test('WorkspaceExport: Reject duplicate lecturer-reflection pairs', () => {
+  const bundleId = randomUUID()
+  const reflectionId = randomUUID()
+  const sessions = [
+    createValidSession({ lecturer_id: 'L03', bundle_id: bundleId, reflection_id: reflectionId }),
+    createValidSession({ lecturer_id: 'L03', bundle_id: bundleId, reflection_id: reflectionId }),
+  ]
+  
+  const exp = createValidExport(sessions)
+  
+  assert.throws(() => domain.parseWorkspaceExport(exp), /Duplicate/)
+})
+
+test('WorkspaceExport: Reject sessions with different lecturer IDs', () => {
+  const sessions = [
+    createValidSession({ lecturer_id: 'L03' }),
+    createValidSession({ lecturer_id: 'L04' }),
+  ]
+  
+  const exp = createValidExport(sessions, { lecturer_id: 'L03' })
+  
+  assert.throws(() => domain.parseWorkspaceExport(exp), /lecturer_id/)
+})
+
+test('WorkspaceExport: Round-trip with complex sessions', () => {
+  const bundleId = randomUUID()
+  const sessions = [
+    createValidSession({ lecturer_id: 'L03', bundle_id: bundleId, reflection_id: randomUUID() }),
+    createValidSession({
+      lecturer_id: 'L03',
+      bundle_id: bundleId,
+      reflection_id: randomUUID(),
+      stage: 'approved',
+      analytics: {
+        original: {},
+        confirmed_at: now,
+        source_schema_version: '1.0.0',
+        source_model_version: 'v1',
+      },
+      feedback: {
+        original: {},
+        approval: { timestamp: now, feedback_revision: 0 },
+      },
+    }),
+  ]
+  
+  const exp = createValidExport(sessions)
+  const serialized = JSON.stringify(exp)
+  const deserialized = JSON.parse(serialized)
+  const parsed = domain.parseWorkspaceExport(deserialized)
+  
+  assert.deepStrictEqual(parsed, exp)
+})
+
+// ============================================================================
+// Factory Functions
+// ============================================================================
+
+test('createReflectionBundle: Creates bundle with generated IDs', () => {
+  const bundle = domain.createReflectionBundle([
+    { reflection_label: 'R001', prepared_text: 'Text 1' },
+    { reflection_label: 'R002', prepared_text: 'Text 2' },
+  ])
+  
+  assert.strictEqual(bundle.kind, 'prebi_reflection_bundle')
+  assert.match(bundle.bundle_id, /^[0-9a-f-]{36}$/)
+  assert.strictEqual(bundle.reflections.length, 2)
+  assert.match(bundle.reflections[0].reflection_id, /^[0-9a-f-]{36}$/)
+})
+
+test('createResearchSession: Creates session with generated IDs', () => {
+  const bundleId = randomUUID()
+  const reflection = {
+    reflection_id: randomUUID(),
+    reflection_label: 'R001',
+    prepared_text: 'Text',
+  }
+  
+  const session = domain.createResearchSession(
+    domain.brandId('L03'),
+    bundleId,
+    reflection
+  )
+  
+  assert.strictEqual(session.kind, 'prebi_research_session')
+  assert.match(session.session_id, /^[0-9a-f-]{36}$/)
+  assert.strictEqual(session.stage, 'prepared')
+  assert.strictEqual(session.revision, 0)
+})
+
+// ============================================================================
+// Conflict Detection
+// ============================================================================
+
+test('detectRestoreConflict: Empty workspace allows restore', () => {
+  const imported = createValidSession()
+  const conflict = domain.detectRestoreConflict([], imported)
+  
+  assert.strictEqual(conflict, null)
+})
+
+test('detectRestoreConflict: New session pair has no conflict', () => {
+  const existing = [createValidSession({ lecturer_id: 'L03', reflection_id: randomUUID() })]
+  const imported = createValidSession({ lecturer_id: 'L03', reflection_id: randomUUID() })
+  
+  const conflict = domain.detectRestoreConflict(existing, imported)
+  assert.strictEqual(conflict, null)
+})
+
+test('detectRestoreConflict: Identical session is flagged', () => {
+  const session = createValidSession()
+  const conflict = domain.detectRestoreConflict([session], structuredClone(session))
+  
+  assert.strictEqual(conflict?.type, 'identical')
+})
+
+test('detectRestoreConflict: Different content is flagged', () => {
+  const session1 = createValidSession()
+  const session2 = createValidSession({
+    session_id: session1.session_id,
+    lecturer_id: session1.lecturer_id,
+    reflection_id: session1.reflection_id,
+    revision: 10,
+  })
+  
+  const conflict = domain.detectRestoreConflict([session1], session2)
+  assert.strictEqual(conflict?.type, 'different')
+})
+
+test('validateImportedSession: Accepts valid sessions', () => {
+  const session = createValidSession()
+  const validated = domain.validateImportedSession(session)
+  
+  assert.strictEqual(validated.kind, 'prebi_research_session')
+})
+
+test('validateImportedSession: Rejects invalid sessions', () => {
+  const invalid = { kind: 'invalid', schema_version: '1.0.0' }
+  
+  assert.throws(() => domain.validateImportedSession(invalid), /Invalid/)
+})
+
+// Additional issue #6 correction tests
+test('Correction: createReflectionBundle generates stable sequential labels', () => {
+  const bundle = domain.createReflectionBundle([
+    { reflection_label: 'ignored', prepared_text: 'Text one' },
+    { reflection_label: 'also-ignored', prepared_text: 'Text two' },
+  ])
+  assert.deepStrictEqual(bundle.reflections.map(item => item.reflection_label), ['R001', 'R002'])
+})
+
+test('Correction: analytics and feedback request transitions persist attempts and lock analytics', () => {
+  let session = createValidSession()
+  session = domain.beginAnalyticsRequest(session, 'analytics-1', now)
+  assert.strictEqual(session.analytics_request.state, 'pending')
+  session = domain.finishAnalyticsRequest(session, 'analytics-1', 'succeeded', now, {
+    original: {
+      document_id: session.reflection_id,
+      original_text: session.prepared_text,
+      document_text: session.prepared_text,
+      segments: [{
+        segment_id: 's1',
+        text: session.prepared_text,
+        char_offset_start: 0,
+        char_offset_end: session.prepared_text.length,
+        order: 0,
+        scope: 'in_scope',
+        scope_confidence: 'confirmed',
+        scope_explanation: null,
+        boundary_uncertainty: null,
+        process_labels: [],
+        edit_history: [],
+      }],
+      state: 'original',
+      metadata: {
+        schema_version: '1.0.0',
+        codebook_version: '0.2.0',
+        prompt_version: '1.1.0',
+        model_identifier: 'test-model',
+        analysis_timestamp: now,
+      },
+      next_segment_number: 2,
+    },
+    source_schema_version: '1.0.0',
+    source_model_version: 'v1',
+  })
+  session = domain.confirmAnalytics(session, now)
+  session = domain.beginFeedbackRequest(session, 'feedback-1', now)
+  assert.strictEqual(session.analytics.locked_at, now)
+  assert.strictEqual(session.feedback_request.attempt_id, 'feedback-1')
+  assert.strictEqual(session.feedback_request.state, 'pending')
+  session = domain.finishFeedbackRequest(session, 'feedback-1', 'failed', now, undefined, 'network_error')
+  assert.strictEqual(session.feedback_request.state, 'failed')
+  assert.strictEqual(session.analytics.locked_at, now)
+})
+
+test('Correction: failed or interrupted feedback requests keep analytics locked', () => {
+  let session = createValidSession({
+    stage: 'analytics_confirmed',
+    analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
+  })
+  session = domain.beginFeedbackRequest(session, 'feedback-interrupted', now)
+  session = domain.finishFeedbackRequest(session, 'feedback-interrupted', 'interrupted', now)
+  assert.strictEqual(session.analytics.locked_at, now)
+  assert.strictEqual(session.feedback_request.state, 'interrupted')
+})
+
+test('Correction: revision snapshot suppression and approval references', () => {
+  let session = createValidSession({
+    stage: 'feedback_review',
+    analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
+    feedback: { original: { text: 'original' }, draft: { text: 'draft' }, revisions: [] },
+  })
+  session = domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now)
+  assert.strictEqual(session.feedback.revisions.length, 1)
+  const unchanged = domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now)
+  assert.strictEqual(unchanged.feedback.revisions.length, 1)
+  session = domain.approveFeedback(session, 1, now)
+  assert.strictEqual(session.stage, 'approved')
+  assert.strictEqual(session.feedback.approval.feedback_revision, 1)
+})
+
+test('Lifecycle: confirmation preserves existing reviewed analytics and edit history', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const working = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-working.json', import.meta.url), 'utf8'))
+  let session = createValidSession({
+    stage: 'analytics_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics_request: { state: 'succeeded', attempt_id: 'analytics-confirm-reviewed', started_at: now, finished_at: now, safe_error_category: null },
+    analytics: {
+      original,
+      reviewed: working,
+      source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+      source_schema_version: '1.0.0',
+      source_model_version: '0.2.0',
+    },
+  })
+  session = domain.confirmAnalytics(session, now)
+  assert.strictEqual(session.analytics.original.document_text, original.document_text)
+  assert.strictEqual(session.analytics.reviewed.document_text, working.document_text)
+  assert.strictEqual(session.analytics.reviewed.state, 'confirmed')
+  assert.deepStrictEqual(session.analytics.reviewed.segments[0].edit_history, working.segments[0].edit_history)
+  domain.parseResearchSession(session)
+})
+
+test('Lifecycle: successful analytics and feedback requests cannot start again', () => {
+  let analytics = createValidSession()
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  original.document_id = analytics.reflection_id
+  original.original_text = analytics.prepared_text
+  original.document_text = analytics.prepared_text
+  original.segments = [{
+    segment_id: 's1', text: analytics.prepared_text, char_offset_start: 0,
+    char_offset_end: Array.from(analytics.prepared_text).length, order: 0,
+    scope: 'in_scope', scope_confidence: 'confirmed', scope_explanation: null,
+    boundary_uncertainty: null, process_labels: [], edit_history: [],
+  }]
+  original.next_segment_number = 2
+  analytics = domain.beginAnalyticsRequest(analytics, 'analytics-success-1', now)
+  analytics = domain.finishAnalyticsRequest(analytics, 'analytics-success-1', 'succeeded', now, {
+    original,
+    source_schema_version: '1.0.0',
+    source_model_version: '0.2.0',
+  })
+  assert.throws(() => domain.beginAnalyticsRequest(analytics, 'analytics-success-2', now), /already succeeded/)
+  let feedback = domain.confirmAnalytics(analytics, now)
+  feedback = domain.beginFeedbackRequest(feedback, 'feedback-success-1', now)
+  feedback = domain.finishFeedbackRequest(feedback, 'feedback-success-1', 'succeeded', now, { original: { text: 'feedback' } })
+  assert.throws(() => domain.beginFeedbackRequest(feedback, 'feedback-success-2', now), /already succeeded/)
+})
+
+test('Lifecycle: approval captures outstanding draft and references latest revision', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  let session = createValidSession({
+    stage: 'feedback_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' },
+    feedback: { original: { text: 'original' }, draft: { text: 'changed draft' }, revisions: [] },
+  })
+  session = domain.approveFeedback(session, 0, now)
+  assert.strictEqual(session.feedback.approval.feedback_revision, 1)
+  assert.strictEqual(session.feedback.revisions.length, 1)
+  assert.strictEqual(session.events.at(-1).details.feedback_revision, 1)
+  domain.parseResearchSession(session)
+})
+
+test('Lifecycle: rejection captures outstanding draft and references latest revision', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  let session = createValidSession({
+    stage: 'feedback_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' },
+    feedback: { original: { text: 'original' }, draft: { text: 'rejected draft' }, revisions: [] },
+  })
+  session = domain.rejectFeedback(session, ['Inhaltlich fehlerhaft'], now)
+  assert.strictEqual(session.feedback.rejection.feedback_revision, 1)
+  assert.strictEqual(session.events.at(-1).details.feedback_revision, 1)
+  domain.parseResearchSession(session)
+})
+
+test('Lifecycle: terminal sessions reject evaluation mutation', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const approved = createValidSession({ stage: 'approved', reflection_id: original.document_id, prepared_text: original.original_text, analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' }, feedback: { original: {}, approval: { timestamp: now, feedback_revision: 0 } } })
+  assert.throws(() => domain.recordEvaluation(approved, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: { type: 'feedback', revision: 0 },
+    timestamp: now,
+    responses: { overall_quality: 4, satisfaction: 4 },
+  }, now), /Terminal/)
+})
+
+test('Correction: Sonstiges rejection requires explanation and exposes reason code', () => {
+  const session = createValidSession({
+    stage: 'feedback_review',
+    analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
+    feedback: { original: {} },
+  })
+  assert.throws(() => domain.rejectFeedback(session, ['Sonstiges'], now), /explanation/)
+  const rejected = domain.rejectFeedback(session, ['Sonstiges'], now, 'Neuer Grund')
+  assert.strictEqual(rejected.feedback.rejection.reason_codes[0], 'OTHER')
+})
+
+test('Correction: analytics document identity and prepared text are enforced', () => {
+  const analytics = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  analytics.document_id = '550e8400-e29b-41d4-a716-446655440099'
+  analytics.document_text = 'different'
+  const session = createValidSession({
+    reflection_id: '550e8400-e29b-41d4-a716-446655440001',
+    prepared_text: analytics.original_text,
+    stage: 'analytics_review',
+    analytics: { original: analytics, source_schema_version: '1.0.0', source_model_version: 'v1' },
+  })
+  assert.throws(() => domain.parseResearchSession(session), /document_id|document_text|Invalid backend|invalid/)
+})
+
+test('Correction: questionnaire definitions match versioned identifiers', () => {
+  const analytics = domain.getQuestionnaireDefinition('analytics_review')
+  const baseline = domain.getQuestionnaireDefinition('feedback_baseline')
+  const final = domain.getQuestionnaireDefinition('feedback_final')
+  assert.strictEqual(analytics.questionnaire_id, 'analytics_review')
+  assert.strictEqual(baseline.questionnaire_id, 'feedback_baseline')
+  assert.strictEqual(final.questionnaire_id, 'feedback_final')
+})
+
+test('Correction: workspace restore classifies identical, new and different pairs', () => {
+  const a = createValidSession({ reflection_id: randomUUID() })
+  const b = createValidSession({ reflection_id: randomUUID() })
+  const current = createValidExport([a])
+  const identical = createValidExport([structuredClone(a)])
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, identical).type, 'identical-workspace')
+  const mixed = createValidExport([structuredClone(a), b])
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, mixed).replacement_confirmed, false)
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, mixed, true).type, 'different-workspace')
+  const changed = structuredClone(a)
+  changed.revision = 99
+  const differs = createValidExport([changed])
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, differs, true).type, 'different-workspace')
+})
+
+test('Correction: committed synthetic JSON examples parse against contracts', () => {
+  const bundle = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-bundle.json', import.meta.url), 'utf8'))
+  const session = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session.json', import.meta.url), 'utf8'))
+  const workspace = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export.json', import.meta.url), 'utf8'))
+  domain.parseReflectionBundle(bundle)
+  domain.parseResearchSession(session)
+  domain.parseWorkspaceExport(workspace)
+})
+
+test('Third review: backend-generated original, working and confirmed fixtures validate', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const working = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-working.json', import.meta.url), 'utf8'))
+  const confirmed = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-confirmed.json', import.meta.url), 'utf8'))
+  const bundle = domain.createReflectionBundle([{ reflection_label: 'ignored', prepared_text: original.original_text }])
+  const reflection = {
+    ...bundle.reflections[0],
+    reflection_id: original.document_id,
+  }
+  const base = domain.createResearchSession(domain.brandId('L03'), bundle.bundle_id, reflection)
+  const session = domain.beginAnalyticsRequest(base, 'backend-fixture-1', now)
+  const succeeded = domain.finishAnalyticsRequest(session, 'backend-fixture-1', 'succeeded', now, {
+    original,
+    source_schema_version: '1.0.0',
+    source_model_version: '0.2.0',
+  })
+  succeeded.analytics.reviewed = working
+  domain.parseResearchSession(succeeded)
+  const confirmedSession = domain.confirmAnalytics(succeeded, now, confirmed)
+  domain.parseResearchSession(confirmedSession)
+  assert.strictEqual(original.state, 'original')
+  assert.strictEqual(working.state, 'working')
+  assert.strictEqual(confirmed.state, 'confirmed')
+})
+
+test('Third review: invalid backend analytics and original text mismatch are rejected', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const clone = structuredClone(original)
+  clone.document_text = 'different text'
+  const bundle = domain.createReflectionBundle([{ reflection_label: 'R001', prepared_text: original.original_text }])
+  const session = createValidSession({
+    bundle_id: bundle.bundle_id,
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    stage: 'analytics_review',
+    analytics: {
+      original: clone,
+      source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+      source_schema_version: '1.0.0',
+      source_model_version: '0.2.0',
+    },
+  })
+  assert.throws(() => domain.parseResearchSession(session), /original_text|document_text|offset|invalid/)
+})
+
+test('Correction: complete prepared-to-confirmed analytics workflow round-trips', () => {
+  let session = domain.createResearchSession(
+    domain.brandId('L03'),
+    randomUUID(),
+    { reflection_id: randomUUID(), reflection_label: 'R001', prepared_text: 'Synthetic reflection text.' },
+  )
+  session = domain.beginAnalyticsRequest(session, 'analytics-workflow-1', now)
+  const preparation = {
+    document_id: session.reflection_id,
+    original_text: session.prepared_text,
+    document_text: session.prepared_text,
+    segments: [{
+      segment_id: 's1',
+      text: session.prepared_text,
+      char_offset_start: 0,
+      char_offset_end: Array.from(session.prepared_text).length,
+      order: 0,
+      scope: 'in_scope',
+      scope_confidence: 'confirmed',
+      scope_explanation: null,
+      boundary_uncertainty: null,
+      process_labels: [],
+      edit_history: [],
+    }],
+    state: 'original',
+    metadata: {
+      schema_version: '1.0.0',
+      codebook_version: '0.2.0',
+      prompt_version: '1.1.0',
+      model_identifier: 'test-model',
+      analysis_timestamp: now,
+    },
+    next_segment_number: 2,
+  }
+  session = domain.finishAnalyticsRequest(session, 'analytics-workflow-1', 'succeeded', now, {
+    original: preparation,
+    source_schema_version: '1.0.0',
+    source_model_version: 'codebook-1.2.0',
+  })
+  domain.parseResearchSession(session)
+  session = domain.confirmAnalytics(session, now)
+  domain.parseResearchSession(session)
+  domain.parseResearchSession(JSON.parse(JSON.stringify(session)))
+})
+
+test('Correction: concurrent and reused analytics attempts are rejected', () => {
+  let session = domain.createResearchSession(
+    domain.brandId('L03'),
+    randomUUID(),
+    { reflection_id: randomUUID(), reflection_label: 'R001', prepared_text: 'Synthetic reflection text.' },
+  )
+  session = domain.beginAnalyticsRequest(session, 'analytics-repeat', now)
+  assert.throws(() => domain.beginAnalyticsRequest(session, 'analytics-concurrent', now), /pending/)
+  const interrupted = domain.recoverInterruptedRequests(session, now)
+  assert.throws(() => domain.beginAnalyticsRequest(interrupted, 'analytics-repeat', now), /already used/)
+})
+
+test('Correction: recovery restores pending state without external request', () => {
+  let session = domain.createResearchSession(
+    domain.brandId('L03'),
+    randomUUID(),
+    { reflection_id: randomUUID(), reflection_label: 'R001', prepared_text: 'Synthetic reflection text.' },
+  )
+  session = domain.beginAnalyticsRequest(session, 'analytics-recovery', now)
+  session = domain.recoverInterruptedRequests(session, now)
+  assert.strictEqual(session.analytics_request.state, 'interrupted')
+  assert.strictEqual(session.events.at(-1).type, 'analytics_interrupted')
+  domain.parseResearchSession(session)
+})

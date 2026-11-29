@@ -1,51 +1,30 @@
 import { listSessions, readSession, replaceSessions, writeSession, writeSessionsAtomically } from './localSessions'
 import { canonicalJson } from './ratingValidation'
+import {
+  brandId,
+  brandUUID,
+  createResearchSession,
+  parseReflectionBundle as parseM3ReflectionBundle,
+  parseResearchSession as parseM3ResearchSession,
+  parseWorkspaceExport as parseM3WorkspaceExport,
+  recoverInterruptedRequests,
+  type ReflectionBundle,
+  type ResearchSession,
+  type WorkspaceExport,
+} from './researchContracts'
 
 export const G11_PREFIX = 'g1.1::'
 const METADATA_KEY = `${G11_PREFIX}workspace`
 const LOCK_NAME = 'prebi:g1.1:workspace'
 const SESSION_PREFIX = `${G11_PREFIX}session::`
 
-export type ReflectionBundle = {
-  bundle_id: string
-  reflection_id: string
-  reflection: unknown
-  [key: string]: unknown
-}
-
-export type RequestAttempt = {
-  attempt_id: string
-  status: 'pending' | 'interrupted' | 'succeeded' | 'failed'
-  error: string | null
-}
-
-export type ResearchSession = {
-  kind: 'prebi_g1.1_research_session'
-  schema_version: '1.0.0'
-  session_id: string
-  lecturer_id: string
-  reflection_id: string
-  bundle_id: string
-  revision: number
-  stage: 'prepared' | 'review' | 'confirmed' | 'approved' | 'rejected'
-  prepared_bundle: ReflectionBundle
-  contribution: { reflection_text: string; comment: string; feedback_draft: string }
-  requests: { analytics: RequestAttempt[]; feedback: RequestAttempt[] }
-  artifacts: unknown[]
-}
+export type { ReflectionBundle, ResearchSession, WorkspaceExport } from './researchContracts'
 
 export type WorkspaceMetadata = {
   lecturer_id: string
   selected_session_id: string | null
   last_exported_at: string | null
   last_exported_revisions: Record<string, number>
-}
-
-export type WorkspaceExport = {
-  kind: 'prebi_g1.1_workspace'
-  schema_version: '1.0.0'
-  lecturer_id: string
-  sessions: ResearchSession[]
 }
 
 export type PersistenceState = 'unsaved' | 'saving' | 'saved' | 'failed'
@@ -63,38 +42,11 @@ function identifier(value: unknown, message: string): asserts value is string {
 }
 
 export function parseReflectionBundle(value: unknown): ReflectionBundle {
-  requireThat(isRecord(value), 'Ungültiges Reflexionspaket.')
-  identifier(value.bundle_id, 'Die Paketkennung fehlt oder ist ungültig.')
-  identifier(value.reflection_id, 'Die Reflexionskennung fehlt oder ist ungültig.')
-  requireThat(Object.hasOwn(value, 'reflection') && value.reflection !== null, 'Das Reflexionspaket enthält keine Reflexion.')
-  return structuredClone(value) as ReflectionBundle
+  return parseM3ReflectionBundle(value)
 }
 
 export function parseResearchSession(value: unknown): ResearchSession {
-  requireThat(isRecord(value) && value.kind === 'prebi_g1.1_research_session' && value.schema_version === '1.0.0', 'Ungültige oder nicht unterstützte G1.1-Sitzung.')
-  identifier(value.session_id, 'Ungültige Sitzungskennung.')
-  identifier(value.lecturer_id, 'Ungültiger Dozierendencode.')
-  identifier(value.reflection_id, 'Ungültige Reflexionskennung.')
-  identifier(value.bundle_id, 'Ungültige Paketkennung.')
-  requireThat(Number.isSafeInteger(value.revision) && (value.revision as number) >= 0, 'Ungültige Sitzungsrevision.')
-  requireThat(['prepared', 'review', 'confirmed', 'approved', 'rejected'].includes(String(value.stage)), 'Ungültiger Arbeitsstand.')
-  const bundle = parseReflectionBundle(value.prepared_bundle)
-  requireThat(bundle.bundle_id === value.bundle_id && bundle.reflection_id === value.reflection_id, 'Paket- und Reflexionskennung stimmen nicht überein.')
-  const contribution = value.contribution
-  const requests = value.requests
-  requireThat(isRecord(contribution)
-    && ['reflection_text', 'comment', 'feedback_draft'].every(key => typeof contribution[key] === 'string'), 'Ungültiger Dozierendenbeitrag.')
-  requireThat(isRecord(requests) && ['analytics', 'feedback'].every(key => Array.isArray(requests[key])), 'Ungültiger Anfrageverlauf.')
-  for (const attempts of [requests.analytics, requests.feedback] as unknown[][]) {
-    for (const attempt of attempts) {
-      requireThat(isRecord(attempt), 'Ungültiger Anfrageversuch.')
-      identifier(attempt.attempt_id, 'Ungültige Versuchskennung.')
-      requireThat(['pending', 'interrupted', 'succeeded', 'failed'].includes(String(attempt.status)), 'Ungültiger Anfragestatus.')
-      requireThat(attempt.error === null || typeof attempt.error === 'string', 'Ungültiger Anfragefehler.')
-    }
-  }
-  requireThat(Array.isArray(value.artifacts), 'Ungültige Forschungsartefakte.')
-  return structuredClone(value) as unknown as ResearchSession
+  return parseM3ResearchSession(value)
 }
 
 function parseMetadata(value: unknown): WorkspaceMetadata {
@@ -108,26 +60,14 @@ function parseMetadata(value: unknown): WorkspaceMetadata {
 }
 
 function createSession(bundle: ReflectionBundle, lecturerId: string, sessionId: string): ResearchSession {
-  const prepared = structuredClone(bundle)
-  const reflection = typeof prepared.reflection === 'string' ? prepared.reflection : ''
-  return {
-    kind: 'prebi_g1.1_research_session',
-    schema_version: '1.0.0',
-    session_id: sessionId,
-    lecturer_id: lecturerId,
-    reflection_id: bundle.reflection_id,
-    bundle_id: bundle.bundle_id,
-    revision: 0,
-    stage: 'prepared',
-    prepared_bundle: prepared,
-    contribution: { reflection_text: reflection, comment: '', feedback_draft: '' },
-    requests: { analytics: [], feedback: [] },
-    artifacts: [],
-  }
+  const reflection = bundle.reflections[0]
+  return createResearchSession(brandId(lecturerId), bundle.bundle_id, reflection, sessionId)
 }
 
 export class G11Workspace {
   private writable = false
+  private closing = false
+  private ownership = 0
   private releaseLock: (() => void) | undefined
   private lockPromise: Promise<void> | undefined
   private queue: Promise<void> = Promise.resolve()
@@ -151,6 +91,8 @@ export class G11Workspace {
     const ready = new Promise<boolean>(resolve => { acquired = resolve })
     this.lockPromise = navigator.locks.request(LOCK_NAME, { mode: 'exclusive', ifAvailable: true }, async lock => {
       if (!lock) { acquired(false); return }
+      this.closing = false
+      this.ownership++
       this.writable = true
       acquired(true)
       await new Promise<void>(resolve => { this.releaseLock = resolve })
@@ -169,10 +111,16 @@ export class G11Workspace {
   }
 
   async releaseEditing(): Promise<void> {
-    this.releaseLock?.()
-    this.releaseLock = undefined
-    await this.lockPromise
-    this.lockPromise = undefined
+    if (!this.writable) return
+    this.closing = true
+    try { await this.flush() } catch {}
+    finally {
+      this.writable = false
+      this.releaseLock?.()
+      this.releaseLock = undefined
+      await this.lockPromise
+      this.lockPromise = undefined
+    }
   }
 
   async initialize(lecturerId: string): Promise<WorkspaceMetadata> {
@@ -212,24 +160,45 @@ export class G11Workspace {
     const bundle = parseReflectionBundle(value)
     const metadata = await this.metadata()
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
-    const existing = (await this.list()).find(session => session.lecturer_id === metadata.lecturer_id && session.reflection_id === bundle.reflection_id)
-    if (existing) return { session: existing, created: false }
-    requireThat(!(await this.load(sessionId)), 'Die Sitzungskennung ist bereits vergeben.')
-    const session = createSession(bundle, metadata.lecturer_id, sessionId)
-    const nextMetadata = metadata.selected_session_id === null ? { ...metadata, selected_session_id: session.session_id } : metadata
+    const existingSessions = await this.list()
+    const existingPairs = new Set(existingSessions.map(session => `${session.lecturer_id}:${session.reflection_id}`))
+    const createdSessions: ResearchSession[] = []
+    for (const [index, reflection] of bundle.reflections.entries()) {
+      if (existingPairs.has(`${metadata.lecturer_id}:${reflection.reflection_id}`)) continue
+      const generatedId = index === 0 ? sessionId : brandUUID(globalThis.crypto.randomUUID())
+      requireThat(!(await this.load(generatedId)), 'Die Sitzungskennung ist bereits vergeben.')
+      createdSessions.push(createResearchSession(
+        brandId(metadata.lecturer_id),
+        bundle.bundle_id,
+        reflection,
+        generatedId,
+      ))
+    }
+    if (!createdSessions.length) {
+      const existing = existingSessions.find(session => `${session.lecturer_id}:${session.reflection_id}` === `${metadata.lecturer_id}:${bundle.reflections[0].reflection_id}`)
+      requireThat(existing, 'Das Reflexionspaket ist nicht vorhanden.')
+      return { session: existing, created: false }
+    }
+    const nextMetadata = metadata.selected_session_id === null
+      ? { ...metadata, selected_session_id: createdSessions[0].session_id }
+      : metadata
     await this.storage.writeSessionsAtomically([
-      { key: this.sessionKey(session.session_id), value: session },
+      ...createdSessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
       { key: METADATA_KEY, value: nextMetadata },
     ])
+    const session = createdSessions[0]
     return { session, created: true }
   }
 
   save(sessionValue: ResearchSession): Promise<void> {
     this.assertWritable()
     const session = parseResearchSession(sessionValue)
+    const ownership = this.ownership
     this.pending.set(session.session_id, session)
     this.changed(session.session_id, 'saving')
     const operation = this.queue.then(async () => {
+      requireThat(!this.closing, 'Die Sperre wird gerade abgegeben; weitere Schreibvorgänge sind gesperrt.')
+      requireThat(this.writable && this.ownership === ownership, 'Ein anderes Fenster hat inzwischen die Bearbeitung übernommen.')
       const current = await this.storage.readSession<unknown>(this.sessionKey(session.session_id))
       const previous = current === undefined ? undefined : parseResearchSession(current)
       if (previous && session.revision < previous.revision) {
@@ -237,7 +206,8 @@ export class G11Workspace {
         throw new Error('Ein älterer Arbeitsstand kann den neueren Stand nicht überschreiben.')
       }
       if (previous && session.revision === previous.revision && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Versionskonflikt: Der Arbeitsstand wurde in einem anderen Fenster geändert.')
-      if (previous && ['approved', 'rejected'].includes(previous.stage) && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Abgeschlossene Sitzungen sind schreibgeschützt.')
+      if (previous && ['approved', 'analytics_rejected', 'feedback_rejected'].includes(previous.stage) && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Abgeschlossene Sitzungen sind schreibgeschützt.')
+      requireThat(this.writable && this.ownership === ownership && !this.closing, 'Die Bearbeitung wurde während des Schreibens übernommen.')
       if (!previous || session.revision > previous.revision) await this.storage.writeSession(this.sessionKey(session.session_id), session)
       if (this.pending.get(session.session_id) === session) this.pending.delete(session.session_id)
     })
@@ -268,20 +238,11 @@ export class G11Workspace {
     this.assertWritable()
     const recovered: string[] = []
     for (const session of await this.list()) {
-      const next = structuredClone(session)
-      let changed = false
-      for (const requests of [next.requests.analytics, next.requests.feedback]) {
-        for (const attempt of requests) {
-          if (attempt.status === 'pending') {
-            attempt.status = 'interrupted'
-            attempt.error = 'Ausführung unterbrochen; Ergebnis unbekannt. Nur ausdrücklich erneut versuchen.'
-            recovered.push(attempt.attempt_id)
-            changed = true
-          }
+      const next = recoverInterruptedRequests(session)
+      if (canonicalJson(next) !== canonicalJson(session)) {
+        for (const request of [next.analytics_request, next.feedback_request]) {
+          if (request?.state === 'interrupted' && request.attempt_id) recovered.push(request.attempt_id)
         }
-      }
-      if (changed) {
-        next.revision++
         await this.save(next)
       }
     }
@@ -302,7 +263,14 @@ export class G11Workspace {
     }
     const metadata = await this.metadata()
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
-    return { kind: 'prebi_g1.1_workspace', schema_version: '1.0.0', lecturer_id: metadata.lecturer_id, sessions: [...byId.values()] }
+    return {
+      kind: 'prebi_workspace_export',
+      schema_version: '1.0.0',
+      exported_at: new Date().toISOString(),
+      lecturer_id: brandId(metadata.lecturer_id),
+      application_version: '0.1.0',
+      sessions: [...byId.values()].map(parseResearchSession),
+    }
   }
 
   async recordExport(workspace: WorkspaceExport, at = new Date().toISOString()): Promise<void> {
@@ -338,7 +306,7 @@ export class G11Workspace {
   }
 
   private assertWritable() {
-    if (!this.writable) throw new Error('Der Arbeitsbereich ist schreibgeschützt. Aktivieren Sie zuerst die Bearbeitung.')
+    if (!this.writable || this.closing) throw new Error('Der Arbeitsbereich ist schreibgeschützt. Aktivieren Sie zuerst die Bearbeitung.')
   }
 
   private sessionKey(sessionId: string) {
@@ -348,14 +316,7 @@ export class G11Workspace {
 }
 
 export function parseWorkspaceExport(value: unknown): WorkspaceExport {
-  requireThat(isRecord(value) && value.kind === 'prebi_g1.1_workspace' && value.schema_version === '1.0.0', 'Ungültiger oder nicht unterstützter Arbeitsbereichsexport.')
-  identifier(value.lecturer_id, 'Ungültiger Dozierendencode im Export.')
-  requireThat(Array.isArray(value.sessions), 'Der Export enthält keine Sitzungsliste.')
-  const sessions = value.sessions.map(parseResearchSession)
-  requireThat(sessions.every(session => session.lecturer_id === value.lecturer_id), 'Der Export enthält Sitzungen verschiedener Dozierendencodes.')
-  requireThat(new Set(sessions.map(session => session.session_id)).size === sessions.length, 'Der Export enthält doppelte Sitzungskennungen.')
-  requireThat(new Set(sessions.map(session => `${session.lecturer_id}:${session.reflection_id}`)).size === sessions.length, 'Der Export enthält doppelte Reflexionssitzungen.')
-  return { kind: 'prebi_g1.1_workspace', schema_version: '1.0.0', lecturer_id: value.lecturer_id, sessions }
+  return parseM3WorkspaceExport(value)
 }
 
 export function createAutosaver(workspace: G11Workspace, delay = 500) {
