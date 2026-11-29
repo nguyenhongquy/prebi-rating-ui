@@ -130,6 +130,7 @@ export interface FeedbackRejection {
   timestamp: string // ISO 8601 UTC
   reasons: RejectionReason[]
   reason_codes?: RejectionReasonCode[]
+  feedback_revision: number
   explanation?: string | null
 }
 
@@ -309,7 +310,9 @@ function validateEventPayload(event: ResearchEvent): void {
     requireThat(typeof details?.trigger === 'string', 'feedback_revision_recorded requires trigger.')
   } else if (type === 'feedback_approved') {
     requireThat(Number.isInteger(details?.feedback_revision) && (details?.feedback_revision as number) >= 0, 'feedback_approved requires feedback_revision.')
-  } else if (type === 'analytics_confirmed' || type === 'analytics_rejected' || type === 'feedback_rejected') {
+  } else if (type === 'feedback_rejected') {
+    requireThat(Number.isInteger(details?.feedback_revision) && (details?.feedback_revision as number) >= 0, 'feedback_rejected requires feedback_revision.')
+  } else if (type === 'analytics_confirmed' || type === 'analytics_rejected') {
     requireThat(details == null, `${type} must not carry a payload.`)
   } else if (type === 'evaluation_submitted' || type === 'evaluation_updated' || type === 'evaluation_skipped') {
     requireThat(typeof details?.questionnaire_id === 'string', `${type} requires questionnaire_id.`)
@@ -431,6 +434,13 @@ function validateFeedbackState(session: ResearchSession): void {
     if (session.feedback.rejection) {
       requireThat(!session.feedback.rejection.reasons.includes('Sonstiges') || !!session.feedback.rejection.explanation?.trim(),
         'An explanation is required when Sonstiges is selected.')
+      requireThat(Number.isInteger(session.feedback.rejection.feedback_revision) && session.feedback.rejection.feedback_revision >= 0,
+        'Rejected feedback must reference a valid revision.')
+      const feedbackContainer = session.feedback
+      const rejection = session.feedback.rejection
+      requireThat(rejection.feedback_revision === 0
+        || feedbackContainer.revisions?.some(revision => revision.revision === rejection.feedback_revision),
+        'Rejected feedback revision reference does not exist.')
       if (session.feedback.rejection.reason_codes) {
         requireThat(session.feedback.rejection.reason_codes.length === session.feedback.rejection.reasons.length,
           'Rejection reason codes must correspond to rejection reasons.')
@@ -630,6 +640,7 @@ export function beginAnalyticsRequest(session: ResearchSession, attemptId: strin
   requireThat(ATTEMPT_ID.test(attemptId), 'Attempt ID is invalid.')
   requireThat(['prepared', 'analytics_review'].includes(session.stage), 'Analytics request is not allowed from this source stage.')
   requireThat(session.analytics_request?.state !== 'pending', 'An analytics request is already pending.')
+  requireThat(session.analytics_request?.state !== 'succeeded', 'Analytics generation already succeeded; no new analytics request is allowed.')
   requireThat(session.analytics?.locked_at == null, 'Analytics are locked and cannot be regenerated.')
   requireThat(!(session.analytics_attempt_ids ?? []).includes(attemptId), 'Analytics attempt identifier was already used.')
   const analyticsContainer = analytics === undefined ? session.analytics : session.analytics
@@ -678,9 +689,12 @@ export function confirmAnalytics(session: ResearchSession, timestamp = new Date(
   requireThat(session.analytics.confirmed_at == null, 'Analytics are already confirmed.')
   const analytics = structuredClone(session.analytics!)
   analytics.source_commit = G1_BACKEND_COMMIT
-  const reviewedArtifact = reviewed === undefined ? structuredClone(analytics.original as Record<string, unknown>) : structuredClone(reviewed as Record<string, unknown>)
+  const selected = reviewed !== undefined
+    ? reviewed
+    : analytics.reviewed ?? analytics.original
+  const reviewedArtifact = structuredClone(selected as Record<string, unknown>)
   requireThat(typeof reviewedArtifact === 'object' && reviewedArtifact !== null, 'Reviewed analytics must be an object.')
-  reviewedArtifact.state = reviewed === undefined ? 'confirmed' : reviewedArtifact.state
+  reviewedArtifact.state = 'confirmed'
   requireThat(reviewedArtifact.state === 'working' || reviewedArtifact.state === 'confirmed', 'Reviewed analytics must be working or confirmed.')
   analytics.reviewed = reviewedArtifact
   analytics.confirmed_at = timestamp
@@ -705,6 +719,7 @@ export function beginFeedbackRequest(session: ResearchSession, attemptId: string
   requireThat(session.analytics?.confirmed_at, 'Feedback requires confirmed analytics.')
   requireThat(['analytics_confirmed', 'feedback_review'].includes(session.stage), 'Feedback request is not allowed from this source stage.')
   requireThat(session.feedback_request?.state !== 'pending', 'A feedback request is already pending.')
+  requireThat(session.feedback_request?.state !== 'succeeded', 'Feedback generation already succeeded; no new feedback request is allowed.')
   requireThat(!(session.feedback_attempt_ids ?? []).includes(attemptId), 'Feedback attempt identifier was already used.')
   const analytics = structuredClone(session.analytics!)
   analytics.locked_at = analytics.locked_at ?? timestamp
@@ -781,15 +796,14 @@ export function approveFeedback(session: ResearchSession, revision: number, time
   }
   const revisions = working.feedback!.revisions ?? []
   const latest = revisions.reduce((maximum, item) => Math.max(maximum, item.revision), 0)
-  requireThat(revision >= 0 && revision <= latest, 'Approved feedback revision does not exist.')
-  requireThat(revision === 0 || revisions.some(item => item.revision === revision), 'Approved feedback revision does not exist.')
+  requireThat(revision >= 0, 'Approved feedback revision is invalid.')
   const feedback = structuredClone(working.feedback!)
-  feedback.approval = { timestamp, feedback_revision: revision }
+  feedback.approval = { timestamp, feedback_revision: latest }
   feedback.rejection = null
   return nextSession(working, {
     feedback,
     stage: 'approved',
-    events: appendEvent(working, 'feedback_approved', timestamp, { feedback_revision: revision }),
+    events: appendEvent(working, 'feedback_approved', timestamp, { feedback_revision: latest }),
   }, timestamp)
 }
 
@@ -815,19 +829,19 @@ export function rejectFeedback(session: ResearchSession, reasons: RejectionReaso
       working = recordFeedbackRevision(working, working.feedback.draft, 'rejected', timestamp)
     }
   }
+  const latest = (working.feedback!.revisions ?? []).reduce((maximum, item) => Math.max(maximum, item.revision), 0)
   const feedback = structuredClone(working.feedback!)
-  feedback.rejection = { timestamp, reasons, reason_codes: reasons.map(reason => reasonCodeByLabel[reason]), ...(explanation !== undefined ? { explanation } : {}) }
+  feedback.rejection = { timestamp, reasons, reason_codes: reasons.map(reason => reasonCodeByLabel[reason]), feedback_revision: latest, ...(explanation !== undefined ? { explanation } : {}) }
   feedback.approval = null
   return nextSession(working, {
     feedback,
     stage: 'feedback_rejected',
-    events: appendEvent(working, 'feedback_rejected', timestamp),
+    events: appendEvent(working, 'feedback_rejected', timestamp, { feedback_revision: latest }),
   }, timestamp)
 }
 
 export function recordEvaluation(session: ResearchSession, evaluation: Evaluation, timestamp = new Date().toISOString(), status: 'submitted' | 'updated' | 'skipped' = 'submitted'): ResearchSession {
-  requireThat(!terminalStages.includes(session.stage) || session.stage === 'approved' || session.stage === 'feedback_rejected',
-    'Evaluation source stage is invalid.')
+  requireThat(!terminalStages.includes(session.stage), 'Terminal sessions are read-only; evaluations cannot be changed.')
   const evaluations = structuredClone(session.evaluations)
   const existingIndex = evaluations.findIndex(item => item.questionnaire_id === evaluation.questionnaire_id)
   if (existingIndex >= 0) evaluations[existingIndex] = structuredClone(evaluation)

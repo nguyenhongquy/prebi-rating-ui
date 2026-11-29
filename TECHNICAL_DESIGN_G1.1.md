@@ -253,6 +253,15 @@ The corrected implementation closes the following G1.1 acceptance gaps:
 - Event payloads and artifact references are checked by domain validation. Evaluations are checked against questionnaire-specific response fields and artifact revisions.
 - Static questionnaire definitions are imported with the contract module and are exposed through `getQuestionnaireDefinition()`.
 - Workspace restoration uses `classifyWorkspaceRestore()` to classify identical, new, mixed-conflict, and invalid/unsupported imports instead of comparing only one session.
+- Analytics confirmation prefers an existing reviewed working artifact and
+  transitions that exact artifact to confirmed state. If no reviewed artifact
+  exists, it confirms the immutable original artifact copy.
+- Successful analytics and feedback requests cannot start a new request. Failed
+  and interrupted requests remain retryable.
+- Outstanding feedback drafts are captured before approval or rejection. Both
+  decisions and their typed events reference the resulting latest revision;
+  unchanged original feedback uses revision zero.
+- Terminal sessions reject evaluation changes and other domain mutations.
 - The synthetic reflection bundle, research session, and workspace export JSON examples are exercised against the contract parser in tests.
 
 ### Remaining Limitations

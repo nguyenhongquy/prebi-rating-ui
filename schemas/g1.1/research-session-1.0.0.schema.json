@@ -216,7 +216,7 @@
             "rejection": {
               "type": ["object", "null"],
               "additionalProperties": false,
-              "required": ["timestamp", "reasons"],
+              "required": ["timestamp", "reasons", "feedback_revision"],
               "properties": {
                 "timestamp": {
                   "type": "string",
@@ -240,6 +240,11 @@
                   "minItems": 1,
                   "items": {"type":"string","enum":["CONTENT_ERROR","REFLECTION_REFERENCE","PEDAGOGICAL_FIT","TOO_GENERAL","REVISION_EFFORT","OTHER"]},
                   "uniqueItems": true
+                },
+                "feedback_revision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Latest resulting feedback revision referenced by the rejection"
                 },
                 "explanation": {
                   "type": ["string", "null"],

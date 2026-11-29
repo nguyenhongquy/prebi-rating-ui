@@ -326,6 +326,7 @@ test('ResearchSession: Feedback rejection with reasons', () => {
       rejection: {
         timestamp: now,
         reasons: ['Inhaltlich fehlerhaft', 'Zu allgemein oder wenig hilfreich'],
+        feedback_revision: 0,
         explanation: 'Multiple quality issues',
       },
     },
@@ -707,6 +708,100 @@ test('Correction: revision snapshot suppression and approval references', () => 
   session = domain.approveFeedback(session, 1, now)
   assert.strictEqual(session.stage, 'approved')
   assert.strictEqual(session.feedback.approval.feedback_revision, 1)
+})
+
+test('Lifecycle: confirmation preserves existing reviewed analytics and edit history', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const working = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-working.json', import.meta.url), 'utf8'))
+  let session = createValidSession({
+    stage: 'analytics_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics_request: { state: 'succeeded', attempt_id: 'analytics-confirm-reviewed', started_at: now, finished_at: now, safe_error_category: null },
+    analytics: {
+      original,
+      reviewed: working,
+      source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+      source_schema_version: '1.0.0',
+      source_model_version: '0.2.0',
+    },
+  })
+  session = domain.confirmAnalytics(session, now)
+  assert.strictEqual(session.analytics.original.document_text, original.document_text)
+  assert.strictEqual(session.analytics.reviewed.document_text, working.document_text)
+  assert.strictEqual(session.analytics.reviewed.state, 'confirmed')
+  assert.deepStrictEqual(session.analytics.reviewed.segments[0].edit_history, working.segments[0].edit_history)
+  domain.parseResearchSession(session)
+})
+
+test('Lifecycle: successful analytics and feedback requests cannot start again', () => {
+  let analytics = createValidSession()
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  original.document_id = analytics.reflection_id
+  original.original_text = analytics.prepared_text
+  original.document_text = analytics.prepared_text
+  original.segments = [{
+    segment_id: 's1', text: analytics.prepared_text, char_offset_start: 0,
+    char_offset_end: Array.from(analytics.prepared_text).length, order: 0,
+    scope: 'in_scope', scope_confidence: 'confirmed', scope_explanation: null,
+    boundary_uncertainty: null, process_labels: [], edit_history: [],
+  }]
+  original.next_segment_number = 2
+  analytics = domain.beginAnalyticsRequest(analytics, 'analytics-success-1', now)
+  analytics = domain.finishAnalyticsRequest(analytics, 'analytics-success-1', 'succeeded', now, {
+    original,
+    source_schema_version: '1.0.0',
+    source_model_version: '0.2.0',
+  })
+  assert.throws(() => domain.beginAnalyticsRequest(analytics, 'analytics-success-2', now), /already succeeded/)
+  let feedback = domain.confirmAnalytics(analytics, now)
+  feedback = domain.beginFeedbackRequest(feedback, 'feedback-success-1', now)
+  feedback = domain.finishFeedbackRequest(feedback, 'feedback-success-1', 'succeeded', now, { original: { text: 'feedback' } })
+  assert.throws(() => domain.beginFeedbackRequest(feedback, 'feedback-success-2', now), /already succeeded/)
+})
+
+test('Lifecycle: approval captures outstanding draft and references latest revision', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  let session = createValidSession({
+    stage: 'feedback_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' },
+    feedback: { original: { text: 'original' }, draft: { text: 'changed draft' }, revisions: [] },
+  })
+  session = domain.approveFeedback(session, 0, now)
+  assert.strictEqual(session.feedback.approval.feedback_revision, 1)
+  assert.strictEqual(session.feedback.revisions.length, 1)
+  assert.strictEqual(session.events.at(-1).details.feedback_revision, 1)
+  domain.parseResearchSession(session)
+})
+
+test('Lifecycle: rejection captures outstanding draft and references latest revision', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  let session = createValidSession({
+    stage: 'feedback_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' },
+    feedback: { original: { text: 'original' }, draft: { text: 'rejected draft' }, revisions: [] },
+  })
+  session = domain.rejectFeedback(session, ['Inhaltlich fehlerhaft'], now)
+  assert.strictEqual(session.feedback.rejection.feedback_revision, 1)
+  assert.strictEqual(session.events.at(-1).details.feedback_revision, 1)
+  domain.parseResearchSession(session)
+})
+
+test('Lifecycle: terminal sessions reject evaluation mutation', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const approved = createValidSession({ stage: 'approved', reflection_id: original.document_id, prepared_text: original.original_text, analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' }, feedback: { original: {}, approval: { timestamp: now, feedback_revision: 0 } } })
+  assert.throws(() => domain.recordEvaluation(approved, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: { type: 'feedback', revision: 0 },
+    timestamp: now,
+    responses: { overall_quality: 4, satisfaction: 4 },
+  }, now), /Terminal/)
 })
 
 test('Correction: Sonstiges rejection requires explanation and exposes reason code', () => {
