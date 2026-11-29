@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
-import { createAutosaver, G11Workspace, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { createAutosaver, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { brandId, createReflectionBundle, createResearchSession } from './researchContracts'
 import './G11Workbench.css'
 
 type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'stage' | 'revision'>
@@ -54,25 +55,38 @@ export default function G11Workbench() {
   }
 
   async function takeLock() {
+    setWritable(false)
+    setError('')
+    let acquired = false
     try {
-      const acquired = await workspace.current.acquireEditing()
-      setWritable(acquired)
+      acquired = await workspace.current.acquireEditing()
       if (!acquired) {
         setNotice('Der Arbeitsbereich ist bereits in einem anderen Fenster geöffnet. Schließen Sie dieses Fenster, bevor Sie die Bearbeitung hier fortsetzen.')
         return
       }
-      setNotice('')
       const recovered = await workspace.current.recover()
-      if (recovered.length) setNotice(`${recovered.length} unterbrochene Anfrage(n) als ungewissen Arbeitsstand wiederhergestellt. Es wurde nichts erneut angefragt.`)
       await refresh()
+      setWritable(true)
+      setNotice(recovered.length
+        ? `${recovered.length} unterbrochene Anfrage(n) als ungewissen Arbeitsstand wiederhergestellt. Es wurde nichts erneut angefragt.`
+        : '')
     } catch (caught) {
+      setWritable(false)
+      if (acquired) {
+        try { await workspace.current.releaseEditing() }
+        catch (releaseError) {
+          setError(`${message(caught)} ${message(releaseError)}`)
+          return
+        }
+      }
       setError(message(caught))
     }
   }
 
   useEffect(() => {
     void (async () => {
-      await refresh()
+      try { await refresh() }
+      catch (caught) { setError(message(caught)) }
       await takeLock()
     })()
     return () => { void workspace.current.releaseEditing() }
@@ -137,7 +151,7 @@ export default function G11Workbench() {
     try {
       try { await autosaver.current.flush() }
       catch (caught) { if (!emergency) throw caught }
-      const exported = await workspace.current.exportWorkspace(session ? [session] : [], emergency)
+      const exported = parseWorkspaceExport(await workspace.current.exportWorkspace(session ? [session] : [], emergency))
       downloadJson(exported)
       await workspace.current.recordExport(exported)
       await refresh()
@@ -173,11 +187,31 @@ export default function G11Workbench() {
     finally { setBusy(false) }
   }
 
-  function startSyntheticRequest(type: 'analytics' | 'feedback') {
-    setNotice(`Synthetische ${type === 'analytics' ? 'Analyse' : 'Feedback'}-Anfragen werden erst mit gültigen M3-Artefakten und Backend-Prozess gestartet.`)
+  async function testSyntheticAutosave() {
+    setBusy(true)
+    setError('')
+    try {
+      const bundle = createReflectionBundle([{ reflection_label: 'R001', prepared_text: 'Synthetischer Text für den isolierten Autosave-Test.' }])
+      const prepared = createResearchSession(brandId<ResearchSession['lecturer_id']>('synthetic-test'), bundle.bundle_id, bundle.reflections[0])
+      let persisted: ResearchSession | undefined
+      const isolatedPersistence = {
+        markUnsaved() {},
+        async save(value: ResearchSession) { persisted = parseResearchSession(value) },
+        async flush() {},
+        async retry() {},
+      }
+      const isolatedAutosaver = createAutosaver(isolatedPersistence, 5)
+      isolatedAutosaver.schedule({ ...prepared, revision: 1, updated_at: new Date().toISOString() })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      if (!persisted || persisted.prepared_text !== prepared.prepared_text || persisted.revision !== 1) {
+        throw new Error('Der isolierte Autosave-Test hat den synthetischen Stand nicht unverändert gespeichert.')
+      }
+      setNotice('Synthetischer Autosave erfolgreich. Der Test war isoliert im Arbeitsspeicher; echte Sitzungen und der vorbereitete Text wurden nicht verändert.')
+    } catch (caught) { setError(message(caught)) }
+    finally { setBusy(false) }
   }
 
-  const changedSinceExport = Boolean(session && metadata?.last_exported_revisions[session.session_id] !== session.revision)
+  const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions))
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
 
   return <AppShell workflow="G1.1 workspace">
@@ -214,6 +248,10 @@ export default function G11Workbench() {
             </select></label>
             : <p>Noch keine vorbereiteten Reflexionen importiert.</p>}
         </section>
+        <section className="g11-actions" aria-label="Autosave testen">
+          <button disabled={!writable || busy} onClick={() => void testSyntheticAutosave()}>Synthetischen Autosave testen</button>
+          <small>Testet das Speichern mit einer isolierten synthetischen Sitzung im Arbeitsspeicher. Es werden keine Forschungsdaten verändert.</small>
+        </section>
         {session && <section className="g11-detail">
           <h2>Reflexion {session.reflection_id}</h2>
           <p>Arbeitsphase: {session.stage} · Analyse: {session.analytics_request?.state ?? 'idle'} · Feedback: {session.feedback_request?.state ?? 'idle'}</p>
@@ -225,12 +263,7 @@ export default function G11Workbench() {
             <textarea value={typeof session.feedback?.draft === 'string' ? session.feedback.draft : session.feedback?.draft ? JSON.stringify(session.feedback.draft, null, 2) : typeof session.feedback?.original === 'string' ? session.feedback.original : session.feedback?.original ? JSON.stringify(session.feedback.original, null, 2) : ''} readOnly />
           </label>
           <p role="status">{stateLabels[saveState]}</p>
-          {saveState !== 'saved' &&           <button disabled={!writable || busy} onClick={() => void saveNow()}>Speichern erneut versuchen</button>}
-          <div className="g11-actions">
-            <button disabled={!writable || busy || ['approved', 'analytics_rejected', 'feedback_rejected'].includes(session.stage)} onClick={() => startSyntheticRequest('analytics')}>Synthetischen Analysezustand testen</button>
-            <button disabled={!writable || busy || ['approved', 'analytics_rejected', 'feedback_rejected'].includes(session.stage)} onClick={() => startSyntheticRequest('feedback')}>Synthetischen Feedbackzustand testen</button>
-          </div>
-          <small>Testschaltflächen erzeugen keine Forschungsartefakte und lösen keine Anfrage aus.</small>
+          {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void saveNow()}>Speichern erneut versuchen</button>}
         </section>}
       </>}
       {notice && <p role="status">{notice}</p>}

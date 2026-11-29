@@ -99,8 +99,11 @@ export class G11Workspace {
     })
     const acquiredValue = await ready
     if (!acquiredValue) {
-      await this.lockPromise
-      this.lockPromise = undefined
+      const lockPromise = this.lockPromise
+      try { await lockPromise }
+      finally {
+        if (this.lockPromise === lockPromise) this.lockPromise = undefined
+      }
     }
     return acquiredValue
   }
@@ -318,7 +321,14 @@ export function parseWorkspaceExport(value: unknown): WorkspaceExport {
   return parseM3WorkspaceExport(value)
 }
 
-export function createAutosaver(workspace: G11Workspace, delay = 500) {
+export function hasChangesSinceWorkspaceExport(
+  sessions: Pick<ResearchSession, 'session_id' | 'revision'>[],
+  exportedRevisions: Record<string, number>,
+): boolean {
+  return sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
+}
+
+export function createAutosaver(workspace: Pick<G11Workspace, 'markUnsaved' | 'save' | 'flush' | 'retry'>, delay = 500) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const scheduled = new Map<string, ResearchSession>()
   return {

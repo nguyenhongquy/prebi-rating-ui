@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import test, { afterEach } from 'node:test'
 
 const require = createRequire(import.meta.url)
@@ -46,7 +47,7 @@ require.cache[compiledLocalModule] = {
     replaceSessions: storage.replaceSessions,
   },
 }
-const { G11Workspace, createAutosaver, parseWorkspaceExport } = require(modulePath)
+const { G11Workspace, createAutosaver, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
 const locks = {
   async request(_name, _options, callback) {
@@ -82,18 +83,13 @@ async function newWorkspace(id = 'L03') {
 
 test('persists 20 independent M3 sessions and duplicate bundle imports preserve them', async () => {
   const workspace = await newWorkspace()
-  const imported = []
-  const bundles = []
-  for (let index = 0; index < 20; index++) {
-    const nextBundle = bundle(index)
-    bundles.push(nextBundle)
-    imported.push(await workspace.importBundle(nextBundle, crypto.randomUUID()))
-  }
+  const testBundle = contracts.parseReflectionBundle(JSON.parse(readFileSync(new URL('../public/examples/synthetic-20-reflection-bundle.json', import.meta.url), 'utf8')))
+  const imported = await workspace.importBundle(testBundle, crypto.randomUUID())
   assert.equal((await workspace.list()).length, 20)
-  const first = imported[0].session
+  const first = imported.session
   const edited = { ...first, revision: 1, updated_at: '2026-11-29T12:00:00.000Z' }
   await workspace.save(edited)
-  const duplicate = await workspace.importBundle(bundles[0], crypto.randomUUID())
+  const duplicate = await workspace.importBundle(testBundle, crypto.randomUUID())
   assert.equal(duplicate.created, false)
   assert.equal((await workspace.load(first.session_id)).revision, 1)
   await workspace.releaseEditing()
@@ -148,7 +144,38 @@ test('autosave flush preserves the latest M3 session snapshot', async () => {
   await assert.rejects(workspace.save(first), /älterer Arbeitsstand/)
   const exported = await workspace.exportWorkspace()
   assert.equal(exported.kind, 'prebi_workspace_export')
-  assert.equal(exported.sessions[0].revision, 2)
+  assert.equal(parseWorkspaceExport(exported).sessions[0].revision, 2)
+})
+
+test('backup status includes every session, including new and non-selected sessions', () => {
+  const sessions = [
+    { session_id: 'session-one', revision: 3 },
+    { session_id: 'session-two', revision: 5 },
+  ]
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }), false)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 4 }), true)
+  assert.equal(hasChangesSinceWorkspaceExport([...sessions, { session_id: 'session-three', revision: 0 }], { 'session-one': 3, 'session-two': 5 }), true)
+})
+
+test('synthetic autosave persists only an isolated in-memory session and preserves prepared text', async () => {
+  const bundle = contracts.createReflectionBundle([{ reflection_label: 'R001', prepared_text: 'Synthetic prepared text remains immutable.' }])
+  const prepared = contracts.createResearchSession(contracts.brandId('synthetic-test'), bundle.bundle_id, bundle.reflections[0])
+  const before = [...entries]
+  let persisted
+  const isolated = {
+    markUnsaved() {},
+    async save(session) { persisted = contracts.parseResearchSession(session) },
+    async flush() {},
+    async retry() {},
+  }
+  const autosaver = createAutosaver(isolated, 5)
+  const update = { ...prepared, revision: 1, updated_at: '2026-11-29T12:00:00.000Z' }
+  autosaver.schedule(update)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(persisted.revision, 1)
+  assert.equal(persisted.prepared_text, prepared.prepared_text)
+  assert.equal(prepared.revision, 0)
+  assert.deepEqual([...entries], before)
 })
 
 test('failed writes retain pending M3 snapshots and can retry', async () => {

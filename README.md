@@ -92,14 +92,18 @@ Implementation entry points:
 
 The separate workspace is available at `?workflow=g1.1`. It provides a
 namespaced local workspace, session selection, prepared-bundle import,
-debounced contribution editing, interruption recovery, export, and confirmed
-replacement. Its synthetic request controls only persist pending states; they
-do not call a service or create research artifacts.
+interruption recovery, export, and confirmed replacement. Its synthetic
+autosave control exercises a debounced save in an isolated in-memory session;
+it does not modify prepared text, access IndexedDB, or create research
+artifacts.
 
-See [`TECHNICAL_DESIGN_G1.1.md`](./TECHNICAL_DESIGN_G1.1.md) for the current
-storage and recovery design, verification limits, and the M3 contract
-compatibility blocker. This route does not change existing G1, lecturer,
-review, or expert-evaluation routes.
+See [`TECHNICAL_DESIGN_G1.1.md`](./TECHNICAL_DESIGN_G1.1.md) for the M3
+contracts and [`TECHNICAL_DESIGN_M4.md`](./TECHNICAL_DESIGN_M4.md) for the
+persistence architecture, browser acceptance record, and known limitations.
+The 20-session synthetic bundle is at
+[`public/examples/synthetic-20-reflection-bundle.json`](./public/examples/synthetic-20-reflection-bundle.json).
+This route does not change existing G1, lecturer, review, or expert-evaluation
+routes.
 
 Run `npm test` for domain/persistence tests and existing research regressions,
 and `npm run build` for type-checking and a production build. Browser checks
