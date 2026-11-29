@@ -6,49 +6,45 @@
   "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
   "reflection_id": "550e8400-e29b-41d4-a716-446655440001",
   "reflection_label": "R001",
-  "prepared_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben. Besonders beim Addieren von Brüchen mit unterschiedlichen Nennern treten häufig Fehler auf. Ich frage mich, wie ich diese Konzepte verständlicher vermitteln kann und welche Strategien besonders wirksam sind.",
+  "prepared_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben.",
   "revision": 5,
   "created_at": "2026-11-29T14:00:00.000Z",
   "updated_at": "2026-11-29T14:22:00.000Z",
   "stage": "approved",
   "analytics": {
     "original": {
-      "document_id": "550e8400-e29b-41d4-a716-446655440001",
-      "original_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben. Besonders beim Addieren von Brüchen mit unterschiedlichen Nennern treten häufig Fehler auf. Ich frage mich, wie ich diese Konzepte verständlicher vermitteln kann und welche Strategien besonders wirksam sind.",
-      "document_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben. Besonders beim Addieren von Brüchen mit unterschiedlichen Nennern treten häufig Fehler auf. Ich frage mich, wie ich diese Konzepte verständlicher vermitteln kann und welche Strategien besonders wirksam sind.",
-      "segments": [
+      "document": {
+        "document_id": "550e8400-e29b-41d4-a716-446655440001",
+        "segments": [
+          {
+            "segment_id": "s1",
+            "text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben.",
+            "order": 0
+          }
+        ]
+      },
+      "analysis": {
+        "source": "predicted",
+        "segments": [
+          {
+            "segment_id": "s1",
+            "scope": "in_scope",
+            "component_bands": {"SW": "1", "UA": "1", "HA": "1"}
+          }
+        ]
+      },
+      "segment_locations": [
         {
           "segment_id": "s1",
-          "text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben.",
-          "char_offset_start": 0,
-          "char_offset_end": 118,
-          "order": 0,
-          "scope": "in_scope",
-          "scope_confidence": "confirmed",
-          "scope_explanation": null,
-          "boundary_uncertainty": null,
-          "process_labels": [
-            {
-              "label": "SW",
-              "source": "llm",
-              "confidence": "confirmed",
-              "explanation": null
-            }
-          ]
+          "page_number": 1,
+          "start_char": 0,
+          "end_char": 118
         }
-      ],
-      "state": "original",
-      "metadata": {
-        "schema_version": "1.0.0",
-        "codebook_version": "1.2.0",
-        "prompt_version": "2.0.0",
-        "model_identifier": "gemini-3.5-flash-lite",
-        "analysis_timestamp": "2026-11-29T14:00:00.000Z"
-      },
-      "next_segment_number": 2
+      ]
     },
     "confirmed_at": "2026-11-29T14:10:00.000Z",
     "locked_at": "2026-11-29T14:11:00.000Z",
+    "source_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf",
     "source_schema_version": "1.0.0",
     "source_model_version": "codebook-1.2.0"
   },

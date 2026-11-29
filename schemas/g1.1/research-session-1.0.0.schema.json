@@ -126,6 +126,20 @@
               "type": "string",
               "minLength": 1,
               "description": "Backend model/codebook version used for analysis"
+            },
+            "source_commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$",
+              "description": "Exact backend source commit for the exported Pydantic contract"
+            },
+            "uncertainty_explanations": {
+              "type": ["object", "null"],
+              "description": "Frontend-preserved uncertainty explanations associated with reviewed analytics"
+            },
+            "segment_edit_history": {
+              "type": "array",
+              "items": {"type": "object"},
+              "description": "Complete ordered segment edit history"
             }
           },
           "description": "Analytics container with original immutable and optional reviewed state"
@@ -263,6 +277,16 @@
         "finished_at":{"type":["string","null"],"format":"date-time"},
         "safe_error_category":{"type":["string","null"],"maxLength":128}
       }
+    },
+    "analytics_attempt_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
+      "uniqueItems": true
+    },
+    "feedback_attempt_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
+      "uniqueItems": true
     },
     "evaluations": {
       "type": "array",

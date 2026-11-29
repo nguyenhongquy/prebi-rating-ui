@@ -1,56 +1,93 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://prebi.example/schemas/g1.1/reflection-analytics-1.0.0.schema.json",
-  "title": "ReflectionAnalytics v1.0.0",
+  "$id": "prebi://backend/e90662838134803e89fdca11e4fe9a3b0dcff0bf/reflection-assessment-feedback/PreparationResponse",
+  "title": "PreparationResponse",
+  "description": "Exact Pydantic PreparationResponse JSON shape exported from backend commit e90662838134803e89fdca11e4fe9a3b0dcff0bf.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["document_id", "original_text", "document_text", "segments", "state", "metadata", "next_segment_number"],
+  "required": ["document", "analysis", "segment_locations"],
   "properties": {
-    "document_id": {"type":"string","format":"uuid"},
-    "original_text": {"type":"string","minLength":1,"maxLength":100000},
-    "document_text": {"type":"string","minLength":1,"maxLength":100000},
-    "segments": {
-      "type":"array","maxItems":1000,
-      "items":{
-        "type":"object","additionalProperties":false,
-        "required":["segment_id","text","char_offset_start","char_offset_end","order","scope","scope_confidence","scope_explanation","boundary_uncertainty","process_labels"],
-        "properties":{
-          "segment_id":{"type":"string","minLength":1,"maxLength":128},
-          "text":{"type":"string","minLength":1},
-          "char_offset_start":{"type":"integer","minimum":0},
-          "char_offset_end":{"type":"integer","minimum":0},
-          "order":{"type":"integer","minimum":0},
-          "scope":{"enum":["in_scope","out_of_scope"]},
-          "scope_confidence":{"enum":["llm","confirmed","rejected"]},
-          "scope_explanation":{"type":["string","null"]},
-          "boundary_uncertainty":{"type":["number","null"],"minimum":0,"maximum":1},
-          "process_labels":{
-            "type":"array","items":{
-              "type":"object","additionalProperties":false,
-              "required":["label","source","confidence","explanation"],
-              "properties":{
-                "label":{"enum":["SW","UA","HA"]},
-                "source":{"enum":["llm","lecturer"]},
-                "confidence":{"enum":["llm","confirmed","rejected"]},
-                "explanation":{"type":["string","null"]}
-              }
-            }
-          }
+    "document": {
+      "$ref": "#/$defs/ReflectionDocument"
+    },
+    "analysis": {
+      "$ref": "#/$defs/IntermediateAnalysis"
+    },
+    "segment_locations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SegmentLocationResponse"
+      }
+    }
+  },
+  "$defs": {
+    "ReflectionDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document_id", "segments"],
+      "properties": {
+        "document_id": {"type": "string", "minLength": 1},
+        "segments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/ReflectionSegment"}
         }
       }
     },
-    "state":{"enum":["original","reviewed","confirmed","rejected"]},
-    "metadata":{
-      "type":"object","additionalProperties":false,
-      "required":["schema_version","codebook_version","prompt_version","model_identifier","analysis_timestamp"],
-      "properties":{
-        "schema_version":{"const":"1.0.0"},
-        "codebook_version":{"type":"string","minLength":1},
-        "prompt_version":{"type":"string","minLength":1},
-        "model_identifier":{"type":"string","minLength":1},
-        "analysis_timestamp":{"type":"string","format":"date-time"}
+    "ReflectionSegment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segment_id", "text", "order"],
+      "properties": {
+        "segment_id": {"type": "string", "minLength": 1},
+        "text": {"type": "string", "minLength": 1},
+        "order": {"type": "integer", "minimum": 0}
       }
     },
-    "next_segment_number":{"type":"integer","minimum":1}
+    "IntermediateAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "segments"],
+      "properties": {
+        "source": {"enum": ["predicted", "human"]},
+        "segments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/SegmentAnalysis"}
+        }
+      }
+    },
+    "SegmentAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segment_id", "scope", "component_bands"],
+      "properties": {
+        "segment_id": {"type": "string", "minLength": 1},
+        "scope": {"enum": ["in_scope", "out_of_scope"]},
+        "component_bands": {
+          "type": "object",
+          "minProperties": 3,
+          "maxProperties": 3,
+          "additionalProperties": {"enum": ["N", "0", "1", "2", "3"]}
+        }
+      }
+    },
+    "SegmentLocationResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segment_id", "page_number", "start_char", "end_char"],
+      "properties": {
+        "segment_id": {"type": "string", "minLength": 1},
+        "page_number": {"type": "integer"},
+        "start_char": {"type": "integer"},
+        "end_char": {"type": "integer"}
+      }
+    }
+  },
+  "x-prebi": {
+    "backend_repository": "prebi-backend",
+    "backend_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf",
+    "pydantic_model": "reflection_assessment_feedback.routes.PreparationResponse",
+    "source_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf"
   }
 }

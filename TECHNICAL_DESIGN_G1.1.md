@@ -220,6 +220,21 @@ prebi-g1.1_L03_2026-11-29_160000.json
 
 ## Correction Implementation for Issue #6
 
+### Authoritative Backend Compatibility
+
+- The backend source of truth is adjacent repository `prebi-backend`, commit
+  `e90662838134803e89fdca11e4fe9a3b0dcff0bf`.
+- `reflection-analytics-1.0.0.schema.json` is exported from Pydantic
+  `reflection_assessment_feedback.routes.PreparationResponse`. It covers
+  `ReflectionDocument`, `IntermediateAnalysis`, and `SegmentLocationResponse`.
+- The session stores `source_commit`, `source_schema_version`, and
+  `source_model_version`. Declared analytics artifacts cannot fall back to the
+  legacy unknown-object bypass.
+- Original and optional reviewed analytics are both validated against the
+  Pydantic-compatible envelope and document identity. Frontend working state may
+  preserve uncertainty explanations and ordered segment edit history without
+  changing the immutable backend original.
+
 The corrected implementation closes the following G1.1 acceptance gaps:
 
 - The contracts use browser APIs (`globalThis.crypto.randomUUID`) and imported JSON resources; Node-only `require()`, `path`, and `crypto` imports are not used by `src/researchContracts.ts`.
@@ -239,7 +254,7 @@ The corrected implementation closes the following G1.1 acceptance gaps:
 - Request recovery records interrupted or failed request state explicitly; it does not automatically retry external analytics or feedback requests.
 - This milestone does not provide IndexedDB persistence or UI controls.
 - No new backend endpoint or production feedback artifact contract is introduced.
-- The existing legacy `unknown` analytics containers remain accepted for test/programmatic compatibility only when they do not declare a backend analytics envelope. Declared backend artifacts must satisfy the versioned ReflectionAnalytics schema.
+- Legacy analytics containers are not production-compatible. Runtime validation requires a declared backend `PreparationResponse` envelope for analytics artifacts.
 
 ---
 

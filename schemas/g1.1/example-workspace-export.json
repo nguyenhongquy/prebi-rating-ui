@@ -45,21 +45,24 @@
       "stage": "analytics_confirmed",
       "analytics": {
         "original": {
-          "document_id": "550e8400-e29b-41d4-a716-446655440002",
-          "original_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
-          "document_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
-          "segments": [],
-          "state": "original",
-          "metadata": {
-            "schema_version": "1.0.0",
-            "codebook_version": "1.2.0",
-            "prompt_version": "2.0.0",
-            "model_identifier": "synthetic-model",
-            "analysis_timestamp": "2026-11-29T13:01:00.000Z"
+          "document": {
+            "document_id": "550e8400-e29b-41d4-a716-446655440002",
+            "segments": [
+              {"segment_id":"s1","text":"In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.","order":0}
+            ]
           },
-          "next_segment_number": 1
+          "analysis": {
+            "source": "predicted",
+            "segments": [
+              {"segment_id":"s1","scope":"in_scope","component_bands":{"SW":"1","UA":"1","HA":"1"}}
+            ]
+          },
+          "segment_locations": [
+            {"segment_id":"s1","page_number":1,"start_char":0,"end_char":102}
+          ]
         },
         "confirmed_at": "2026-11-29T14:10:00.000Z",
+        "source_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf",
         "source_schema_version": "1.0.0",
         "source_model_version": "codebook-1.2.0"
       },
@@ -126,24 +129,27 @@
       "stage": "analytics_rejected",
       "analytics": {
         "original": {
-          "document_id": "550e8400-e29b-41d4-a716-446655440003",
-          "original_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
-          "document_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
-          "segments": [],
-          "state": "original",
-          "metadata": {
-            "schema_version": "1.0.0",
-            "codebook_version": "1.2.0",
-            "prompt_version": "2.0.0",
-            "model_identifier": "synthetic-model",
-            "analysis_timestamp": "2026-11-29T14:01:00.000Z"
+          "document": {
+            "document_id": "550e8400-e29b-41d4-a716-446655440003",
+            "segments": [
+              {"segment_id":"s1","text":"Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.","order":0}
+            ]
           },
-          "next_segment_number": 1
+          "analysis": {
+            "source": "predicted",
+            "segments": [
+              {"segment_id":"s1","scope":"in_scope","component_bands":{"SW":"1","UA":"1","HA":"1"}}
+            ]
+          },
+          "segment_locations": [
+            {"segment_id":"s1","page_number":1,"start_char":0,"end_char":53}
+          ]
         },
         "rejection": {
           "timestamp": "2026-11-29T14:00:00.000Z",
           "explanation": "Segmentierung war nicht angemessen"
         },
+        "source_commit": "e90662838134803e89fdca11e4fe9a3b0dcff0bf",
         "source_schema_version": "1.0.0",
         "source_model_version": "codebook-1.2.0"
       },

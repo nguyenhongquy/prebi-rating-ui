@@ -39,8 +39,7 @@ function createValidBundle(reflections = [createValidReflection()], overrides = 
 function createValidSession(overrides = {}) {
   const bundleId = randomUUID()
   const reflectionId = randomUUID()
-  
-  return {
+  const session = {
     kind: 'prebi_research_session',
     schema_version: '1.0.0',
     session_id: randomUUID(),
@@ -59,6 +58,26 @@ function createValidSession(overrides = {}) {
     events: [],
     ...overrides,
   }
+  if (session.analytics && typeof session.analytics.original === 'object') {
+    const original = session.analytics.original
+    if (!('document' in original) || !('analysis' in original) || !('segment_locations' in original)) {
+      session.analytics.original = {
+        document: {
+          document_id: session.reflection_id,
+          segments: [{ segment_id: 's1', text: session.prepared_text, order: 0 }],
+        },
+        analysis: {
+          source: 'predicted',
+          segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
+        },
+        segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: session.prepared_text.length }],
+      }
+    }
+  }
+  if (session.analytics) {
+    session.analytics.source_commit ??= 'e90662838134803e89fdca11e4fe9a3b0dcff0bf'
+  }
+  return session
 }
 
 function createValidExport(sessions = [createValidSession()], overrides = {}) {
@@ -183,7 +202,7 @@ test('ResearchSession: Session with analytics', () => {
   
   const parsed = domain.parseResearchSession(session)
   assert.strictEqual(parsed.stage, 'analytics_review')
-  assert.deepStrictEqual(parsed.analytics?.original.segments, [])
+  assert.deepStrictEqual(parsed.analytics?.original.document.segments.length, 1)
 })
 
 test('ResearchSession: Analytics confirmation locks feedback', () => {
@@ -338,7 +357,7 @@ test('ResearchSession: Evaluations with artifact references', () => {
         questionnaire_id: 'feedback_final',
         questionnaire_version: '1.0.0',
         status: 'submitted',
-        artifact: { type: 'feedback', revision: 1 },
+        artifact: { type: 'feedback', revision: 0 },
         timestamp: now,
         responses: { overall_quality: 5, satisfaction: 5 },
       },
@@ -608,7 +627,17 @@ test('Correction: analytics and feedback request transitions persist attempts an
   session = domain.beginAnalyticsRequest(session, 'analytics-1', now)
   assert.strictEqual(session.analytics_request.state, 'pending')
   session = domain.finishAnalyticsRequest(session, 'analytics-1', 'succeeded', now, {
-    original: {},
+    original: {
+      document: {
+        document_id: session.reflection_id,
+        segments: [{ segment_id: 's1', text: session.prepared_text, order: 0 }],
+      },
+      analysis: {
+        source: 'predicted',
+        segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
+      },
+      segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: session.prepared_text.length }],
+    },
     source_schema_version: '1.0.0',
     source_model_version: 'v1',
   })
@@ -641,7 +670,8 @@ test('Correction: revision snapshot suppression and approval references', () => 
   })
   session = domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now)
   assert.strictEqual(session.feedback.revisions.length, 1)
-  assert.throws(() => domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now), /Duplicate/)
+  const unchanged = domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now)
+  assert.strictEqual(unchanged.feedback.revisions.length, 1)
   session = domain.approveFeedback(session, 1, now)
   assert.strictEqual(session.stage, 'approved')
   assert.strictEqual(session.feedback.approval.feedback_revision, 1)
@@ -660,19 +690,15 @@ test('Correction: Sonstiges rejection requires explanation and exposes reason co
 
 test('Correction: analytics document identity and prepared text are enforced', () => {
   const analytics = {
-    document_id: '550e8400-e29b-41d4-a716-446655440099',
-    original_text: 'wrong text',
-    document_text: 'wrong text',
-    segments: [],
-    state: 'original',
-    metadata: {
-      schema_version: '1.0.0',
-      codebook_version: '1.2.0',
-      prompt_version: '2.0.0',
-      model_identifier: 'test-model',
-      analysis_timestamp: now,
+    document: {
+      document_id: '550e8400-e29b-41d4-a716-446655440099',
+      segments: [{ segment_id: 's1', text: 'wrong text', order: 0 }],
     },
-    next_segment_number: 1,
+    analysis: {
+      source: 'predicted',
+      segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
+    },
+    segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: 10 }],
   }
   const session = createValidSession({
     reflection_id: '550e8400-e29b-41d4-a716-446655440001',
@@ -699,11 +725,12 @@ test('Correction: workspace restore classifies identical, new and different pair
   const identical = createValidExport([structuredClone(a)])
   assert.strictEqual(domain.classifyWorkspaceRestore(current, identical).type, 'identical-workspace')
   const mixed = createValidExport([structuredClone(a), b])
-  assert.strictEqual(domain.classifyWorkspaceRestore(current, mixed).type, 'new-sessions')
+  assert.throws(() => domain.classifyWorkspaceRestore(current, mixed), /replacement confirmation/)
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, mixed, true).type, 'different-workspace')
   const changed = structuredClone(a)
   changed.revision = 99
   const differs = createValidExport([changed])
-  assert.strictEqual(domain.classifyWorkspaceRestore(current, differs).type, 'mixed-conflict')
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, differs, true).type, 'different-workspace')
 })
 
 test('Correction: committed synthetic JSON examples parse against contracts', () => {
@@ -713,4 +740,58 @@ test('Correction: committed synthetic JSON examples parse against contracts', ()
   domain.parseReflectionBundle(bundle)
   domain.parseResearchSession(session)
   domain.parseWorkspaceExport(workspace)
+})
+
+test('Correction: complete prepared-to-confirmed analytics workflow round-trips', () => {
+  let session = domain.createResearchSession(
+    domain.brandId('L03'),
+    randomUUID(),
+    { reflection_id: randomUUID(), reflection_label: 'R001', prepared_text: 'Synthetic reflection text.' },
+  )
+  session = domain.beginAnalyticsRequest(session, 'analytics-workflow-1', now)
+  const preparation = {
+    document: {
+      document_id: session.reflection_id,
+      segments: [{ segment_id: 's1', text: session.prepared_text, order: 0 }],
+    },
+    analysis: {
+      source: 'predicted',
+      segments: [{ segment_id: 's1', scope: 'in_scope', component_bands: { SW: '1', UA: '1', HA: '1' } }],
+    },
+    segment_locations: [{ segment_id: 's1', page_number: 1, start_char: 0, end_char: session.prepared_text.length }],
+  }
+  session = domain.finishAnalyticsRequest(session, 'analytics-workflow-1', 'succeeded', now, {
+    original: preparation,
+    source_schema_version: '1.0.0',
+    source_model_version: 'codebook-1.2.0',
+  })
+  domain.parseResearchSession(session)
+  session = domain.confirmAnalytics(session, now)
+  domain.parseResearchSession(session)
+  domain.parseResearchSession(JSON.parse(JSON.stringify(session)))
+})
+
+test('Correction: concurrent and reused analytics attempts are rejected', () => {
+  let session = domain.createResearchSession(
+    domain.brandId('L03'),
+    randomUUID(),
+    { reflection_id: randomUUID(), reflection_label: 'R001', prepared_text: 'Synthetic reflection text.' },
+  )
+  session = domain.beginAnalyticsRequest(session, 'analytics-repeat', now)
+  assert.throws(() => domain.beginAnalyticsRequest(session, 'analytics-concurrent', now), /pending/)
+  const interrupted = domain.recoverInterruptedRequests(session, now)
+  assert.throws(() => domain.beginAnalyticsRequest(interrupted, 'analytics-repeat', now), /already used/)
+})
+
+test('Correction: recovery restores pending state without external request', () => {
+  let session = domain.createResearchSession(
+    domain.brandId('L03'),
+    randomUUID(),
+    { reflection_id: randomUUID(), reflection_label: 'R001', prepared_text: 'Synthetic reflection text.' },
+  )
+  session = domain.beginAnalyticsRequest(session, 'analytics-recovery', now)
+  session = domain.recoverInterruptedRequests(session, now)
+  assert.strictEqual(session.analytics_request.state, 'interrupted')
+  assert.strictEqual(session.events.at(-1).type, 'analytics_interrupted')
+  domain.parseResearchSession(session)
 })
