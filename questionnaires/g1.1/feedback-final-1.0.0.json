@@ -1,0 +1,49 @@
+{
+  "questionnaire_id": "feedback_final",
+  "questionnaire_version": "1.0.0",
+  "title": "Feedback Final Evaluation",
+  "description": "Evaluate the quality and satisfaction with the final version of feedback after revisions",
+  "items": [
+    {
+      "id": "overall_quality",
+      "label": "Wie beurteilen Sie die Qualität der Rückmeldung in ihrer aktuellen Fassung insgesamt?",
+      "type": "scale",
+      "scale": {
+        "min": 1,
+        "max": 5,
+        "labels": {
+          "1": "Sehr schlecht",
+          "2": "Eher schlecht",
+          "3": "Neutral",
+          "4": "Eher gut",
+          "5": "Sehr gut"
+        }
+      },
+      "required": false
+    },
+    {
+      "id": "satisfaction",
+      "label": "Wie zufrieden sind Sie mit der abschließenden Rückmeldung?",
+      "type": "scale",
+      "scale": {
+        "min": 1,
+        "max": 5,
+        "labels": {
+          "1": "Sehr unzufrieden",
+          "2": "Eher unzufrieden",
+          "3": "Neutral",
+          "4": "Eher zufrieden",
+          "5": "Sehr zufrieden"
+        }
+      },
+      "required": false
+    },
+    {
+      "id": "comment",
+      "label": "Optionaler Kommentar",
+      "type": "text",
+      "maxLength": 5000,
+      "required": false
+    }
+  ]
+}

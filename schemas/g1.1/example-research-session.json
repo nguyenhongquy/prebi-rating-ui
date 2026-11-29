@@ -1,0 +1,215 @@
+{
+  "kind": "prebi_research_session",
+  "schema_version": "1.0.0",
+  "session_id": "660e8400-e29b-41d4-a716-446655440000",
+  "lecturer_id": "L03",
+  "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
+  "reflection_id": "550e8400-e29b-41d4-a716-446655440001",
+  "reflection_label": "R001",
+  "prepared_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben. Besonders beim Addieren von Brüchen mit unterschiedlichen Nennern treten häufig Fehler auf. Ich frage mich, wie ich diese Konzepte verständlicher vermitteln kann und welche Strategien besonders wirksam sind.",
+  "revision": 5,
+  "created_at": "2026-11-29T14:00:00.000Z",
+  "updated_at": "2026-11-29T14:22:00.000Z",
+  "stage": "approved",
+  "analytics": {
+    "original": {
+      "document_id": "550e8400-e29b-41d4-a716-446655440001",
+      "original_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben. Besonders beim Addieren von Brüchen mit unterschiedlichen Nennern treten häufig Fehler auf. Ich frage mich, wie ich diese Konzepte verständlicher vermitteln kann und welche Strategien besonders wirksam sind.",
+      "document_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben. Besonders beim Addieren von Brüchen mit unterschiedlichen Nennern treten häufig Fehler auf. Ich frage mich, wie ich diese Konzepte verständlicher vermitteln kann und welche Strategien besonders wirksam sind.",
+      "segments": [
+        {
+          "segment_id": "s1",
+          "text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben.",
+          "char_offset_start": 0,
+          "char_offset_end": 118,
+          "order": 0,
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ]
+        }
+      ],
+      "state": "original",
+      "metadata": {
+        "schema_version": "1.0.0",
+        "codebook_version": "1.2.0",
+        "prompt_version": "2.0.0",
+        "model_identifier": "gemini-3.5-flash-lite",
+        "analysis_timestamp": "2026-11-29T14:00:00.000Z"
+      },
+      "next_segment_number": 2
+    },
+    "confirmed_at": "2026-11-29T14:10:00.000Z",
+    "locked_at": "2026-11-29T14:11:00.000Z",
+    "source_schema_version": "1.0.0",
+    "source_model_version": "codebook-1.2.0"
+  },
+  "feedback": {
+    "original": {
+      "document_id": "550e8400-e29b-41d4-a716-446655440001",
+      "condition": "G1",
+      "feedback_items": [
+        {
+          "item_id": "f1",
+          "segment_id": "s1",
+          "category": "suggestion",
+          "text": "Sie könnten die Schülerinnen und Schüler auffordern, die Bruchrechnung mit Visualisierungen zu erkunden.",
+          "evidence": ["s1"],
+          "process_label": "SW"
+        }
+      ],
+      "provenance": {
+        "model": "gemini-3.5-flash-lite",
+        "timestamp": "2026-11-29T14:00:00.000Z"
+      }
+    },
+    "approval": {
+      "timestamp": "2026-11-29T14:22:00.000Z",
+      "feedback_revision": 1
+    },
+    "revisions": [
+      {
+        "revision": 1,
+        "timestamp": "2026-11-29T14:21:00.000Z",
+        "trigger": "field_blur",
+        "feedback": {
+          "document_id": "550e8400-e29b-41d4-a716-446655440001",
+          "condition": "G1",
+          "feedback_items": [
+            {
+              "item_id": "f1",
+              "segment_id": "s1",
+              "category": "suggestion",
+              "text": "Sie könnten die Schülerinnen und Schüler auffordern, die Bruchrechnung mit Visualisierungen und konkreten Materialien zu erkunden.",
+              "evidence": ["s1"],
+              "process_label": "SW"
+            }
+          ],
+          "provenance": {
+            "model": "gemini-3.5-flash-lite",
+            "timestamp": "2026-11-29T14:00:00.000Z"
+          }
+        }
+      }
+    ]
+  },
+  "evaluations": [
+    {
+      "questionnaire_id": "analytics_review",
+      "questionnaire_version": "1.0.0",
+      "status": "submitted",
+      "artifact": {
+        "type": "analytics",
+        "revision": 0
+      },
+      "timestamp": "2026-11-29T14:12:00.000Z",
+      "responses": {
+        "segmentation_quality": 4,
+        "classification_quality": 4,
+        "comment": "Die automatische Segmentierung war insgesamt angemessen."
+      }
+    },
+    {
+      "questionnaire_id": "feedback_baseline",
+      "questionnaire_version": "1.0.0",
+      "status": "submitted",
+      "artifact": {
+        "type": "feedback",
+        "revision": 0
+      },
+      "timestamp": "2026-11-29T14:15:00.000Z",
+      "responses": {
+        "overall_quality": 4,
+        "comment": "Die ursprüngliche Rückmeldung war hilfreich, aber ich habe sie angepasst."
+      }
+    },
+    {
+      "questionnaire_id": "feedback_final",
+      "questionnaire_version": "1.0.0",
+      "status": "submitted",
+      "artifact": {
+        "type": "feedback",
+        "revision": 1
+      },
+      "timestamp": "2026-11-29T14:22:00.000Z",
+      "responses": {
+        "overall_quality": 5,
+        "satisfaction": 5,
+        "comment": "Die überarbeitete Rückmeldung ist nun sehr hilfreich und angemessen."
+      }
+    }
+  ],
+  "events": [
+    {
+      "sequence": 1,
+      "timestamp": "2026-11-29T14:00:00.000Z",
+      "type": "reflection_prepared",
+      "details": {
+        "preparation_method": "manual"
+      }
+    },
+    {
+      "sequence": 2,
+      "timestamp": "2026-11-29T14:00:30.000Z",
+      "type": "analytics_requested",
+      "details": {
+        "attempt_id": "a1-001"
+      }
+    },
+    {
+      "sequence": 3,
+      "timestamp": "2026-11-29T14:01:00.000Z",
+      "type": "analytics_succeeded",
+      "details": {
+        "attempt_id": "a1-001"
+      }
+    },
+    {
+      "sequence": 4,
+      "timestamp": "2026-11-29T14:10:00.000Z",
+      "type": "analytics_confirmed",
+      "details": null
+    },
+    {
+      "sequence": 5,
+      "timestamp": "2026-11-29T14:11:00.000Z",
+      "type": "feedback_requested",
+      "details": {
+        "attempt_id": "f1-001"
+      }
+    },
+    {
+      "sequence": 6,
+      "timestamp": "2026-11-29T14:12:00.000Z",
+      "type": "feedback_succeeded",
+      "details": {
+        "attempt_id": "f1-001"
+      }
+    },
+    {
+      "sequence": 7,
+      "timestamp": "2026-11-29T14:21:00.000Z",
+      "type": "feedback_revision_recorded",
+      "details": {
+        "feedback_revision": 1,
+        "trigger": "field_blur"
+      }
+    },
+    {
+      "sequence": 8,
+      "timestamp": "2026-11-29T14:22:00.000Z",
+      "type": "feedback_approved",
+      "details": {
+        "feedback_revision": 1
+      }
+    }
+  ]
+}
