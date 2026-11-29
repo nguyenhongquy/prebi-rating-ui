@@ -10,6 +10,7 @@ function openDatabase(): Promise<IDBDatabase> {
       connection.onversionchange = () => { connection.close(); database = undefined }
       resolve(connection)
     }
+
     request.onerror = () => { database = undefined; reject(request.error) }
     request.onblocked = () => { database = undefined; reject(new Error('Schließen Sie andere PReBi-Fenster, um den lokalen Speicher zu öffnen.')) }
   })
@@ -56,6 +57,39 @@ export async function listSessions<T>(prefix: string): Promise<Array<Entry<T>>> 
     const request = transaction.objectStore('sessions').getAll()
     transaction.oncomplete = () => resolve((request.result as Array<Entry<T>>).filter(entry => entry.key.startsWith(prefix)))
     transaction.onabort = () => reject(transaction.error)
+    transaction.onerror = () => reject(transaction.error)
+  })
+}
+
+export async function replaceSessions(prefix: string, entries: Array<Entry<unknown>>): Promise<void> {
+  if (entries.some(entry => !entry.key.startsWith(prefix))) throw new Error('Die Wiederherstellung enthält einen fremden Speicherbereich.')
+  const connection = await openDatabase()
+  return new Promise((resolve, reject) => {
+    const transaction = connection.transaction('sessions', 'readwrite')
+    const store = transaction.objectStore('sessions')
+    const request = store.getAllKeys()
+    request.onsuccess = () => {
+      for (const key of request.result) {
+        if (typeof key === 'string' && key.startsWith(prefix)) store.delete(key)
+      }
+      for (const entry of entries) {
+        store.put(entry)
+      }
+    }
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(transaction.error ?? new Error('Die lokale Wiederherstellung wurde abgebrochen.'))
+    transaction.onerror = () => reject(transaction.error)
+  })
+}
+
+export async function writeSessionsAtomically(entries: Array<Entry<unknown>>): Promise<void> {
+  const connection = await openDatabase()
+  return new Promise((resolve, reject) => {
+    const transaction = connection.transaction('sessions', 'readwrite')
+    const store = transaction.objectStore('sessions')
+    for (const entry of entries) store.put(entry)
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(transaction.error ?? new Error('Die lokale Speicherung wurde abgebrochen.'))
     transaction.onerror = () => reject(transaction.error)
   })
 }
