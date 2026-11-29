@@ -45,7 +45,19 @@
       "stage": "analytics_confirmed",
       "analytics": {
         "original": {
-          "document_id": "550e8400-e29b-41d4-a716-446655440002"
+          "document_id": "550e8400-e29b-41d4-a716-446655440002",
+          "original_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
+          "document_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
+          "segments": [],
+          "state": "original",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "1.2.0",
+            "prompt_version": "2.0.0",
+            "model_identifier": "synthetic-model",
+            "analysis_timestamp": "2026-11-29T13:01:00.000Z"
+          },
+          "next_segment_number": 1
         },
         "confirmed_at": "2026-11-29T14:10:00.000Z",
         "source_schema_version": "1.0.0",
@@ -114,7 +126,19 @@
       "stage": "analytics_rejected",
       "analytics": {
         "original": {
-          "document_id": "550e8400-e29b-41d4-a716-446655440003"
+          "document_id": "550e8400-e29b-41d4-a716-446655440003",
+          "original_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
+          "document_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
+          "segments": [],
+          "state": "original",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "1.2.0",
+            "prompt_version": "2.0.0",
+            "model_identifier": "synthetic-model",
+            "analysis_timestamp": "2026-11-29T14:01:00.000Z"
+          },
+          "next_segment_number": 1
         },
         "rejection": {
           "timestamp": "2026-11-29T14:00:00.000Z",

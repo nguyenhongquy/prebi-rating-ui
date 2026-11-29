@@ -19,6 +19,13 @@
 import Ajv from 'ajv'
 import type { ValidateFunction } from 'ajv'
 import addFormats from 'ajv-formats'
+import reflectionBundleSchema from '../schemas/g1.1/reflection-bundle-1.0.0.schema.json'
+import reflectionAnalyticsSchema from '../schemas/g1.1/reflection-analytics-1.0.0.schema.json'
+import researchSessionSchema from '../schemas/g1.1/research-session-1.0.0.schema.json'
+import workspaceExportSchema from '../schemas/g1.1/workspace-export-1.0.0.schema.json'
+import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.0.0.json'
+import feedbackBaselineQuestionnaire from '../questionnaires/g1.1/feedback-baseline-1.0.0.json'
+import feedbackFinalQuestionnaire from '../questionnaires/g1.1/feedback-final-1.0.0.json'
 
 // ============================================================================
 // Types
@@ -45,6 +52,14 @@ export interface ReflectionBundle {
 
 export type SessionStage = 'prepared' | 'analytics_review' | 'analytics_confirmed' | 'analytics_rejected' | 'feedback_review' | 'approved' | 'feedback_rejected'
 export type RequestState = 'idle' | 'pending' | 'succeeded' | 'failed' | 'interrupted'
+export type RejectionReasonCode = 'CONTENT_ERROR' | 'REFLECTION_REFERENCE' | 'PEDAGOGICAL_FIT' | 'TOO_GENERAL' | 'REVISION_EFFORT' | 'OTHER'
+export interface TechnicalRequestState {
+  state: RequestState
+  attempt_id: string | null
+  started_at: string | null
+  finished_at: string | null
+  safe_error_category: string | null
+}
 export type FeedbackRevisionTrigger = 'field_blur' | 'item_added' | 'item_removed' | 'evidence_changed' | 'session_switched' | 'approved' | 'rejected'
 export type EvaluationStatus = 'draft' | 'submitted' | 'skipped'
 export type QuestionnaireId = 'analytics_review' | 'feedback_baseline' | 'feedback_final'
@@ -114,6 +129,7 @@ export interface FeedbackApproval {
 export interface FeedbackRejection {
   timestamp: string // ISO 8601 UTC
   reasons: RejectionReason[]
+  reason_codes?: RejectionReasonCode[]
   explanation?: string | null
 }
 
@@ -155,6 +171,8 @@ export interface ResearchSession {
   stage: SessionStage
   analytics: AnalyticsContainer | null
   feedback: FeedbackContainer | null
+  analytics_request?: TechnicalRequestState
+  feedback_request?: TechnicalRequestState
   evaluations: Evaluation[]
   events: ResearchEvent[]
 }
@@ -187,53 +205,42 @@ function brandId<T>(value: string): T {
   return value as unknown as T
 }
 
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const ATTEMPT_ID = /^[A-Za-z0-9._:-]{1,128}$/
+
+function browserRandomUUID(): string {
+  if (!globalThis.crypto?.randomUUID) throw new Error('UUID generation is unavailable in this browser environment.')
+  return globalThis.crypto.randomUUID()
+}
+
+function requireUUID(value: string, label: string): void {
+  requireThat(UUID_V4.test(value), `${label} must be a UUID v4.`)
+}
+
 // Lazy-load schemas
 let reflectionBundleValidator: ValidateFunction<ReflectionBundle> | undefined
 let researchSessionValidator: ValidateFunction<ResearchSession> | undefined
 let workspaceExportValidator: ValidateFunction<WorkspaceExport> | undefined
+let reflectionAnalyticsValidator: ValidateFunction<Record<string, unknown>> | undefined
 
 function getReflectionBundleValidator(): ValidateFunction<ReflectionBundle> {
-  if (!reflectionBundleValidator) {
-    // Load schema at runtime; support both dev (src/) and test (compiled in temp) locations
-    let schema
-    try {
-      schema = require('../schemas/g1.1/reflection-bundle-1.0.0.schema.json')
-    } catch {
-      // Fall back to __dirname-relative path for compiled tests in temp directories
-      const path = require('path')
-      schema = require(path.join(__dirname, '..', '..', 'schemas', 'g1.1', 'reflection-bundle-1.0.0.schema.json'))
-    }
-    reflectionBundleValidator = ajv.compile(schema) as ValidateFunction<ReflectionBundle>
-  }
+  if (!reflectionBundleValidator) reflectionBundleValidator = ajv.compile(reflectionBundleSchema) as ValidateFunction<ReflectionBundle>
   return reflectionBundleValidator!
 }
 
 function getResearchSessionValidator(): ValidateFunction<ResearchSession> {
-  if (!researchSessionValidator) {
-    let schema
-    try {
-      schema = require('../schemas/g1.1/research-session-1.0.0.schema.json')
-    } catch {
-      const path = require('path')
-      schema = require(path.join(__dirname, '..', '..', 'schemas', 'g1.1', 'research-session-1.0.0.schema.json'))
-    }
-    researchSessionValidator = ajv.compile(schema) as ValidateFunction<ResearchSession>
-  }
+  if (!researchSessionValidator) researchSessionValidator = ajv.compile(researchSessionSchema) as ValidateFunction<ResearchSession>
   return researchSessionValidator!
 }
 
 function getWorkspaceExportValidator(): ValidateFunction<WorkspaceExport> {
-  if (!workspaceExportValidator) {
-    let schema
-    try {
-      schema = require('../schemas/g1.1/workspace-export-1.0.0.schema.json')
-    } catch {
-      const path = require('path')
-      schema = require(path.join(__dirname, '..', '..', 'schemas', 'g1.1', 'workspace-export-1.0.0.schema.json'))
-    }
-    workspaceExportValidator = ajv.compile(schema) as ValidateFunction<WorkspaceExport>
-  }
+  if (!workspaceExportValidator) workspaceExportValidator = ajv.compile(workspaceExportSchema) as ValidateFunction<WorkspaceExport>
   return workspaceExportValidator!
+}
+
+function getReflectionAnalyticsValidator(): ValidateFunction<Record<string, unknown>> {
+  if (!reflectionAnalyticsValidator) reflectionAnalyticsValidator = ajv.compile(reflectionAnalyticsSchema) as ValidateFunction<Record<string, unknown>>
+  return reflectionAnalyticsValidator!
 }
 
 function validateUniqueReflections(bundle: ReflectionBundle): void {
@@ -241,6 +248,8 @@ function validateUniqueReflections(bundle: ReflectionBundle): void {
   const labels = new Set<string>()
   
   for (const reflection of bundle.reflections) {
+    requireUUID(reflection.reflection_id, 'Reflection ID')
+    requireUUID(bundle.bundle_id, 'Bundle ID')
     requireThat(!ids.has(reflection.reflection_id), 'Reflection IDs within bundle must be unique.')
     requireThat(!labels.has(reflection.reflection_label), 'Reflection labels within bundle must be unique.')
     requireThat(reflection.prepared_text.trim().length > 0, 'Prepared text must not be blank.')
@@ -269,6 +278,33 @@ function validateSessionEvents(events: ResearchEvent[]): void {
     requireThat(event.sequence > lastSequence, 'Event sequences must be monotonically increasing.')
     sequences.add(event.sequence)
     lastSequence = event.sequence
+    validateEventPayload(event)
+  }
+}
+
+function validateEventPayload(event: ResearchEvent): void {
+  const details = event.details as Record<string, unknown> | null | undefined
+  const type = event.type
+  if (type === 'reflection_prepared') {
+    if (details !== null && details !== undefined) requireThat(typeof details.preparation_method === 'string', 'reflection_prepared requires preparation_method.')
+  } else if (type === 'feedback_requested') {
+    requireThat(typeof details?.attempt_id === 'string' && ATTEMPT_ID.test(details.attempt_id), 'feedback_requested requires attempt_id.')
+  } else if (type === 'analytics_requested' || type === 'analytics_succeeded' || type === 'analytics_failed' || type === 'analytics_interrupted'
+    || type === 'feedback_succeeded' || type === 'feedback_failed' || type === 'feedback_interrupted') {
+    if (details !== null && details !== undefined) {
+      requireThat(typeof details.attempt_id === 'string' && ATTEMPT_ID.test(details.attempt_id as string), `${type} requires attempt_id.`)
+      if (type.includes('failed')) requireThat(typeof details.safe_error_category === 'string', `${type} requires safe_error_category.`)
+    }
+  } else if (type === 'feedback_revision_recorded') {
+    requireThat(Number.isInteger(details?.feedback_revision) && (details?.feedback_revision as number) >= 1, 'feedback_revision_recorded requires feedback_revision.')
+    requireThat(typeof details?.trigger === 'string', 'feedback_revision_recorded requires trigger.')
+  } else if (type === 'feedback_approved') {
+    requireThat(Number.isInteger(details?.feedback_revision) && (details?.feedback_revision as number) >= 0, 'feedback_approved requires feedback_revision.')
+  } else if (type === 'analytics_confirmed' || type === 'analytics_rejected' || type === 'feedback_rejected') {
+    requireThat(details == null, `${type} must not carry a payload.`)
+  } else if (type === 'evaluation_submitted' || type === 'evaluation_updated' || type === 'evaluation_skipped') {
+    requireThat(typeof details?.questionnaire_id === 'string', `${type} requires questionnaire_id.`)
+    requireThat(details?.questionnaire_version === '1.0.0', `${type} requires questionnaire_version 1.0.0.`)
   }
 }
 
@@ -279,6 +315,14 @@ function validateAnalyticsState(session: ResearchSession): void {
   }
   
   if (session.analytics) {
+    requireThat(session.analytics.source_schema_version === '1.0.0', 'Unsupported ReflectionAnalytics schema version.')
+    const original = session.analytics.original as Record<string, unknown>
+    if ('document_id' in original || 'document_text' in original || 'original_text' in original) {
+      requireThat(getReflectionAnalyticsValidator()(original), 'Invalid backend ReflectionAnalytics artifact.')
+      requireThat(original.document_id === session.reflection_id, 'ReflectionAnalytics document_id must match the session reflection_id.')
+      requireThat(original.document_text === session.prepared_text || original.original_text === session.prepared_text,
+        'ReflectionAnalytics prepared text must match the session prepared_text.')
+    }
     if (session.analytics.rejection) {
       requireThat(session.stage === 'analytics_rejected', 'Rejected analytics must be in analytics_rejected stage.')
     }
@@ -303,6 +347,14 @@ function validateFeedbackState(session: ResearchSession): void {
     if (session.feedback.approval) {
       requireThat(session.stage === 'approved', 'Approved feedback must be in approved stage.')
     }
+    if (session.feedback.rejection) {
+      requireThat(!session.feedback.rejection.reasons.includes('Sonstiges') || !!session.feedback.rejection.explanation?.trim(),
+        'An explanation is required when Sonstiges is selected.')
+      if (session.feedback.rejection.reason_codes) {
+        requireThat(session.feedback.rejection.reason_codes.length === session.feedback.rejection.reasons.length,
+          'Rejection reason codes must correspond to rejection reasons.')
+      }
+    }
   }
 }
 
@@ -326,6 +378,30 @@ function validateEvaluations(session: ResearchSession): void {
     if (evaluation.artifact.type === 'feedback') {
       requireThat(session.feedback, `Evaluation references feedback but session has none.`)
     }
+    const responses = evaluation.responses
+    if (evaluation.status === 'submitted') {
+      requireThat(responses !== null && responses !== undefined, 'Submitted evaluations require responses.')
+    }
+    if (evaluation.questionnaire_id === 'analytics_review') {
+      requireThat(evaluation.artifact.type === 'analytics', 'analytics_review must evaluate analytics.')
+      requireThat(evaluation.artifact.revision === 0, 'analytics_review must evaluate analytics revision 0.')
+      requireThat(responses?.segmentation_quality == null || (responses.segmentation_quality >= 1 && responses.segmentation_quality <= 5),
+        'Analytics segmentation response must be 1–5.')
+      requireThat(responses?.classification_quality == null || (responses.classification_quality >= 1 && responses.classification_quality <= 5),
+        'Analytics classification response must be 1–5.')
+      requireThat(responses?.overall_quality == null && responses?.satisfaction == null, 'analytics_review has no overall/satisfaction items.')
+    } else if (evaluation.questionnaire_id === 'feedback_baseline') {
+      requireThat(evaluation.artifact.type === 'feedback' && evaluation.artifact.revision === 0, 'feedback_baseline must evaluate feedback revision 0.')
+      requireThat(responses?.satisfaction == null && responses?.segmentation_quality == null && responses?.classification_quality == null,
+        'feedback_baseline uses only overall_quality and comment.')
+    } else if (evaluation.questionnaire_id === 'feedback_final') {
+      requireThat(evaluation.artifact.type === 'feedback', 'feedback_final must evaluate feedback.')
+      requireThat(evaluation.artifact.revision >= 1 || !!session.feedback?.approval || !!session.feedback?.rejection,
+        'feedback_final must reference a meaningful final feedback revision.')
+      requireThat(responses?.segmentation_quality == null && responses?.classification_quality == null,
+        'feedback_final uses only overall_quality, satisfaction, and comment.')
+    }
+    requireThat(!responses?.comment || responses.comment.length <= 5000, 'Evaluation comment exceeds 5000 characters.')
   }
 }
 
@@ -334,6 +410,9 @@ export function parseResearchSession(value: unknown): ResearchSession {
   requireThat(validate(value), `Invalid research session: ${ajv.errorsText(validate.errors)}`)
   
   const session = value as ResearchSession
+  requireUUID(session.session_id, 'Session ID')
+  requireUUID(session.bundle_id, 'Bundle ID')
+  requireUUID(session.reflection_id, 'Reflection ID')
   
   // Domain validations
   validateAnalyticsState(session)
@@ -390,16 +469,17 @@ export function createReflectionBundle(
   bundleId?: string,
   createdAt?: string
 ): ReflectionBundle {
-  const crypto = require('crypto')
-  
+  requireThat(reflections.length > 0 && reflections.length <= 1000, 'Reflection bundle must contain 1–1000 reflections.')
+  if (bundleId) requireUUID(bundleId, 'Bundle ID')
+  const labels = reflections.map((_, index) => `R${String(index + 1).padStart(3, '0')}`)
   const bundle: ReflectionBundle = {
     kind: 'prebi_reflection_bundle',
     schema_version: '1.0.0',
-    bundle_id: brandUUID(bundleId || crypto.randomUUID()),
+    bundle_id: brandUUID(bundleId || browserRandomUUID()),
     created_at: createdAt || new Date().toISOString(),
-    reflections: reflections.map(r => ({
-      reflection_id: brandUUID(crypto.randomUUID()),
-      reflection_label: r.reflection_label,
+    reflections: reflections.map((r, index) => ({
+      reflection_id: brandUUID(browserRandomUUID()),
+      reflection_label: labels[index],
       prepared_text: r.prepared_text,
     })),
   }
@@ -414,13 +494,16 @@ export function createResearchSession(
   sessionId?: string,
   createdAt?: string
 ): ResearchSession {
-  const crypto = require('crypto')
+  if (sessionId) requireUUID(sessionId, 'Session ID')
+  requireUUID(bundleId, 'Bundle ID')
+  requireUUID(reflection.reflection_id, 'Reflection ID')
   const now = createdAt || new Date().toISOString()
+  const idleRequest = (): TechnicalRequestState => ({ state: 'idle', attempt_id: null, started_at: null, finished_at: null, safe_error_category: null })
   
   const session: ResearchSession = {
     kind: 'prebi_research_session',
     schema_version: '1.0.0',
-    session_id: brandUUID(sessionId || crypto.randomUUID()),
+    session_id: brandUUID(sessionId || browserRandomUUID()),
     lecturer_id: lecturerId,
     bundle_id: bundleId,
     reflection_id: reflection.reflection_id,
@@ -432,11 +515,134 @@ export function createResearchSession(
     stage: 'prepared',
     analytics: null,
     feedback: null,
+    analytics_request: idleRequest(),
+    feedback_request: idleRequest(),
     evaluations: [],
     events: [],
   }
   
   return parseResearchSession(session)
+}
+
+// ============================================================================
+// Pure Lifecycle Transitions
+// ============================================================================
+
+const terminalStages: SessionStage[] = ['approved', 'analytics_rejected', 'feedback_rejected']
+function nextSession(session: ResearchSession, patch: Partial<ResearchSession>, timestamp = new Date().toISOString(), revisionIncrement = 1): ResearchSession {
+  requireThat(!terminalStages.includes(session.stage), 'Terminal sessions are read-only.')
+  return structuredClone({ ...session, ...patch, revision: session.revision + revisionIncrement, updated_at: timestamp })
+}
+
+export function beginAnalyticsRequest(session: ResearchSession, attemptId: string, timestamp = new Date().toISOString(), analytics?: unknown): ResearchSession {
+  requireThat(ATTEMPT_ID.test(attemptId), 'Attempt ID is invalid.')
+  const analyticsContainer = analytics === undefined ? session.analytics : session.analytics
+  return nextSession(session, {
+    stage: 'analytics_review',
+    analytics: analyticsContainer,
+    analytics_request: { state: 'pending', attempt_id: attemptId, started_at: timestamp, finished_at: null, safe_error_category: null },
+  }, timestamp)
+}
+
+export function finishAnalyticsRequest(session: ResearchSession, attemptId: string, result: 'succeeded' | 'failed' | 'interrupted', timestamp = new Date().toISOString(), analytics?: unknown, safeErrorCategory?: string): ResearchSession {
+  requireThat(session.analytics_request?.attempt_id === attemptId, 'Attempt ID does not match the pending analytics request.')
+  requireThat(session.analytics_request?.state === 'pending', 'No pending analytics request.')
+  const state = result
+  const next: ResearchSession = structuredClone({
+    ...session,
+    ...(result === 'succeeded' && analytics !== undefined ? { analytics: analytics as AnalyticsContainer } : {}),
+    analytics_request: { ...session.analytics_request, state, finished_at: timestamp, safe_error_category: safeErrorCategory ?? null },
+    updated_at: timestamp,
+  })
+  return parseResearchSession(next)
+}
+
+export function confirmAnalytics(session: ResearchSession, timestamp = new Date().toISOString(), reviewed?: unknown): ResearchSession {
+  requireThat(session.analytics, 'Analytics are required before confirmation.')
+  requireThat(session.analytics_request?.state !== 'pending', 'Cannot confirm while analytics are pending.')
+  const analytics = structuredClone(session.analytics!)
+  analytics.reviewed = reviewed === undefined ? structuredClone(analytics.original) : structuredClone(reviewed)
+  analytics.confirmed_at = timestamp
+  return nextSession(session, { analytics, stage: 'analytics_confirmed' }, timestamp)
+}
+
+export function rejectAnalytics(session: ResearchSession, timestamp = new Date().toISOString(), explanation?: string): ResearchSession {
+  requireThat(session.analytics, 'Analytics are required before rejection.')
+  const analytics = structuredClone(session.analytics!)
+  analytics.rejection = { timestamp, ...(explanation !== undefined ? { explanation } : {}) }
+  analytics.confirmed_at = null
+  return nextSession(session, { analytics, feedback: null, stage: 'analytics_rejected' }, timestamp)
+}
+
+export function beginFeedbackRequest(session: ResearchSession, attemptId: string, timestamp = new Date().toISOString(), feedback?: unknown): ResearchSession {
+  requireThat(ATTEMPT_ID.test(attemptId), 'Attempt ID is invalid.')
+  requireThat(session.analytics?.confirmed_at, 'Feedback requires confirmed analytics.')
+  requireThat(!session.feedback_request || session.feedback_request.state !== 'pending', 'A feedback request is already pending.')
+  const analytics = structuredClone(session.analytics!)
+  analytics.locked_at = analytics.locked_at ?? timestamp
+  return nextSession(session, {
+    stage: 'feedback_review',
+    analytics,
+    feedback: feedback === undefined ? session.feedback : (feedback as FeedbackContainer),
+    feedback_request: { state: 'pending', attempt_id: attemptId, started_at: timestamp, finished_at: null, safe_error_category: null },
+  }, timestamp)
+}
+
+export function finishFeedbackRequest(session: ResearchSession, attemptId: string, result: 'succeeded' | 'failed' | 'interrupted', timestamp = new Date().toISOString(), feedback?: unknown, safeErrorCategory?: string): ResearchSession {
+  requireThat(session.feedback_request?.attempt_id === attemptId, 'Attempt ID does not match the pending feedback request.')
+  requireThat(session.feedback_request?.state === 'pending', 'No pending feedback request.')
+  const next: ResearchSession = structuredClone({
+    ...session,
+    ...(result === 'succeeded' && feedback !== undefined ? { feedback: feedback as FeedbackContainer } : {}),
+    ...((result === 'failed' || result === 'interrupted') ? { stage: 'analytics_confirmed' as SessionStage } : {}),
+    feedback_request: { ...session.feedback_request, state: result, finished_at: timestamp, safe_error_category: safeErrorCategory ?? null },
+    updated_at: timestamp,
+  })
+  return parseResearchSession(next)
+}
+
+export function recordFeedbackRevision(session: ResearchSession, feedback: unknown, trigger: FeedbackRevisionTrigger, timestamp = new Date().toISOString(), revision?: number): ResearchSession {
+  requireThat(session.stage === 'feedback_review', 'Feedback revisions are only allowed during feedback review.')
+  requireThat(session.feedback, 'Feedback is required before recording revisions.')
+  const container = structuredClone(session.feedback!)
+  const revisions = container.revisions ?? []
+  const nextRevision = revision ?? (revisions.reduce((maximum, item) => Math.max(maximum, item.revision), 0) + 1)
+  requireThat(revisions.every(item => item.revision !== nextRevision), 'Feedback revision number already exists.')
+  const last = revisions.at(-1)?.feedback
+  requireThat(!last || JSON.stringify(last) !== JSON.stringify(feedback), 'Duplicate feedback content must not create a revision.')
+  revisions.push({ revision: nextRevision, timestamp, trigger, feedback })
+  container.revisions = revisions
+  container.draft = structuredClone(feedback)
+  return nextSession(session, { feedback: container }, timestamp)
+}
+
+export function approveFeedback(session: ResearchSession, revision: number, timestamp = new Date().toISOString()): ResearchSession {
+  requireThat(session.feedback, 'Feedback is required for approval.')
+  requireThat(revision === 0 || session.feedback!.revisions?.some(item => item.revision === revision), 'Approved feedback revision does not exist.')
+  const feedback = structuredClone(session.feedback!)
+  feedback.approval = { timestamp, feedback_revision: revision }
+  feedback.rejection = null
+  return nextSession(session, { feedback, stage: 'approved' }, timestamp)
+}
+
+const reasonCodeByLabel: Record<RejectionReason, RejectionReasonCode> = {
+  'Inhaltlich fehlerhaft': 'CONTENT_ERROR',
+  'Unzureichender Bezug zur Reflexion': 'REFLECTION_REFERENCE',
+  'Pädagogisch nicht angemessen': 'PEDAGOGICAL_FIT',
+  'Zu allgemein oder wenig hilfreich': 'TOO_GENERAL',
+  'Zu hoher Überarbeitungsaufwand': 'REVISION_EFFORT',
+  'Sonstiges': 'OTHER',
+}
+
+export function rejectFeedback(session: ResearchSession, reasons: RejectionReason[], timestamp = new Date().toISOString(), explanation?: string): ResearchSession {
+  requireThat(session.feedback, 'Feedback is required for rejection.')
+  requireThat(reasons.length > 0, 'At least one rejection reason is required.')
+  requireThat(new Set(reasons).size === reasons.length, 'Rejection reasons must be unique.')
+  requireThat(!reasons.includes('Sonstiges') || !!explanation?.trim(), 'An explanation is required when Sonstiges is selected.')
+  const feedback = structuredClone(session.feedback!)
+  feedback.rejection = { timestamp, reasons, reason_codes: reasons.map(reason => reasonCodeByLabel[reason]), ...(explanation !== undefined ? { explanation } : {}) }
+  feedback.approval = null
+  return nextSession(session, { feedback, stage: 'feedback_rejected' }, timestamp)
 }
 
 // ============================================================================
@@ -475,12 +681,52 @@ export function detectRestoreConflict(currentSessions: ResearchSession[], import
   return { type: 'different', message: 'Different session content already exists for this lecturer-reflection pair' }
 }
 
+export type WorkspaceRestoreConflictType = 'empty-workspace' | 'identical-workspace' | 'new-sessions' | 'mixed-conflict' | 'invalid' | 'unsupported'
+export interface WorkspaceRestoreConflict {
+  type: WorkspaceRestoreConflictType
+  message: string
+  identical_pairs: number
+  different_pairs: number
+  new_pairs: number
+}
+
+export function classifyWorkspaceRestore(current: WorkspaceExport | ResearchSession[], imported: unknown): WorkspaceRestoreConflict {
+  let importedWorkspace: WorkspaceExport
+  try {
+    importedWorkspace = (imported as WorkspaceExport).kind === 'prebi_workspace_export'
+      ? parseWorkspaceExport(imported)
+      : { kind: 'prebi_workspace_export', schema_version: '1.0.0', exported_at: new Date().toISOString(), lecturer_id: (imported as WorkspaceExport).lecturer_id, application_version: 'unknown', sessions: (imported as WorkspaceExport).sessions ?? [] }
+  } catch {
+    return { type: 'invalid', message: 'Imported workspace is invalid or unsupported.', identical_pairs: 0, different_pairs: 0, new_pairs: 0 }
+  }
+  const currentSessions = Array.isArray(current) ? current : current.sessions
+  if (currentSessions.length === 0) return { type: 'empty-workspace', message: 'No existing workspace sessions.', identical_pairs: 0, different_pairs: 0, new_pairs: importedWorkspace.sessions.length }
+  let identical = 0
+  let different = 0
+  let added = 0
+  for (const session of importedWorkspace.sessions) {
+    const existing = currentSessions.find(item => item.lecturer_id === session.lecturer_id && item.reflection_id === session.reflection_id)
+    if (!existing) added++
+    else if (JSON.stringify(existing) === JSON.stringify(session)) identical++
+    else different++
+  }
+  if (different > 0) return { type: 'mixed-conflict', message: 'Some imported sessions differ from existing workspace sessions.', identical_pairs: identical, different_pairs: different, new_pairs: added }
+  if (added > 0) return { type: 'new-sessions', message: 'Imported workspace contains new session pairs.', identical_pairs: identical, different_pairs: 0, new_pairs: added }
+  return { type: 'identical-workspace', message: 'Imported workspace is identical to the existing workspace.', identical_pairs: identical, different_pairs: 0, new_pairs: 0 }
+}
+
 export function validateImportedSession(value: unknown): ResearchSession {
   try {
     return parseResearchSession(value)
   } catch (e) {
     throw new Error(`Import failed: Invalid or unsupported session format: ${e instanceof Error ? e.message : String(e)}`)
   }
+}
+
+export function getQuestionnaireDefinition(questionnaireId: QuestionnaireId): unknown {
+  if (questionnaireId === 'analytics_review') return structuredClone(analyticsReviewQuestionnaire)
+  if (questionnaireId === 'feedback_baseline') return structuredClone(feedbackBaselineQuestionnaire)
+  return structuredClone(feedbackFinalQuestionnaire)
 }
 
 // Export utility functions

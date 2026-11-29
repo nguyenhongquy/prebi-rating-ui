@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 
 const require = createRequire(import.meta.url)
 const domain = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE || './dist/researchContracts.js')
@@ -591,4 +592,125 @@ test('validateImportedSession: Rejects invalid sessions', () => {
   const invalid = { kind: 'invalid', schema_version: '1.0.0' }
   
   assert.throws(() => domain.validateImportedSession(invalid), /Invalid/)
+})
+
+// Additional issue #6 correction tests
+test('Correction: createReflectionBundle generates stable sequential labels', () => {
+  const bundle = domain.createReflectionBundle([
+    { reflection_label: 'ignored', prepared_text: 'Text one' },
+    { reflection_label: 'also-ignored', prepared_text: 'Text two' },
+  ])
+  assert.deepStrictEqual(bundle.reflections.map(item => item.reflection_label), ['R001', 'R002'])
+})
+
+test('Correction: analytics and feedback request transitions persist attempts and lock analytics', () => {
+  let session = createValidSession()
+  session = domain.beginAnalyticsRequest(session, 'analytics-1', now)
+  assert.strictEqual(session.analytics_request.state, 'pending')
+  session = domain.finishAnalyticsRequest(session, 'analytics-1', 'succeeded', now, {
+    original: {},
+    source_schema_version: '1.0.0',
+    source_model_version: 'v1',
+  })
+  session = domain.confirmAnalytics(session, now)
+  session = domain.beginFeedbackRequest(session, 'feedback-1', now)
+  assert.strictEqual(session.analytics.locked_at, now)
+  assert.strictEqual(session.feedback_request.attempt_id, 'feedback-1')
+  assert.strictEqual(session.feedback_request.state, 'pending')
+  session = domain.finishFeedbackRequest(session, 'feedback-1', 'failed', now, undefined, 'network_error')
+  assert.strictEqual(session.feedback_request.state, 'failed')
+  assert.strictEqual(session.analytics.locked_at, now)
+})
+
+test('Correction: failed or interrupted feedback requests keep analytics locked', () => {
+  let session = createValidSession({
+    stage: 'analytics_confirmed',
+    analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
+  })
+  session = domain.beginFeedbackRequest(session, 'feedback-interrupted', now)
+  session = domain.finishFeedbackRequest(session, 'feedback-interrupted', 'interrupted', now)
+  assert.strictEqual(session.analytics.locked_at, now)
+  assert.strictEqual(session.feedback_request.state, 'interrupted')
+})
+
+test('Correction: revision snapshot suppression and approval references', () => {
+  let session = createValidSession({
+    stage: 'feedback_review',
+    analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
+    feedback: { original: { text: 'original' }, draft: { text: 'draft' }, revisions: [] },
+  })
+  session = domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now)
+  assert.strictEqual(session.feedback.revisions.length, 1)
+  assert.throws(() => domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now), /Duplicate/)
+  session = domain.approveFeedback(session, 1, now)
+  assert.strictEqual(session.stage, 'approved')
+  assert.strictEqual(session.feedback.approval.feedback_revision, 1)
+})
+
+test('Correction: Sonstiges rejection requires explanation and exposes reason code', () => {
+  const session = createValidSession({
+    stage: 'feedback_review',
+    analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
+    feedback: { original: {} },
+  })
+  assert.throws(() => domain.rejectFeedback(session, ['Sonstiges'], now), /explanation/)
+  const rejected = domain.rejectFeedback(session, ['Sonstiges'], now, 'Neuer Grund')
+  assert.strictEqual(rejected.feedback.rejection.reason_codes[0], 'OTHER')
+})
+
+test('Correction: analytics document identity and prepared text are enforced', () => {
+  const analytics = {
+    document_id: '550e8400-e29b-41d4-a716-446655440099',
+    original_text: 'wrong text',
+    document_text: 'wrong text',
+    segments: [],
+    state: 'original',
+    metadata: {
+      schema_version: '1.0.0',
+      codebook_version: '1.2.0',
+      prompt_version: '2.0.0',
+      model_identifier: 'test-model',
+      analysis_timestamp: now,
+    },
+    next_segment_number: 1,
+  }
+  const session = createValidSession({
+    reflection_id: '550e8400-e29b-41d4-a716-446655440001',
+    prepared_text: 'correct text',
+    stage: 'analytics_review',
+    analytics: { original: analytics, source_schema_version: '1.0.0', source_model_version: 'v1' },
+  })
+  assert.throws(() => domain.parseResearchSession(session), /document_id|prepared text/)
+})
+
+test('Correction: questionnaire definitions match versioned identifiers', () => {
+  const analytics = domain.getQuestionnaireDefinition('analytics_review')
+  const baseline = domain.getQuestionnaireDefinition('feedback_baseline')
+  const final = domain.getQuestionnaireDefinition('feedback_final')
+  assert.strictEqual(analytics.questionnaire_id, 'analytics_review')
+  assert.strictEqual(baseline.questionnaire_id, 'feedback_baseline')
+  assert.strictEqual(final.questionnaire_id, 'feedback_final')
+})
+
+test('Correction: workspace restore classifies identical, new and different pairs', () => {
+  const a = createValidSession({ reflection_id: randomUUID() })
+  const b = createValidSession({ reflection_id: randomUUID() })
+  const current = createValidExport([a])
+  const identical = createValidExport([structuredClone(a)])
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, identical).type, 'identical-workspace')
+  const mixed = createValidExport([structuredClone(a), b])
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, mixed).type, 'new-sessions')
+  const changed = structuredClone(a)
+  changed.revision = 99
+  const differs = createValidExport([changed])
+  assert.strictEqual(domain.classifyWorkspaceRestore(current, differs).type, 'mixed-conflict')
+})
+
+test('Correction: committed synthetic JSON examples parse against contracts', () => {
+  const bundle = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-bundle.json', import.meta.url), 'utf8'))
+  const session = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session.json', import.meta.url), 'utf8'))
+  const workspace = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export.json', import.meta.url), 'utf8'))
+  domain.parseReflectionBundle(bundle)
+  domain.parseResearchSession(session)
+  domain.parseWorkspaceExport(workspace)
 })

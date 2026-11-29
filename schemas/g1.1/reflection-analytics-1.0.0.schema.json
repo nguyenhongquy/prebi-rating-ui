@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://prebi.example/schemas/g1.1/reflection-analytics-1.0.0.schema.json",
+  "title": "ReflectionAnalytics v1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["document_id", "original_text", "document_text", "segments", "state", "metadata", "next_segment_number"],
+  "properties": {
+    "document_id": {"type":"string","format":"uuid"},
+    "original_text": {"type":"string","minLength":1,"maxLength":100000},
+    "document_text": {"type":"string","minLength":1,"maxLength":100000},
+    "segments": {
+      "type":"array","maxItems":1000,
+      "items":{
+        "type":"object","additionalProperties":false,
+        "required":["segment_id","text","char_offset_start","char_offset_end","order","scope","scope_confidence","scope_explanation","boundary_uncertainty","process_labels"],
+        "properties":{
+          "segment_id":{"type":"string","minLength":1,"maxLength":128},
+          "text":{"type":"string","minLength":1},
+          "char_offset_start":{"type":"integer","minimum":0},
+          "char_offset_end":{"type":"integer","minimum":0},
+          "order":{"type":"integer","minimum":0},
+          "scope":{"enum":["in_scope","out_of_scope"]},
+          "scope_confidence":{"enum":["llm","confirmed","rejected"]},
+          "scope_explanation":{"type":["string","null"]},
+          "boundary_uncertainty":{"type":["number","null"],"minimum":0,"maximum":1},
+          "process_labels":{
+            "type":"array","items":{
+              "type":"object","additionalProperties":false,
+              "required":["label","source","confidence","explanation"],
+              "properties":{
+                "label":{"enum":["SW","UA","HA"]},
+                "source":{"enum":["llm","lecturer"]},
+                "confidence":{"enum":["llm","confirmed","rejected"]},
+                "explanation":{"type":["string","null"]}
+              }
+            }
+          }
+        }
+      }
+    },
+    "state":{"enum":["original","reviewed","confirmed","rejected"]},
+    "metadata":{
+      "type":"object","additionalProperties":false,
+      "required":["schema_version","codebook_version","prompt_version","model_identifier","analysis_timestamp"],
+      "properties":{
+        "schema_version":{"const":"1.0.0"},
+        "codebook_version":{"type":"string","minLength":1},
+        "prompt_version":{"type":"string","minLength":1},
+        "model_identifier":{"type":"string","minLength":1},
+        "analysis_timestamp":{"type":"string","format":"date-time"}
+      }
+    },
+    "next_segment_number":{"type":"integer","minimum":1}
+  }
+}
