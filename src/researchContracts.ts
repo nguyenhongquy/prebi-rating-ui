@@ -752,7 +752,7 @@ export function finishAnalyticsRequest(session: ResearchSession, attemptId: stri
   if (result === 'succeeded' && session.schema_version === '1.1.0') {
     requireThat(typeof analytics === 'object' && analytics !== null && 'generation_backend_commit' in analytics
       && typeof analytics.generation_backend_commit === 'string' && /^[0-9a-f]{40}$/.test(analytics.generation_backend_commit),
-    'Successful analytics requires verified backend generation provenance.')
+    'Successful analytics requires a backend generation provenance commit in the expected format.')
   }
   const state = result
   const eventType: ResearchEventType = result === 'succeeded' ? 'analytics_succeeded' : result === 'failed' ? 'analytics_failed' : 'analytics_interrupted'

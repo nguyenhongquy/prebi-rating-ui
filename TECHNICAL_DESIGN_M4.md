@@ -94,7 +94,9 @@ contains no browser storage metadata, PDFs, credentials, or tokens.
 After download initiation, metadata records the export timestamp and revision
 of every included session. The UI recommends an external backup if any current
 session is new or has a revision different from the one last exported. A
-successful link click is not proof that the file was retained; the UI says so.
+successful link click is not proof that the download completed or that the file
+was retained. The persistent status and export notice both state that external
+backup retention has not been verified.
 
 Restore first validates the complete M3 workspace export. An identical
 workspace is a no-op; replacing a different nonempty workspace requires explicit

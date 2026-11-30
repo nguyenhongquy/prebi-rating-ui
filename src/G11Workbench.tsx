@@ -236,7 +236,7 @@ export default function G11Workbench() {
           <button disabled={!writable || busy} onClick={() => void exportWorkspace()}>Arbeitsstand exportieren</button>
           <button disabled={!writable || busy} onClick={() => restoreInput.current?.click()}>Arbeitsstand wiederherstellen</button>
           <input ref={restoreInput} hidden type="file" accept="application/json,.json" onChange={event => void restoreWorkspace(event)} />
-          <span>{changedSinceExport ? 'Externe Sicherung empfohlen' : 'Exportstand aktuell'} · {latestExport}</span>
+          <span>{changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'} · {latestExport} · Externe Sicherung nicht überprüft</span>
         </section>
         <section>
           <h2>Reflexionen</h2>

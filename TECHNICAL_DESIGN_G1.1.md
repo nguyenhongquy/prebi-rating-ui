@@ -15,14 +15,24 @@ the original analytics; historical questionnaire versions are preserved.
 Sessions carry the original zero-based `bundle_position`, or null when unknown.
 Analytics containers carry `generation_backend_commit`, separate from schema
 provenance; historical unknown generation revisions remain null. New successful
-generation transitions require a generation revision. Verification of that
-revision against a backend response belongs to the later API integration.
+generation transitions require a generation revision in 40-character lowercase
+hexadecimal format. This is a format check, not authentication or verification
+of a backend build.
 
 Migration validates historical data, preserves research history and revisions,
 and does not invent positions or provenance. Incompatible historical reviewed
 text is classified read-only and remains available. The workspace migration and
 backup lifecycle are described in [TECHNICAL_DESIGN_M4.md](./TECHNICAL_DESIGN_M4.md).
 The following contract sections describe the historical M3 1.0.0 baseline.
+
+**Handover constraints:**
+- WP3 must independently enforce the read-only classification in the correction
+  domain, not only in the UI. Its tests must reject corrections to incompatible
+  historical working artifacts while preserving them unchanged.
+- WP4 must verify generation provenance against the running backend's verified
+  clean build revision via the approved response header before accepting a new
+  successful result. A syntactically valid commit alone is not evidence of
+  authenticity; missing or unverified provenance must not be recorded as verified.
 
 **Key Principles:**
 - Frontend owns research contracts; backend owns analytics and feedback artifacts
