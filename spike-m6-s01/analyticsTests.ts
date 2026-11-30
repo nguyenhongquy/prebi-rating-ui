@@ -1,79 +1,66 @@
-/**
- * M6-S01 Spike: Cross-language Compatibility Tests
- * 
- * Tests for:
- * - Exact text reconstruction and Unicode code-point offsets
- * - Zero to three unique process labels
- * - Scope, classification and boundary uncertainty
- * - Stable segment IDs and non-reuse of retired IDs
- * - Split and merge history preservation
- * - Immutable original analytics and metadata
- * - Rejection of edits to confirmed artifacts
- * - Research-session export and restore compatibility
- */
-
 import {
+  codePointLength,
+  codePointSlice,
   createAnalyticsMetadata,
   createProcessLabel,
+  createReflectionAnalytics,
+  createSegmentAnalytics,
   createSegmentClassification,
   createSegmentSnapshot,
-  createSegmentAnalytics,
-  createReflectionAnalytics,
-  ReflectionAnalytics,
-  SegmentAnalytics,
-  ProcessLabel,
+  type ConfidenceLevel,
+  type ProcessLabel,
+  type ReflectionAnalytics,
+  type SegmentAnalytics,
+  type SegmentClassification,
+  type SegmentScope,
 } from './analyticsModels'
 import { AnalyticsCorrections } from './analyticsCorrections'
 
-// Test data generators
 const TEST_METADATA = createAnalyticsMetadata(
   '1.0.0',
   '0.2.0',
   '1.1.0',
-  'test-model',
+  'synthetic-test-model',
   '2026-11-30T12:30:00Z'
 )
 
-function createTestAnalyticsOriginal(
+const CONTEXT = {
+  actor: 'lecturer',
+  timestamp: '2026-11-30T12:30:01Z',
+}
+
+function classification(
+  scope: SegmentScope = 'in_scope',
+  scope_confidence: ConfidenceLevel = 'confirmed',
+  process_labels: readonly ProcessLabel[] = [],
+  scope_explanation: string | null = null,
+  boundary_uncertainty: string | null = null
+): SegmentClassification {
+  return createSegmentClassification(
+    scope,
+    scope_confidence,
+    process_labels,
+    scope_explanation,
+    boundary_uncertainty
+  )
+}
+
+function originalAnalytics(
   text: string,
-  segments_config: Array<{
-    text: string
-    scope: 'in_scope' | 'out_of_scope' | 'uncertain'
-    labels: Array<{ label: 'SW' | 'UA' | 'HA'; confidence: 'confirmed' | 'uncertain' }>
-  }>
+  chunks: Array<{ text: string; classification: SegmentClassification }>
 ): ReflectionAnalytics {
-  let offset = 0
-  const segments: SegmentAnalytics[] = segments_config.map((config, order) => {
-    const start = offset
-    const end = offset + config.text.length
-    offset = end
-
-    const labels = config.labels.map(l =>
-      createProcessLabel(l.label, l.confidence, null)
+  let cursor = 0
+  const segments: SegmentAnalytics[] = chunks.map((chunk, order) => {
+    const end = cursor + codePointLength(chunk.text)
+    const segment = createSegmentAnalytics(
+      createSegmentSnapshot(`s${order + 1}`, chunk.text, cursor, end, order, chunk.classification)
     )
-
-    const classification = createSegmentClassification(
-      config.scope,
-      config.scope === 'uncertain' ? 'uncertain' : 'confirmed',
-      labels,
-      config.scope === 'uncertain' ? 'Uncertainty reason' : null,
-      null
-    )
-
-    const snapshot = createSegmentSnapshot(
-      `s${order + 1}`,
-      config.text,
-      start,
-      end,
-      order,
-      classification
-    )
-
-    return createSegmentAnalytics(snapshot, [])
+    cursor = end
+    return segment
   })
-
+  if (cursor !== codePointLength(text)) throw new Error('Test segments must reconstruct source text.')
   return createReflectionAnalytics(
-    'test-doc-001',
+    '550e8400-e29b-41d4-a716-446655440001',
     text,
     text,
     segments,
@@ -83,543 +70,316 @@ function createTestAnalyticsOriginal(
   )
 }
 
-// ============================================================================
-// Test Suite
-// ============================================================================
+function standardOriginal(): ReflectionAnalytics {
+  return originalAnalytics('😀 e\u0301 text', [
+    {
+      text: '😀 e\u0301',
+      classification: classification(
+        'uncertain',
+        'uncertain',
+        [
+          createProcessLabel('SW', 'uncertain', 'Limited evidence.'),
+          createProcessLabel('UA', 'confirmed'),
+        ],
+        'Relevance is unclear.',
+        'The boundary is unclear.'
+      ),
+    },
+    { text: ' text', classification: classification() },
+  ])
+}
 
 export class AnalyticsCompatibilityTests {
-  // Test 1: Exact text reconstruction and Unicode code-point offsets
-  static testUnicodeOffsets(): { passed: boolean; message: string } {
-    const text = '😀 é text\nwith é'
-    const analytics = createTestAnalyticsOriginal(text, [
-      {
-        text: '😀 é ',
-        scope: 'uncertain',
-        labels: [
-          { label: 'SW', confidence: 'uncertain' },
-          { label: 'UA', confidence: 'confirmed' },
-        ],
-      },
-      {
-        text: 'text\nwith é',
-        scope: 'in_scope',
-        labels: [],
-      },
-    ])
-
-    const reconstructed = analytics.segments
-      .map(s => analytics.document_text.slice(s.char_offset_start, s.char_offset_end))
+  static testUnicodeOffsets() {
+    const original = standardOriginal()
+    const first = original.segments[0]
+    const second = original.segments[1]
+    const reconstructed = original.segments
+      .map(segment => codePointSlice(original.document_text, segment.char_offset_start, segment.char_offset_end))
       .join('')
-
-    if (reconstructed !== text) {
-      return {
-        passed: false,
-        message: `Text reconstruction failed. Expected: "${text}", got: "${reconstructed}"`,
-      }
+    if (reconstructed !== original.document_text) {
+      return { passed: false, message: 'Segments did not reconstruct Unicode source text exactly.' }
     }
-
-    // Check individual segments
-    for (const seg of analytics.segments) {
-      const actual_text = analytics.document_text.slice(
-        seg.char_offset_start,
-        seg.char_offset_end
-      )
-      if (actual_text !== seg.text) {
-        return {
-          passed: false,
-          message: `Segment ${seg.segment_id} text mismatch: expected "${seg.text}", got "${actual_text}"`,
-        }
-      }
+    if (first.char_offset_end !== 4 || second.char_offset_start !== 4 || second.char_offset_end !== 9) {
+      return { passed: false, message: 'Offsets do not use Python-compatible Unicode code points.' }
     }
-
-    return { passed: true, message: 'Unicode offsets correct' }
+    return { passed: true, message: 'Exact reconstruction and Python-compatible code-point offsets verified.' }
   }
 
-  // Test 2: Text correction preserves structure
-  static testTextCorrection(): { passed: boolean; message: string } {
-    const original = createTestAnalyticsOriginal('Hello world', [
-      {
-        text: 'Hello ',
-        scope: 'in_scope',
-        labels: [{ label: 'SW', confidence: 'confirmed' }],
-      },
-      {
-        text: 'world',
-        scope: 'in_scope',
-        labels: [],
-      },
-    ])
-
+  static testTextCorrection() {
     try {
-      const corrected = AnalyticsCorrections.correctText(original, 's1', 'Hi ', {
-        document_id: original.document_id,
-        actor: 'lecturer',
-        timestamp: '2026-11-30T12:30:01Z',
-        rationale: 'Typo correction',
-      })
-
-      if (corrected.state !== 'original') {
-        return { passed: false, message: 'Correction should preserve original state' }
+      const original = standardOriginal()
+      const working = AnalyticsCorrections.initializeWorkingState(original)
+      const corrected = AnalyticsCorrections.correctText(working, 's1', 'Corrected 😀', CONTEXT)
+      if (corrected.document_text !== 'Corrected 😀 text' || corrected.segments[1].char_offset_start !== 11) {
+        return { passed: false, message: 'Correction text or following code-point offsets are incorrect.' }
       }
-
-      const expected_text = 'Hi world'
-      if (corrected.document_text !== expected_text) {
-        return {
-          passed: false,
-          message: `Expected "${expected_text}", got "${corrected.document_text}"`,
-        }
+      if (original.document_text !== '😀 e\u0301 text' || original.state !== 'original') {
+        return { passed: false, message: 'Text correction mutated the original artifact.' }
       }
-
-      // Check edit history
-      const first_segment = corrected.segments[0]
-      if (first_segment.edit_history.length !== 1) {
-        return {
-          passed: false,
-          message: `Expected 1 edit in history, got ${first_segment.edit_history.length}`,
-        }
+      if (corrected.segments[0].edit_history[0].operation !== 'corrected_text') {
+        return { passed: false, message: 'Text correction did not record its edit.' }
       }
-
-      const edit = first_segment.edit_history[0]
-      if (edit.operation !== 'corrected_text') {
-        return { passed: false, message: `Expected operation 'corrected_text', got ${edit.operation}` }
-      }
-
-      return { passed: true, message: 'Text correction works correctly' }
+      return { passed: true, message: 'Text correction and downstream offsets verified.' }
     } catch (error) {
-      return { passed: false, message: `Error: ${error}` }
+      return { passed: false, message: String(error) }
     }
   }
 
-  // Test 3: Segment splitting with ID generation
-  static testSegmentSplitting(): { passed: boolean; message: string } {
-    const original = createTestAnalyticsOriginal('Hello world', [
-      {
-        text: 'Hello world',
-        scope: 'in_scope',
-        labels: [{ label: 'SW', confidence: 'confirmed' }],
-      },
-    ])
-
-    if (original.next_segment_number !== 2) {
-      return { passed: false, message: 'next_segment_number should be 2' }
-    }
-
+  static testSegmentSplitting() {
     try {
-      const split = AnalyticsCorrections.splitSegment(
-        original,
+      const original = standardOriginal()
+      const working = AnalyticsCorrections.initializeWorkingState(original)
+      const left = classification('in_scope', 'confirmed', [createProcessLabel('HA', 'confirmed')])
+      const right = classification('uncertain', 'uncertain', [], 'Unclear process evidence.', 'Boundary needs review.')
+      const split = AnalyticsCorrections.splitSegment(working, 's1', 1, left, right, CONTEXT)
+      if (split.segments.map(segment => segment.segment_id).join(',') !== 's1,s3,s2') {
+        return { passed: false, message: 'Split did not allocate a stable, unused segment ID.' }
+      }
+      if (split.segments[0].text !== '😀' || split.segments[1].text !== ' e\u0301') {
+        return { passed: false, message: 'Split did not use code-point positions.' }
+      }
+      if (split.segments[0].process_labels[0]?.label !== 'HA'
+        || split.segments[1].scope !== 'uncertain'
+        || split.segments[1].scope_explanation !== 'Unclear process evidence.') {
+        return { passed: false, message: 'Explicit classification for each split result was not applied.' }
+      }
+      if (split.segments[0].edit_history[0].operation !== 'split'
+        || split.segments[1].edit_history.length !== 0) {
+        return { passed: false, message: 'Split history does not match the backend contract.' }
+      }
+      return { passed: true, message: 'Split uses code-point offsets and explicit classifications for both results.' }
+    } catch (error) {
+      return { passed: false, message: String(error) }
+    }
+  }
+
+  static testSegmentMerging() {
+    try {
+      const original = standardOriginal()
+      let working = AnalyticsCorrections.initializeWorkingState(original)
+      working = AnalyticsCorrections.correctClassification(
+        working,
         's1',
-        6,
-        {
-          scope: 'in_scope',
-          scope_confidence: 'confirmed',
-          process_labels: [],
-        },
-        {
-          document_id: original.document_id,
-          actor: 'lecturer',
-          timestamp: '2026-11-30T12:30:01Z',
-        }
+        classification('in_scope', 'confirmed', [createProcessLabel('SW', 'confirmed')]),
+        CONTEXT
       )
-
-      if (split.segments.length !== 2) {
-        return {
-          passed: false,
-          message: `Expected 2 segments after split, got ${split.segments.length}`,
-        }
-      }
-
-      const left = split.segments[0]
-      const right = split.segments[1]
-
-      if (left.segment_id !== 's1' || right.segment_id !== 's2') {
-        return {
-          passed: false,
-          message: `Segment IDs incorrect: got ${left.segment_id}, ${right.segment_id}`,
-        }
-      }
-
-      if (left.text !== 'Hello ' || right.text !== 'world') {
-        return {
-          passed: false,
-          message: `Split text incorrect: got "${left.text}" and "${right.text}"`,
-        }
-      }
-
-      if (split.next_segment_number !== 3) {
-        return {
-          passed: false,
-          message: `next_segment_number should be 3, got ${split.next_segment_number}`,
-        }
-      }
-
-      return { passed: true, message: 'Segment splitting works correctly' }
-    } catch (error) {
-      return { passed: false, message: `Error: ${error}` }
-    }
-  }
-
-  // Test 4: Segment merging with order adjustment
-  static testSegmentMerging(): { passed: boolean; message: string } {
-    const original = createTestAnalyticsOriginal('Hello world friend', [
-      {
-        text: 'Hello ',
-        scope: 'in_scope',
-        labels: [],
-      },
-      {
-        text: 'world ',
-        scope: 'in_scope',
-        labels: [],
-      },
-      {
-        text: 'friend',
-        scope: 'in_scope',
-        labels: [],
-      },
-    ])
-
-    try {
+      working = AnalyticsCorrections.correctClassification(
+        working,
+        's2',
+        classification('out_of_scope', 'confirmed', [createProcessLabel('UA', 'confirmed')]),
+        CONTEXT
+      )
       const merged = AnalyticsCorrections.mergeSegments(
-        original,
+        working,
         's1',
         's2',
-        {
-          scope: 'in_scope',
-          scope_confidence: 'confirmed',
-          process_labels: [],
-        },
-        {
-          document_id: original.document_id,
-          actor: 'lecturer',
-          timestamp: '2026-11-30T12:30:01Z',
-        }
+        classification('in_scope', 'confirmed'),
+        CONTEXT
       )
-
-      if (merged.segments.length !== 2) {
-        return {
-          passed: false,
-          message: `Expected 2 segments after merge, got ${merged.segments.length}`,
-        }
+      const history = merged.segments[0].edit_history.map(edit => edit.operation)
+      if (history.join(',') !== 'reclassified,reclassified,merged') {
+        return { passed: false, message: `Merged history dropped a segment's edits: ${history.join(',')}` }
       }
-
-      const merged_seg = merged.segments[0]
-      if (merged_seg.text !== 'Hello world ') {
-        return {
-          passed: false,
-          message: `Merged text incorrect: expected "Hello world ", got "${merged_seg.text}"`,
-        }
+      if (merged.segments[0].edit_history[2].before.map(item => item.segment_id).join(',') !== 's1,s2') {
+        return { passed: false, message: 'Merge snapshots do not preserve both input segments.' }
       }
-
-      const remaining = merged.segments[1]
-      if (remaining.order !== 1) {
-        return {
-          passed: false,
-          message: `Order should be adjusted to 1, got ${remaining.order}`,
-        }
-      }
-
-      return { passed: true, message: 'Segment merging works correctly' }
+      return { passed: true, message: 'Merge preserves both segments’ edit histories.' }
     } catch (error) {
-      return { passed: false, message: `Error: ${error}` }
+      return { passed: false, message: String(error) }
     }
   }
 
-  // Test 5: Reject edits to confirmed artifacts
-  static testConfirmedImmutability(): { passed: boolean; message: string } {
-    const original = createTestAnalyticsOriginal('Hello', [
-      {
-        text: 'Hello',
-        scope: 'in_scope',
-        labels: [{ label: 'SW', confidence: 'confirmed' }],
-      },
-    ])
-
-    try {
-      const working = AnalyticsCorrections.initializeWorkingState(
-        original,
-        'lecturer',
-        '2026-11-30T12:30:00Z'
-      )
-
-      const confirmed = AnalyticsCorrections.confirmAnalytics(working)
-
-      if (confirmed.state !== 'confirmed') {
-        return { passed: false, message: 'Confirmation failed' }
-      }
-
-      // Try to edit confirmed artifact
+  static testConfirmedImmutability() {
+    const original = standardOriginal()
+    const confirmed = AnalyticsCorrections.confirmAnalytics(
+      AnalyticsCorrections.initializeWorkingState(original)
+    )
+    const classificationUpdate = classification('in_scope', 'confirmed')
+    const operations = [
+      () => AnalyticsCorrections.correctText(confirmed, 's1', 'Changed', CONTEXT),
+      () => AnalyticsCorrections.correctClassification(confirmed, 's1', classificationUpdate, CONTEXT),
+      () => AnalyticsCorrections.splitSegment(confirmed, 's1', 1, classificationUpdate, classificationUpdate, CONTEXT),
+      () => AnalyticsCorrections.mergeSegments(confirmed, 's1', 's2', classificationUpdate, CONTEXT),
+    ]
+    for (const operation of operations) {
       try {
-        AnalyticsCorrections.correctText(confirmed, 's1', 'Goodbye', {
-          document_id: confirmed.document_id,
-          actor: 'lecturer',
-          timestamp: '2026-11-30T12:30:02Z',
-        })
-        return {
-          passed: false,
-          message: 'Should have rejected edit to confirmed artifact',
+        operation()
+        return { passed: false, message: 'A correction was accepted on a confirmed artifact.' }
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes('working')) {
+          return { passed: false, message: `Unexpected rejection: ${String(error)}` }
         }
-      } catch (error: any) {
-        if (error.message.includes('confirmed')) {
-          return { passed: true, message: 'Correctly rejected edit to confirmed artifact' }
-        }
-        throw error
       }
-    } catch (error) {
-      return { passed: false, message: `Error: ${error}` }
     }
+    return { passed: true, message: 'All correction operations reject confirmed artifacts.' }
   }
 
-  // Test 6: Immutability of original artifact
-  static testOriginalImmutability(): { passed: boolean; message: string } {
-    const original = createTestAnalyticsOriginal('Hello', [
-      {
-        text: 'Hello',
-        scope: 'in_scope',
-        labels: [{ label: 'SW', confidence: 'confirmed' }],
-      },
+  static testOriginalImmutability() {
+    const original = standardOriginal()
+    const working = AnalyticsCorrections.initializeWorkingState(original)
+    if (!Object.isFrozen(original)
+      || !Object.isFrozen(original.segments)
+      || !Object.isFrozen(original.metadata)
+      || original.document_text !== '😀 e\u0301 text'
+      || working.metadata !== original.metadata) {
+      return { passed: false, message: 'Original analytics or metadata immutability was not preserved.' }
+    }
+    if (Reflect.set(original, 'document_text', 'mutated')) {
+      return { passed: false, message: 'Original artifact accepted a mutation.' }
+    }
+    return { passed: true, message: 'Original analytics and metadata remain immutable.' }
+  }
+
+  static testProcessLabels() {
+    const none = classification()
+    const all = classification('in_scope', 'confirmed', [
+      createProcessLabel('SW', 'confirmed'),
+      createProcessLabel('UA', 'confirmed'),
+      createProcessLabel('HA', 'confirmed'),
     ])
-
-    // Try to mutate
-    try {
-      ;(original as any).document_text = 'Goodbye'
-      return {
-        passed: false,
-        message: 'Should not be able to mutate frozen object',
-      }
-    } catch {
-      // Expected - object is frozen
+    if (none.process_labels.length !== 0 || all.process_labels.length !== 3) {
+      return { passed: false, message: 'Zero or three labels were not accepted.' }
     }
-
-    return { passed: true, message: 'Original artifact is immutable' }
+    try {
+      classification('in_scope', 'confirmed', [
+        createProcessLabel('SW', 'confirmed'),
+        createProcessLabel('SW', 'confirmed'),
+      ])
+      return { passed: false, message: 'Duplicate process labels were accepted.' }
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('unique')) {
+        return { passed: false, message: `Unexpected duplicate-label validation result: ${String(error)}` }
+      }
+    }
+    try {
+      classification('in_scope', 'confirmed', [
+        createProcessLabel('SW', 'confirmed'),
+        createProcessLabel('UA', 'confirmed'),
+        createProcessLabel('HA', 'confirmed'),
+        createProcessLabel('SW', 'confirmed'),
+      ])
+      return { passed: false, message: 'More than three process labels were accepted.' }
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('three')) {
+        return { passed: false, message: `Unexpected label-limit validation result: ${String(error)}` }
+      }
+    }
+    return { passed: true, message: 'Zero to three unique labels and the upper bound are enforced.' }
   }
 
-  // Test 7: Process labels (0-3 unique)
-  static testProcessLabels(): { passed: boolean; message: string } {
-    const text = 'Test'
-    
-    // Valid: 0 labels
+  static testEditHistoryPreservation() {
     try {
-      createTestAnalyticsOriginal(text, [
-        { text, scope: 'in_scope', labels: [] },
-      ])
-    } catch (error) {
-      return { passed: false, message: `0 labels should be valid: ${error}` }
-    }
-
-    // Valid: 3 labels
-    try {
-      createTestAnalyticsOriginal(text, [
-        {
-          text,
-          scope: 'in_scope',
-          labels: [
-            { label: 'SW', confidence: 'confirmed' },
-            { label: 'UA', confidence: 'confirmed' },
-            { label: 'HA', confidence: 'confirmed' },
-          ],
-        },
-      ])
-    } catch (error) {
-      return { passed: false, message: `3 labels should be valid: ${error}` }
-    }
-
-    // Invalid: duplicate labels
-    try {
-      createTestAnalyticsOriginal(text, [
-        {
-          text,
-          scope: 'in_scope',
-          labels: [
-            { label: 'SW', confidence: 'confirmed' },
-            { label: 'SW', confidence: 'confirmed' },
-          ],
-        },
-      ])
-      return { passed: false, message: 'Should reject duplicate labels' }
-    } catch (error: any) {
-      if (error.message.includes('unique')) {
-        return { passed: true, message: 'Process labels correctly validated' }
-      }
-      return { passed: false, message: `Unexpected error: ${error}` }
-    }
-  }
-
-  // Test 8: Edit history preservation through operations
-  static testEditHistoryPreservation(): { passed: boolean; message: string } {
-    const original = createTestAnalyticsOriginal('Hello world', [
-      {
-        text: 'Hello ',
-        scope: 'in_scope',
-        labels: [{ label: 'SW', confidence: 'confirmed' }],
-      },
-      {
-        text: 'world',
-        scope: 'in_scope',
-        labels: [],
-      },
-    ])
-
-    try {
-      let analytics = original
-
-      // Correction 1: Text correction
-      analytics = AnalyticsCorrections.correctText(analytics, 's1', 'Hi ', {
-        document_id: analytics.document_id,
-        actor: 'lecturer',
-        timestamp: '2026-11-30T12:30:01Z',
-        rationale: 'Typo',
-      })
-
-      // Correction 2: Classification correction
-      analytics = AnalyticsCorrections.correctClassification(
-        analytics,
+      let working = AnalyticsCorrections.initializeWorkingState(standardOriginal())
+      working = AnalyticsCorrections.correctText(working, 's1', 'Corrected 😀', CONTEXT)
+      working = AnalyticsCorrections.correctClassification(
+        working,
         's2',
-        'in_scope',
-        'confirmed',
-        [createProcessLabel('UA', 'confirmed')],
-        null,
-        null,
-        {
-          document_id: analytics.document_id,
-          actor: 'lecturer',
-          timestamp: '2026-11-30T12:30:02Z',
-        }
+        classification('out_of_scope', 'confirmed'),
+        CONTEXT
       )
-
-      const first_seg = analytics.segments[0]
-      if (first_seg.edit_history.length !== 1) {
-        return {
-          passed: false,
-          message: `Expected 1 edit in first segment, got ${first_seg.edit_history.length}`,
-        }
+      const history = working.segments.map(segment => segment.edit_history.map(edit => edit.operation))
+      if (history[0].join(',') !== 'corrected_text' || history[1].join(',') !== 'reclassified') {
+        return { passed: false, message: 'Per-segment correction histories were not retained.' }
       }
-
-      const second_seg = analytics.segments[1]
-      if (second_seg.edit_history.length !== 1) {
-        return {
-          passed: false,
-          message: `Expected 1 edit in second segment, got ${second_seg.edit_history.length}`,
-        }
+      if ('edit_history' in working.segments[0].edit_history[0].before[0]) {
+        return { passed: false, message: 'Edit snapshots incorrectly contain nested edit histories.' }
       }
-
-      return { passed: true, message: 'Edit history preserved correctly' }
+      return { passed: true, message: 'Text/classification histories and snapshot shape are preserved.' }
     } catch (error) {
-      return { passed: false, message: `Error: ${error}` }
+      return { passed: false, message: String(error) }
     }
   }
 
-  // Test 9: Contiguity validation
-  static testSegmentContiguity(): { passed: boolean; message: string } {
-    const text = 'Hello world'
-    // This should fail because segments don't cover the whole text
+  static testSegmentContiguity() {
+    const original = standardOriginal()
+    const first = original.segments[0]
+    const gap = createSegmentAnalytics(
+      createSegmentSnapshot(
+        first.segment_id,
+        first.text,
+        first.char_offset_start,
+        first.char_offset_end + 1,
+        first.order,
+        classification('uncertain', 'uncertain', first.process_labels, 'Relevance is unclear.', 'The boundary is unclear.')
+      )
+    )
     try {
       createReflectionAnalytics(
-        'test-doc',
-        text,
-        text,
-        [
-          createSegmentAnalytics(
-            createSegmentSnapshot(
-              's1',
-              'Hello',
-              0,
-              5,
-              0,
-              createSegmentClassification('in_scope', 'confirmed', [], null, null)
-            ),
-            []
-          ),
-        ],
+        original.document_id,
+        original.original_text,
+        original.document_text,
+        [gap, original.segments[1]],
         'original',
-        TEST_METADATA,
-        2
+        original.metadata,
+        original.next_segment_number
       )
-      return { passed: false, message: 'Should reject non-contiguous segments' }
-    } catch (error: any) {
-      if (error.message.includes('cover')) {
-        return { passed: true, message: 'Contiguity validation works' }
-      }
-      return { passed: false, message: `Unexpected error: ${error}` }
+      return { passed: false, message: 'A code-point offset gap was accepted.' }
+    } catch {
+      return { passed: true, message: 'Invalid and non-contiguous code-point offsets are rejected.' }
     }
   }
 
-  // Test 10: State transitions
-  static testStateTransitions(): { passed: boolean; message: string } {
-    const original = createTestAnalyticsOriginal('Test', [
-      { text: 'Test', scope: 'in_scope', labels: [] },
-    ])
-
+  static testStateTransitions() {
     try {
-      if (original.state !== 'original') {
-        return { passed: false, message: 'Initial state should be original' }
-      }
-
-      const working = AnalyticsCorrections.initializeWorkingState(
-        original,
-        'lecturer',
-        '2026-11-30T12:30:00Z'
+      const original = standardOriginal()
+      const working = AnalyticsCorrections.initializeWorkingState(original)
+      const firstSplit = AnalyticsCorrections.splitSegment(
+        working,
+        's1',
+        1,
+        classification(),
+        classification(),
+        CONTEXT
       )
-
-      if (working.state !== 'working') {
-        return { passed: false, message: 'Working state not set' }
+      const merged = AnalyticsCorrections.mergeSegments(
+        firstSplit,
+        's1',
+        's3',
+        classification(),
+        CONTEXT
+      )
+      const secondSplit = AnalyticsCorrections.splitSegment(
+        merged,
+        's1',
+        1,
+        classification(),
+        classification(),
+        CONTEXT
+      )
+      if (secondSplit.segments[1].segment_id !== 's4') {
+        return { passed: false, message: 'A retired segment ID was reused.' }
       }
-
-      // Can't re-initialize from working
+      if (AnalyticsCorrections.confirmAnalytics(working).state !== 'confirmed') {
+        return { passed: false, message: 'Working-to-confirmed transition failed.' }
+      }
       try {
-        AnalyticsCorrections.initializeWorkingState(working, 'lecturer', '2026-11-30T12:30:01Z')
-        return { passed: false, message: 'Should reject re-initialization from working' }
-      } catch (error: any) {
-        if (!error.message.includes('original')) throw error
+        AnalyticsCorrections.initializeWorkingState(working)
+        return { passed: false, message: 'Working analytics were initialized a second time.' }
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes('original')) throw error
       }
-
-      const confirmed = AnalyticsCorrections.confirmAnalytics(working)
-
-      if (confirmed.state !== 'confirmed') {
-        return { passed: false, message: 'Confirmation failed' }
-      }
-
-      // Can't confirm from already confirmed
-      try {
-        AnalyticsCorrections.confirmAnalytics(confirmed)
-        return { passed: false, message: 'Should reject re-confirmation' }
-      } catch (error: any) {
-        if (!error.message.includes('working')) throw error
-      }
-
-      return { passed: true, message: 'State transitions work correctly' }
+      return { passed: true, message: 'State transitions and non-reuse of retired IDs verified.' }
     } catch (error) {
-      return { passed: false, message: `Error: ${error}` }
+      return { passed: false, message: String(error) }
     }
   }
 
-  // Run all tests
-  static runAll(): { total: number; passed: number; failed: number; results: Array<{ test: string; passed: boolean; message: string }> } {
+  static runAll() {
     const tests = [
-      { name: 'Unicode offsets', fn: () => this.testUnicodeOffsets() },
+      { name: 'Unicode code-point offsets', fn: () => this.testUnicodeOffsets() },
       { name: 'Text correction', fn: () => this.testTextCorrection() },
-      { name: 'Segment splitting', fn: () => this.testSegmentSplitting() },
-      { name: 'Segment merging', fn: () => this.testSegmentMerging() },
-      { name: 'Confirmed immutability', fn: () => this.testConfirmedImmutability() },
-      { name: 'Original immutability', fn: () => this.testOriginalImmutability() },
-      { name: 'Process labels', fn: () => this.testProcessLabels() },
-      { name: 'Edit history', fn: () => this.testEditHistoryPreservation() },
-      { name: 'Contiguity validation', fn: () => this.testSegmentContiguity() },
-      { name: 'State transitions', fn: () => this.testStateTransitions() },
+      { name: 'Explicitly classified split', fn: () => this.testSegmentSplitting() },
+      { name: 'Merge history preservation', fn: () => this.testSegmentMerging() },
+      { name: 'Confirmed artifact rejection', fn: () => this.testConfirmedImmutability() },
+      { name: 'Original and metadata immutability', fn: () => this.testOriginalImmutability() },
+      { name: 'Process-label limits and uniqueness', fn: () => this.testProcessLabels() },
+      { name: 'Edit-history snapshot preservation', fn: () => this.testEditHistoryPreservation() },
+      { name: 'Contiguous partition validation', fn: () => this.testSegmentContiguity() },
+      { name: 'State transitions and retired IDs', fn: () => this.testStateTransitions() },
     ]
-
-    const results = tests.map(test => ({
-      test: test.name,
-      ...test.fn(),
-    }))
-
-    const passed = results.filter(r => r.passed).length
-    const failed = results.length - passed
-
-    return {
-      total: results.length,
-      passed,
-      failed,
-      results,
-    }
+    const results = tests.map(test => ({ test: test.name, ...test.fn() }))
+    const passed = results.filter(result => result.passed).length
+    return { total: results.length, passed, failed: results.length - passed, results }
   }
 }

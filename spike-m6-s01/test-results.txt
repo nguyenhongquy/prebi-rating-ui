@@ -1,15 +1,14 @@
-M6-S01 Spike: Test Results
-Generated: 2026-11-30T11:38:01.728Z
-
-Summary:
-  Passed: 4/4
-  Coverage: 100.0%
-
-Results:
-  ✓ Unicode offsets: Unicode offsets correct
-  ✓ Process labels: Process labels correctly validated
-  ✓ Original immutability: Original artifact is immutable
-  ✓ Contiguity validation: Contiguity validation works
-
-Recommendation:
-  ✓ Core models and validations work correctly
+TypeScript tests: 10/10 passed (100.0% pass rate; code coverage not measured).
+Python/TypeScript normalized output comparison: PASS.
+M3 parser and M4 workspace export/restore validation: PASS (in-memory store; not IndexedDB/browser recovery).
+Backend source commit: 25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98.
+PASS Unicode code-point offsets: Exact reconstruction and Python-compatible code-point offsets verified.
+PASS Text correction: Text correction and downstream offsets verified.
+PASS Explicitly classified split: Split uses code-point offsets and explicit classifications for both results.
+PASS Merge history preservation: Merge preserves both segments’ edit histories.
+PASS Confirmed artifact rejection: All correction operations reject confirmed artifacts.
+PASS Original and metadata immutability: Original analytics and metadata remain immutable.
+PASS Process-label limits and uniqueness: Zero to three unique labels and the upper bound are enforced.
+PASS Edit-history snapshot preservation: Text/classification histories and snapshot shape are preserved.
+PASS Contiguous partition validation: Invalid and non-contiguous code-point offsets are rejected.
+PASS State transitions and retired IDs: State transitions and non-reuse of retired IDs verified.

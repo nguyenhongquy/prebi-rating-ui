@@ -24,6 +24,14 @@ export type SegmentEditOperation =
   | 'rescoped'
   | 'reclassified'
 
+export function codePointLength(text: string): number {
+  return Array.from(text).length
+}
+
+export function codePointSlice(text: string, start: number, end?: number): string {
+  return Array.from(text).slice(start, end).join('')
+}
+
 // Validation helpers
 export function validateExplanation(uncertain: boolean, explanation: string | null): void {
   if (uncertain) {
@@ -80,6 +88,9 @@ export function createSegmentClassification(
   validateOptionalExplanation(boundary_uncertainty)
   
   const labels = new Set(process_labels.map(l => l.label))
+  if (process_labels.length > 3) {
+    throw new Error('A segment may have at most three process labels.')
+  }
   if (labels.size !== process_labels.length) {
     throw new Error('Process labels must be unique.')
   }
@@ -112,7 +123,7 @@ export function createSegmentSnapshot(
   if (!/^s[1-9]\d*$/.test(segment_id)) {
     throw new Error(`Invalid segment_id format: ${segment_id}`)
   }
-  if (text.length === 0) {
+  if (codePointLength(text) === 0) {
     throw new Error('Segment text must not be empty.')
   }
   if (char_offset_end <= char_offset_start) {
@@ -278,7 +289,7 @@ export function validateReflectionAnalyticsStructure(
       throw new Error('Segments must be ordered and contiguous.')
     }
     
-    const actual_text = document_text.slice(segment.char_offset_start, segment.char_offset_end)
+    const actual_text = codePointSlice(document_text, segment.char_offset_start, segment.char_offset_end)
     if (actual_text !== segment.text) {
       throw new Error(
         `Segment text mismatch at order ${i}: expected "${segment.text}", ` +
@@ -295,7 +306,7 @@ export function validateReflectionAnalyticsStructure(
     }
   }
   
-  if (cursor !== document_text.length) {
+  if (cursor !== codePointLength(document_text)) {
     throw new Error('Segments must cover the entire document text.')
   }
   

@@ -10,29 +10,46 @@
  */
 
 import {
-  SegmentAnalytics,
-  SegmentSnapshot,
-  SegmentEdit,
-  SegmentEditOperation,
-  ReflectionAnalytics,
+  codePointLength,
+  codePointSlice,
   createSegmentAnalytics,
   createSegmentSnapshot,
   createSegmentEdit,
   createReflectionAnalytics,
-  createProcessLabel,
   createSegmentClassification,
-  SegmentScope,
-  ConfidenceLevel,
-  ProcessLabel,
-  ReflectionProcessLabel,
-  validateReflectionAnalyticsStructure,
+  type SegmentAnalytics,
+  type SegmentClassification,
+  type SegmentSnapshot,
+  type ReflectionAnalytics,
 } from './analyticsModels'
 
 interface CorrectionContext {
-  document_id: string
   actor: string
   timestamp: string // ISO 8601 UTC
   rationale?: string
+}
+
+function requireWorking(analytics: ReflectionAnalytics): void {
+  if (analytics.state !== 'working') {
+    throw new Error('Only working analytics can be edited.')
+  }
+}
+
+function snapshot(segment: SegmentSnapshot): SegmentSnapshot {
+  return createSegmentSnapshot(
+    segment.segment_id,
+    segment.text,
+    segment.char_offset_start,
+    segment.char_offset_end,
+    segment.order,
+    createSegmentClassification(
+      segment.scope,
+      segment.scope_confidence,
+      segment.process_labels,
+      segment.scope_explanation,
+      segment.boundary_uncertainty
+    )
+  )
 }
 
 export class AnalyticsCorrections {
@@ -41,9 +58,7 @@ export class AnalyticsCorrections {
    * Creates a copy with state='working' and empty edit history.
    */
   static initializeWorkingState(
-    original: ReflectionAnalytics,
-    actor: string,
-    timestamp: string
+    original: ReflectionAnalytics
   ): ReflectionAnalytics {
     if (original.state !== 'original') {
       throw new Error('Can only initialize working state from original artifact.')
@@ -91,25 +106,23 @@ export class AnalyticsCorrections {
     new_text: string,
     context: CorrectionContext
   ): ReflectionAnalytics {
-    if (analytics.state === 'confirmed') {
-      throw new Error('Cannot edit confirmed artifacts.')
-    }
+    requireWorking(analytics)
 
     const segment_index = analytics.segments.findIndex(s => s.segment_id === segment_id)
     if (segment_index === -1) {
       throw new Error(`Segment ${segment_id} not found.`)
     }
 
-    if (new_text.length === 0) {
+    if (codePointLength(new_text) === 0) {
       throw new Error('New text must not be empty.')
     }
 
     const segment = analytics.segments[segment_index]
-    const offset_delta = new_text.length - segment.text.length
+    const offset_delta = codePointLength(new_text) - codePointLength(segment.text)
 
     // Build new document text
-    const before_text = analytics.document_text.slice(0, segment.char_offset_start)
-    const after_text = analytics.document_text.slice(segment.char_offset_end)
+    const before_text = codePointSlice(analytics.document_text, 0, segment.char_offset_start)
+    const after_text = codePointSlice(analytics.document_text, segment.char_offset_end)
     const new_document_text = before_text + new_text + after_text
 
     // Update affected segments
@@ -135,7 +148,7 @@ export class AnalyticsCorrections {
           context.timestamp,
           context.actor,
           'corrected_text',
-          [segment],
+          [snapshot(segment)],
           [updated_snapshot],
           context.rationale || null
         )
@@ -183,16 +196,10 @@ export class AnalyticsCorrections {
   static correctClassification(
     analytics: ReflectionAnalytics,
     segment_id: string,
-    scope: SegmentScope,
-    scope_confidence: ConfidenceLevel,
-    process_labels: readonly ProcessLabel[],
-    scope_explanation: string | null,
-    boundary_uncertainty: string | null,
+    classification: SegmentClassification,
     context: CorrectionContext
   ): ReflectionAnalytics {
-    if (analytics.state === 'confirmed') {
-      throw new Error('Cannot edit confirmed artifacts.')
-    }
+    requireWorking(analytics)
 
     const segment_index = analytics.segments.findIndex(s => s.segment_id === segment_id)
     if (segment_index === -1) {
@@ -200,7 +207,7 @@ export class AnalyticsCorrections {
     }
 
     const segment = analytics.segments[segment_index]
-    const before_snapshot = segment as SegmentSnapshot
+    const before_snapshot = snapshot(segment)
 
     const updated_snapshot = createSegmentSnapshot(
       segment.segment_id,
@@ -208,13 +215,7 @@ export class AnalyticsCorrections {
       segment.char_offset_start,
       segment.char_offset_end,
       segment.order,
-      createSegmentClassification(
-        scope,
-        scope_confidence,
-        process_labels,
-        scope_explanation,
-        boundary_uncertainty
-      )
+      classification
     )
 
     const edit = createSegmentEdit(
@@ -250,19 +251,12 @@ export class AnalyticsCorrections {
   static splitSegment(
     analytics: ReflectionAnalytics,
     segment_id: string,
-    split_position: number, // character offset within the segment
-    new_segment_config: {
-      scope: SegmentScope
-      scope_confidence: ConfidenceLevel
-      process_labels: readonly ProcessLabel[]
-      scope_explanation?: string | null
-      boundary_uncertainty?: string | null
-    },
+    split_position: number, // Unicode code-point offset within the segment
+    first_classification: SegmentClassification,
+    second_classification: SegmentClassification,
     context: CorrectionContext
   ): ReflectionAnalytics {
-    if (analytics.state === 'confirmed') {
-      throw new Error('Cannot edit confirmed artifacts.')
-    }
+    requireWorking(analytics)
 
     const segment_index = analytics.segments.findIndex(s => s.segment_id === segment_id)
     if (segment_index === -1) {
@@ -270,15 +264,15 @@ export class AnalyticsCorrections {
     }
 
     const segment = analytics.segments[segment_index]
-    if (split_position <= 0 || split_position >= segment.text.length) {
+    if (split_position <= 0 || split_position >= codePointLength(segment.text)) {
       throw new Error('Split position must be within segment text.')
     }
 
     const next_number = analytics.next_segment_number
     const new_segment_id = `s${next_number}`
 
-    const left_text = segment.text.slice(0, split_position)
-    const right_text = segment.text.slice(split_position)
+    const left_text = codePointSlice(segment.text, 0, split_position)
+    const right_text = codePointSlice(segment.text, split_position)
 
     const left_offset_end = segment.char_offset_start + split_position
     const right_offset_start = left_offset_end
@@ -289,13 +283,7 @@ export class AnalyticsCorrections {
       segment.char_offset_start,
       left_offset_end,
       segment.order,
-      createSegmentClassification(
-        segment.scope,
-        segment.scope_confidence,
-        [...segment.process_labels],
-        segment.scope_explanation,
-        segment.boundary_uncertainty
-      )
+      first_classification
     )
 
     const right_snapshot = createSegmentSnapshot(
@@ -304,20 +292,14 @@ export class AnalyticsCorrections {
       right_offset_start,
       segment.char_offset_end,
       segment.order + 1,
-      createSegmentClassification(
-        new_segment_config.scope,
-        new_segment_config.scope_confidence,
-        [...new_segment_config.process_labels],
-        new_segment_config.scope_explanation || null,
-        new_segment_config.boundary_uncertainty || null
-      )
+      second_classification
     )
 
     const edit = createSegmentEdit(
       context.timestamp,
       context.actor,
       'split',
-      [segment],
+      [snapshot(segment)],
       [left_snapshot, right_snapshot],
       context.rationale || null
     )
@@ -375,18 +357,10 @@ export class AnalyticsCorrections {
     analytics: ReflectionAnalytics,
     first_segment_id: string,
     second_segment_id: string,
-    merged_config: {
-      scope: SegmentScope
-      scope_confidence: ConfidenceLevel
-      process_labels: readonly ProcessLabel[]
-      scope_explanation?: string | null
-      boundary_uncertainty?: string | null
-    },
+    merged_classification: SegmentClassification,
     context: CorrectionContext
   ): ReflectionAnalytics {
-    if (analytics.state === 'confirmed') {
-      throw new Error('Cannot edit confirmed artifacts.')
-    }
+    requireWorking(analytics)
 
     const idx1 = analytics.segments.findIndex(s => s.segment_id === first_segment_id)
     const idx2 = analytics.segments.findIndex(s => s.segment_id === second_segment_id)
@@ -410,20 +384,14 @@ export class AnalyticsCorrections {
       first_seg.char_offset_start,
       second_seg.char_offset_end,
       first_seg.order,
-      createSegmentClassification(
-        merged_config.scope,
-        merged_config.scope_confidence,
-        [...merged_config.process_labels],
-        merged_config.scope_explanation || null,
-        merged_config.boundary_uncertainty || null
-      )
+      merged_classification
     )
 
     const edit = createSegmentEdit(
       context.timestamp,
       context.actor,
       'merged',
-      [first_seg, second_seg],
+      [snapshot(first_seg), snapshot(second_seg)],
       [merged_snapshot],
       context.rationale || null
     )
@@ -433,7 +401,11 @@ export class AnalyticsCorrections {
     for (let i = 0; i < analytics.segments.length; i++) {
       if (i === first_idx) {
         updated_segments.push(
-          createSegmentAnalytics(merged_snapshot, [...first_seg.edit_history, edit])
+          createSegmentAnalytics(merged_snapshot, [
+            ...first_seg.edit_history,
+            ...second_seg.edit_history,
+            edit,
+          ])
         )
       } else if (i === second_idx) {
         // Skip the second segment

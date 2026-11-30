@@ -1,0 +1,339 @@
+{
+  "document_id": "550e8400-e29b-41d4-a716-446655440001",
+  "original_text": "😀 é text",
+  "document_text": "Corrected 😀 é  text",
+  "segments": [
+    {
+      "scope": "in_scope",
+      "scope_confidence": "confirmed",
+      "scope_explanation": null,
+      "boundary_uncertainty": null,
+      "process_labels": [],
+      "segment_id": "s1",
+      "text": "Corrected 😀 é ",
+      "char_offset_start": 0,
+      "char_offset_end": 15,
+      "order": 0,
+      "edit_history": [
+        {
+          "timestamp": "2026-11-30T17:00:23.355849Z",
+          "actor": "lecturer",
+          "operation": "corrected_text",
+          "before": [
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Relevance is unclear.",
+              "boundary_uncertainty": "The boundary is unclear.",
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Limited evidence."
+                },
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "😀 é",
+              "char_offset_start": 0,
+              "char_offset_end": 4,
+              "order": 0
+            }
+          ],
+          "after": [
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Relevance is unclear.",
+              "boundary_uncertainty": "The boundary is unclear.",
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Limited evidence."
+                },
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "Corrected 😀 é ",
+              "char_offset_start": 0,
+              "char_offset_end": 15,
+              "order": 0
+            }
+          ],
+          "rationale": "synthetic text correction"
+        },
+        {
+          "timestamp": "2026-11-30T17:00:23.356054Z",
+          "actor": "lecturer",
+          "operation": "split",
+          "before": [
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Relevance is unclear.",
+              "boundary_uncertainty": "The boundary is unclear.",
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Limited evidence."
+                },
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "Corrected 😀 é ",
+              "char_offset_start": 0,
+              "char_offset_end": 15,
+              "order": 0
+            }
+          ],
+          "after": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "HA",
+                  "source": "lecturer",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "Corrected ",
+              "char_offset_start": 0,
+              "char_offset_end": 10,
+              "order": 0
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear process evidence.",
+              "boundary_uncertainty": "Boundary needs review.",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "😀 é ",
+              "char_offset_start": 10,
+              "char_offset_end": 15,
+              "order": 1
+            }
+          ],
+          "rationale": "synthetic split"
+        },
+        {
+          "timestamp": "2026-11-30T17:00:23.356191Z",
+          "actor": "lecturer",
+          "operation": "reclassified",
+          "before": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "HA",
+                  "source": "lecturer",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "Corrected ",
+              "char_offset_start": 0,
+              "char_offset_end": 10,
+              "order": 0
+            }
+          ],
+          "after": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "HA",
+                  "source": "lecturer",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "Corrected ",
+              "char_offset_start": 0,
+              "char_offset_end": 10,
+              "order": 0
+            }
+          ],
+          "rationale": "synthetic left classification"
+        },
+        {
+          "timestamp": "2026-11-30T17:00:23.356329Z",
+          "actor": "lecturer",
+          "operation": "reclassified",
+          "before": [
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear process evidence.",
+              "boundary_uncertainty": "Boundary needs review.",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "😀 é ",
+              "char_offset_start": 10,
+              "char_offset_end": 15,
+              "order": 1
+            }
+          ],
+          "after": [
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear process evidence.",
+              "boundary_uncertainty": "Boundary needs review.",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "😀 é ",
+              "char_offset_start": 10,
+              "char_offset_end": 15,
+              "order": 1
+            }
+          ],
+          "rationale": "synthetic right classification"
+        },
+        {
+          "timestamp": "2026-11-30T17:00:23.356474Z",
+          "actor": "lecturer",
+          "operation": "merged",
+          "before": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "HA",
+                  "source": "lecturer",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "Corrected ",
+              "char_offset_start": 0,
+              "char_offset_end": 10,
+              "order": 0
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear process evidence.",
+              "boundary_uncertainty": "Boundary needs review.",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "😀 é ",
+              "char_offset_start": 10,
+              "char_offset_end": 15,
+              "order": 1
+            }
+          ],
+          "after": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [],
+              "segment_id": "s1",
+              "text": "Corrected 😀 é ",
+              "char_offset_start": 0,
+              "char_offset_end": 15,
+              "order": 0
+            }
+          ],
+          "rationale": "synthetic merge"
+        }
+      ]
+    },
+    {
+      "scope": "out_of_scope",
+      "scope_confidence": "confirmed",
+      "scope_explanation": null,
+      "boundary_uncertainty": null,
+      "process_labels": [],
+      "segment_id": "s2",
+      "text": " text",
+      "char_offset_start": 15,
+      "char_offset_end": 20,
+      "order": 1,
+      "edit_history": [
+        {
+          "timestamp": "2026-11-30T17:00:23.355945Z",
+          "actor": "lecturer",
+          "operation": "reclassified",
+          "before": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [],
+              "segment_id": "s2",
+              "text": " text",
+              "char_offset_start": 15,
+              "char_offset_end": 20,
+              "order": 1
+            }
+          ],
+          "after": [
+            {
+              "scope": "out_of_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [],
+              "segment_id": "s2",
+              "text": " text",
+              "char_offset_start": 15,
+              "char_offset_end": 20,
+              "order": 1
+            }
+          ],
+          "rationale": "synthetic classification correction"
+        }
+      ]
+    }
+  ],
+  "state": "confirmed",
+  "metadata": {
+    "schema_version": "1.0.0",
+    "codebook_version": "0.2.0",
+    "prompt_version": "1.1.0",
+    "model_identifier": "synthetic-test-model",
+    "analysis_timestamp": "2026-11-30T17:00:23.355599Z"
+  },
+  "next_segment_number": 4
+}
