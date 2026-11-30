@@ -33,6 +33,7 @@ export type FinalizedPreparation = {
   bundle: ReflectionBundle
   mapping: MappingRow[]
   workspace_imported: boolean
+  bundle_saved: boolean
   mapping_saved: boolean
 }
 
@@ -168,6 +169,7 @@ export function parsePreparationDraft(value: unknown): PreparationDraft {
     const bundle = parseReflectionBundle(value.pending_finalization.bundle)
     requireThat(Array.isArray(value.pending_finalization.mapping)
       && typeof value.pending_finalization.workspace_imported === 'boolean'
+      && (value.pending_finalization.bundle_saved === undefined || typeof value.pending_finalization.bundle_saved === 'boolean')
       && typeof value.pending_finalization.mapping_saved === 'boolean', 'Die Zuordnung des Abschlussstands ist ungültig.')
     const mapping = value.pending_finalization.mapping.map((row): MappingRow => {
       requireThat(isRecord(row)
@@ -189,6 +191,7 @@ export function parsePreparationDraft(value: unknown): PreparationDraft {
       bundle,
       mapping,
       workspace_imported: value.pending_finalization.workspace_imported,
+      bundle_saved: value.pending_finalization.bundle_saved === true,
       mapping_saved: value.pending_finalization.mapping_saved,
     }
   } else {
@@ -349,7 +352,8 @@ export function setDocumentPseudonymized(draft: PreparationDraft, reflectionId: 
   requireThat(!draft.pending_finalization, 'Ein Abschlussstand ist noch offen; bearbeiten Sie ihn zuerst.')
   const document = draft.documents.find(item => item.reflection_id === reflectionId)
   requireThat(document, 'Das Dokument ist nicht vorhanden.')
-  requireThat(!pseudonymized || document.manually_edited, 'Korrigieren Sie den extrahierten Text zuerst manuell.')
+  requireThat(!pseudonymized || isDocumentSelectionFresh(draft, document), 'Extrahieren Sie zuerst die aktuelle Seitenauswahl.')
+  requireThat(!pseudonymized || !document.extraction_error, 'Beheben Sie den Extraktionsfehler, bevor Sie bestätigen.')
   const documents = draft.documents.map(item => item.reflection_id === reflectionId
     ? { ...item, pseudonymized, confirmed: false, confirmed_pages: null }
     : item)
@@ -361,7 +365,6 @@ export function confirmPreparedText(draft: PreparationDraft, reflectionId: strin
   const document = draft.documents.find(item => item.reflection_id === reflectionId)
   requireThat(document, 'Das Dokument ist nicht vorhanden.')
   requireThat(document.prepared_text.trim().length > 0, 'Der vorbereitete Text darf nicht leer sein.')
-  requireThat(document.manually_edited, 'Korrigieren Sie den extrahierten Text zuerst manuell.')
   requireThat(document.pseudonymized, 'Bestätigen Sie zuerst, dass identifizierende Angaben pseudonymisiert wurden.')
   requireThat(isDocumentSelectionFresh(draft, document), 'Die Seitenauswahl hat sich geändert. Extrahieren Sie die aktuellen Seiten erneut, bevor Sie bestätigen.')
   requireThat(!document.extraction_error, 'Beheben Sie den Extraktionsfehler, bevor Sie bestätigen.')
@@ -396,7 +399,7 @@ export function createFinalizedPreparation(draft: PreparationDraft, createdAt = 
     requireThat(document.confirmed
       && isDocumentSelectionFresh(draft, document)
       && samePages(document.confirmed_pages, currentPages), `${document.reflection_label}: Prüfen und bestätigen Sie den Text mit der aktuellen Seitenauswahl.`)
-    requireThat(document.manually_edited && document.pseudonymized, `${document.reflection_label}: Korrigieren und pseudonymisieren Sie den Text vor dem Abschluss.`)
+    requireThat(document.pseudonymized, `${document.reflection_label}: Bestätigen Sie die Prüfung und Pseudonymisierung vor dem Abschluss.`)
     requireThat(document.prepared_text.trim().length > 0, `${document.reflection_label}: Der vorbereitete Text darf nicht leer sein.`)
   }
   const bundle = parseReflectionBundle({
@@ -418,8 +421,14 @@ export function createFinalizedPreparation(draft: PreparationDraft, createdAt = 
     original_filename: byId.get(reflection.reflection_id)!.original_filename,
   }))
   return revise(draft, {
-    pending_finalization: { bundle, mapping, workspace_imported: false, mapping_saved: false },
+    pending_finalization: { bundle, mapping, workspace_imported: false, bundle_saved: false, mapping_saved: false },
   })
+}
+
+export function markBundleSaved(draft: PreparationDraft): PreparationDraft {
+  requireThat(draft.pending_finalization, 'Es gibt keinen Abschlussstand.')
+  if (draft.pending_finalization.bundle_saved) return draft
+  return revise(draft, { pending_finalization: { ...draft.pending_finalization, bundle_saved: true } })
 }
 
 export function markMappingSaved(draft: PreparationDraft): PreparationDraft {
@@ -435,11 +444,12 @@ export function markWorkspaceImportSucceeded(draft: PreparationDraft): Preparati
 }
 
 export function canCompleteFinalization(draft: PreparationDraft): boolean {
-  return Boolean(draft.pending_finalization?.mapping_saved && draft.pending_finalization.workspace_imported)
+  return Boolean(draft.pending_finalization?.mapping_saved
+    && (draft.pending_finalization.workspace_imported || draft.pending_finalization.bundle_saved))
 }
 
 export function completeFinalization(draft: PreparationDraft): PreparationDraft {
-  requireThat(canCompleteFinalization(draft) && draft.pending_finalization, 'Speichern Sie zuerst die vertrauliche Zuordnung und übertragen Sie das Paket in den Arbeitsbereich.')
+  requireThat(canCompleteFinalization(draft) && draft.pending_finalization, 'Speichern Sie zuerst die vertrauliche Zuordnung und übertragen Sie das Paket oder bestätigen Sie die sichere Speicherung des JSON-Pakets.')
   const transferred = new Set<string>(draft.pending_finalization.bundle.reflections.map(reflection => reflection.reflection_id))
   return revise(draft, {
     documents: draft.documents.filter(document => !transferred.has(document.reflection_id)),

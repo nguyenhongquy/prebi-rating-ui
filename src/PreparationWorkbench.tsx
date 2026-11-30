@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
 import {
   addPreparationDocument,
@@ -8,6 +8,7 @@ import {
   createFinalizedPreparation,
   isDocumentSelectionFresh,
   mappingCsv,
+  markBundleSaved,
   markMappingSaved,
   markWorkspaceImportSucceeded,
   recordExtraction,
@@ -65,8 +66,7 @@ function documentStatus(draft: PreparationDraft, document: PreparationDocument):
   if (!document.extracted_pages) return 'PDF noch nicht extrahiert'
   if (!isDocumentSelectionFresh(draft, document)) return 'Seitenauswahl geändert · erneute Extraktion erforderlich'
   if (document.confirmed) return 'Bestätigt'
-  if (!document.manually_edited) return 'Manuelle Textkorrektur erforderlich'
-  if (!document.pseudonymized) return 'Pseudonymisierung bestätigen'
+  if (!document.pseudonymized) return 'Textprüfung und Pseudonymisierung bestätigen'
   return 'Prüfung ausstehend'
 }
 
@@ -77,6 +77,7 @@ export default function PreparationWorkbench() {
   const saveTimer = useRef<number | undefined>(undefined)
   const fileInput = useRef<HTMLInputElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const previewGeneration = useRef(0)
   const [files, setFiles] = useState<Map<string, File>>(new Map())
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [writable, setWritable] = useState(false)
@@ -88,6 +89,8 @@ export default function PreparationWorkbench() {
   const [previewPage, setPreviewPage] = useState(1)
   const [previewState, setPreviewState] = useState('')
   const [lecturerId, setLecturerId] = useState('')
+  const [bundleDownloadStarted, setBundleDownloadStarted] = useState(false)
+  const [bundleAcknowledged, setBundleAcknowledged] = useState(false)
   const [mappingDownloadStarted, setMappingDownloadStarted] = useState(false)
   const [mappingAcknowledged, setMappingAcknowledged] = useState(false)
 
@@ -196,6 +199,7 @@ export default function PreparationWorkbench() {
     })()
     return () => {
       active = false
+      previewGeneration.current += 1
       clearSaveTimer()
       const latest = draftRef.current
       void (async () => {
@@ -216,20 +220,41 @@ export default function PreparationWorkbench() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [persistence])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    previewGeneration.current += 1
     setPreviewPage(1)
     setPreviewState('')
+    setPreviewBusy(false)
     if (canvas.current) {
       canvas.current.width = 0
       canvas.current.height = 0
     }
   }, [selectedId])
 
+  useLayoutEffect(() => {
+    previewGeneration.current += 1
+    setPreviewState('')
+    setPreviewBusy(false)
+    if (canvas.current) {
+      canvas.current.width = 0
+      canvas.current.height = 0
+    }
+  }, [previewPage])
+
   async function extractFile(reflectionId: string, file: File, overwriteEditedText = false): Promise<void> {
     const current = draftRef.current
     if (!current) throw new Error('Der Vorbereitungstand wurde noch nicht geladen.')
     const document = current.documents.find(item => item.reflection_id === reflectionId)
     if (!document) throw new Error('Das Dokument ist nicht vorhanden.')
+    if (selectedId === reflectionId) {
+      previewGeneration.current += 1
+      setPreviewState('')
+      setPreviewBusy(false)
+      if (canvas.current) {
+        canvas.current.width = 0
+        canvas.current.height = 0
+      }
+    }
     let result: { pageCount: number; pages: number[]; text: string }
     try {
       const pdf = await import('./pdfPreparation')
@@ -279,7 +304,7 @@ export default function PreparationWorkbench() {
         }
       }
       if (failures.length) setError(failures.join('\n'))
-      else setNotice(`${selectedFiles.length} PDF-Datei(en) verarbeitet. Prüfen und korrigieren Sie jeden Text manuell.`)
+      else setNotice(`${selectedFiles.length} PDF-Datei(en) verarbeitet. Prüfen Sie jeden Text und korrigieren Sie ihn bei Bedarf.`)
     } finally {
       setBusy(false)
     }
@@ -356,17 +381,28 @@ export default function PreparationWorkbench() {
       setPreviewState('Wählen Sie das passende PDF erneut aus, um die Vorschau zu aktivieren.')
       return
     }
-    if (!canvas.current) return
+    const targetCanvas = canvas.current
+    if (!targetCanvas) return
+    const generation = ++previewGeneration.current
+    const reflectionId = selected.reflection_id
+    const pageNumber = previewPage
+    const maxWidth = targetCanvas.parentElement?.clientWidth ?? 800
     setPreviewState('Vorschau wird gerendert …')
     setPreviewBusy(true)
     try {
       const pdf = await import('./pdfPreparation')
-      await pdf.renderPdfPage(file, previewPage, canvas.current)
+      const rendered = await pdf.renderPdfPage(file, pageNumber, maxWidth)
+      if (generation !== previewGeneration.current || selectedId !== reflectionId || previewPage !== pageNumber) return
+      targetCanvas.width = rendered.width
+      targetCanvas.height = rendered.height
+      const context = targetCanvas.getContext('2d')
+      if (!context) throw new Error('Die PDF-Vorschau konnte nicht angezeigt werden.')
+      context.drawImage(rendered, 0, 0)
       setPreviewState('')
     } catch (failure) {
-      setPreviewState(message(failure))
+      if (generation === previewGeneration.current) setPreviewState(message(failure))
     } finally {
-      setPreviewBusy(false)
+      if (generation === previewGeneration.current) setPreviewBusy(false)
     }
   }
 
@@ -394,9 +430,26 @@ export default function PreparationWorkbench() {
     try {
       const next = createFinalizedPreparation(draftRef.current)
       await commitNow(next)
+      setBundleDownloadStarted(false)
+      setBundleAcknowledged(false)
       setMappingDownloadStarted(false)
       setMappingAcknowledged(false)
-      setNotice('Der Abschlussstand wurde lokal eingefroren. Laden Sie die vertrauliche Zuordnung herunter und übertragen Sie danach das Paket.')
+      setNotice('Der Abschlussstand wurde lokal eingefroren. Speichern Sie die vertrauliche Zuordnung und wählen Sie danach den Workspace-Import oder die sichere Speicherung des JSON-Pakets.')
+    } catch (failure) { setError(message(failure)) }
+  }
+
+  function downloadBundle(): void {
+    const snapshot = draftRef.current?.pending_finalization
+    if (!snapshot) return
+    downloadFile(`prebi-reflexionspaket_${safeDate()}.json`, JSON.stringify(snapshot.bundle, null, 2), 'application/json;charset=utf-8')
+    setBundleDownloadStarted(true)
+  }
+
+  async function acknowledgeBundle(): Promise<void> {
+    if (!draftRef.current || !bundleDownloadStarted || !bundleAcknowledged) return
+    try {
+      await commitNow(markBundleSaved(draftRef.current))
+      setNotice('Die sichere Speicherung des JSON-Reflexionspakets wurde bestätigt.')
     } catch (failure) { setError(message(failure)) }
   }
 
@@ -464,9 +517,11 @@ export default function PreparationWorkbench() {
       const next = completeFinalization(draftRef.current)
       await commitNow(next)
       setSelectedId(next.documents[0]?.reflection_id ?? null)
+      setBundleDownloadStarted(false)
+      setBundleAcknowledged(false)
       setMappingDownloadStarted(false)
       setMappingAcknowledged(false)
-      setNotice('Übertragene Dokumente und Zuordnung wurden aus dem aktiven Vorbereitungstand entfernt. Zurückgestellte Dokumente bleiben erhalten.')
+      setNotice('Abgeschlossene Dokumente und ihre Zuordnung wurden aus dem aktiven Vorbereitungstand entfernt. Zurückgestellte Dokumente bleiben erhalten.')
     } catch (failure) { setError(message(failure)) }
   }
 
@@ -508,7 +563,7 @@ export default function PreparationWorkbench() {
     <main className="preparation-workbench">
       <header className="preparation-heading">
         <h1>Reflexionen vorbereiten</h1>
-        <p>PDFs werden ausschließlich im Browser verarbeitet. Prüfen und korrigieren Sie den extrahierten Text, pseudonymisieren Sie identifizierende Angaben manuell und bestätigen Sie die aktuelle Seitenauswahl. Es gibt keine automatische Erkennung oder Entfernung personenbezogener Angaben.</p>
+        <p>PDFs werden ausschließlich im Browser verarbeitet. Prüfen Sie den extrahierten Text und korrigieren Sie ihn bei Bedarf. Pseudonymisieren Sie identifizierende Angaben manuell und bestätigen Sie die aktuelle Seitenauswahl. Es gibt keine automatische Erkennung oder Entfernung personenbezogener Angaben.</p>
         <p className="preparation-privacy">PDF-Dateien, Dateinamen, Prüfsummen, Texte und Zuordnungen werden nicht an einen Server übertragen. Sie bleiben lokal in diesem Browser, bis Sie Dateien selbst herunterladen.</p>
       </header>
 
@@ -539,7 +594,7 @@ export default function PreparationWorkbench() {
           {draft.documents.length > 0
             ? <ul className="preparation-document-list">
               {draft.documents.map(document => <li key={document.reflection_id} className={document.reflection_id === selectedId ? 'selected' : ''}>
-                <button className="document-select" disabled={busy || previewBusy} onClick={() => setSelectedId(document.reflection_id)}>
+                <button className="document-select" disabled={busy} onClick={() => setSelectedId(document.reflection_id)}>
                   <strong>{document.reflection_label}</strong><span>{document.original_filename}</span><small>{documentStatus(draft, document)}</small>
                 </button>
                 <button className="text-button" disabled={!writable || busy || Boolean(pending)} onClick={() => void toggleDeferred(document.reflection_id, !document.deferred)}>{document.deferred ? 'Wieder aufnehmen' : 'Zurückstellen'}</button>
@@ -580,7 +635,7 @@ export default function PreparationWorkbench() {
             <h3>PDF-Vorschau (optional)</h3>
             <p>Die Vorschau wird bei Bedarf gerendert und ersetzt nicht die Prüfung des extrahierten Texts.</p>
             <div className="preview-controls">
-              <label>Seite <input type="number" min="1" max={selected.page_count ?? undefined} value={previewPage} disabled={previewBusy} onChange={event => setPreviewPage(Math.max(1, Number(event.target.value)))} /></label>
+              <label>Seite <input type="number" min="1" max={selected.page_count ?? undefined} value={previewPage} onChange={event => setPreviewPage(Math.max(1, Number(event.target.value)))} /></label>
               <button disabled={busy || previewBusy || !files.has(selected.reflection_id)} onClick={() => void runPreview()}>Vorschau anzeigen</button>
               {previewState && <span role="status">{previewState}</span>}
             </div>
@@ -596,14 +651,14 @@ export default function PreparationWorkbench() {
               spellCheck
             />
           </label>
-          <p className="preparation-hint">Die Extraktion erhält Textzeichen und eine bestmögliche Lesereihenfolge, rekonstruiert aber keine Layouts oder Absätze zuverlässig. Prüfen Sie insbesondere Kopf-/Fußzeilen, Namen und falsch angeordnete Textteile.</p>
+          <p className="preparation-hint">Prüfen Sie den extrahierten Text auf Vollständigkeit, Reihenfolge und personenbezogene Angaben. Korrigieren Sie Extraktionsfehler und pseudonymisieren Sie identifizierende Angaben bei Bedarf manuell; unveränderter Text kann nach der Prüfung bestätigt werden. Layouts und Absätze werden nicht zuverlässig rekonstruiert.</p>
           <label className="preparation-check">
-            <input type="checkbox" checked={selected.pseudonymized} disabled={!writable || busy || Boolean(pending) || !selected.manually_edited} onChange={event => void togglePseudonymized(event.target.checked)} />
-            Ich habe den Text manuell korrigiert und alle identifizierenden Angaben pseudonymisiert.
+            <input type="checkbox" checked={selected.pseudonymized} disabled={!writable || busy || Boolean(pending) || !currentPagesFresh || Boolean(selected.extraction_error)} onChange={event => void togglePseudonymized(event.target.checked)} />
+            Ich habe den Text geprüft und alle identifizierenden Angaben pseudonymisiert.
           </label>
           <div className="preparation-document-actions">
-            <button disabled={!writable || busy || Boolean(pending) || !selected.manually_edited || !selected.pseudonymized || !currentPagesFresh || Boolean(selected.extraction_error)} onClick={() => void confirmText()}>
-              {selected.confirmed ? 'Bestätigung erneuern' : 'Text bestätigen'}
+            <button disabled={!writable || busy || Boolean(pending) || !selected.pseudonymized || !currentPagesFresh || Boolean(selected.extraction_error)} onClick={() => void confirmText()}>
+              {selected.confirmed ? 'Prüfung erneut bestätigen' : 'Textprüfung bestätigen'}
             </button>
             {selected.confirmed && <span className="confirmed-state" role="status">Für die aktuellen Seiten bestätigt</span>}
           </div>
@@ -615,8 +670,13 @@ export default function PreparationWorkbench() {
           {!pending
             ? <button disabled={!writable || busy || !draft.documents.some(document => !document.deferred)} onClick={() => void prepareFinalization()}>Bestätigte Reflexionen einfrieren</button>
             : <div className="finalization-panel">
-              <p>Abschlussstand {pending.bundle.bundle_id} ist eingefroren. Änderungen an Text und Seitenauswahl sind bis zum Abschluss gesperrt.</p>
-              <button disabled={busy} onClick={() => downloadFile(`prebi-reflexionspaket_${safeDate()}.json`, JSON.stringify(pending.bundle, null, 2), 'application/json;charset=utf-8')}>Reflexionspaket als JSON herunterladen</button>
+              <p>Abschlussstand {pending.bundle.bundle_id} ist eingefroren. Änderungen an Text und Seitenauswahl sind bis zum Abschluss gesperrt. Speichern Sie die vertrauliche Zuordnung und wählen Sie mindestens einen Abschlussweg: Workspace-Import oder JSON-Speicherung.</p>
+              <button disabled={busy} onClick={downloadBundle}>Reflexionspaket als JSON herunterladen</button>
+              <label className="preparation-check">
+                <input type="checkbox" checked={bundleAcknowledged} disabled={!writable || !bundleDownloadStarted || pending.bundle_saved} onChange={event => setBundleAcknowledged(event.target.checked)} />
+                Ich habe das JSON-Reflexionspaket sicher gespeichert.
+              </label>
+              {!pending.bundle_saved && <button disabled={!writable || busy || !bundleAcknowledged} onClick={() => void acknowledgeBundle()}>JSON-Speicherung bestätigen</button>}
               <button disabled={busy} onClick={() => {
                 downloadFile(`prebi-zuordnung_${safeDate()}.csv`, mappingCsv(pending), 'text/csv;charset=utf-8')
                 setMappingDownloadStarted(true)
@@ -634,7 +694,7 @@ export default function PreparationWorkbench() {
                   ? <button disabled={!writable || busy} onClick={() => void importToWorkspace()}>In G1.1-Arbeitsbereich übertragen</button>
                   : <p className="confirmed-state" role="status">Paketübertragung gespeichert.</p>}
               </div>
-              <button disabled={!writable || busy || !canCompleteFinalization(draft)} onClick={() => void finishFinalization()}>Abschluss bestätigen und übertragene Daten bereinigen</button>
+              <button disabled={!writable || busy || !canCompleteFinalization(draft)} onClick={() => void finishFinalization()}>Abschluss bestätigen und abgeschlossene Daten bereinigen</button>
             </div>}
         </section>}
       </>}

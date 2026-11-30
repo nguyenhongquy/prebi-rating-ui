@@ -74,7 +74,7 @@ export async function extractPdfText(file: File, selection: PageSelection): Prom
   }
 }
 
-export async function renderPdfPage(file: File, pageNumber: number, canvas: HTMLCanvasElement): Promise<void> {
+export async function renderPdfPage(file: File, pageNumber: number, maxWidth: number): Promise<HTMLCanvasElement> {
   const opened = await openPdf(file)
   try {
     if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > opened.document.numPages) {
@@ -83,14 +83,16 @@ export async function renderPdfPage(file: File, pageNumber: number, canvas: HTML
     const page = await opened.document.getPage(pageNumber)
     try {
       const viewport = page.getViewport({ scale: 1 })
-      const maxWidth = Math.max(320, Math.min(canvas.parentElement?.clientWidth ?? 800, 900))
-      const scale = Math.min(1, maxWidth / viewport.width)
+      const boundedWidth = Math.max(320, Math.min(maxWidth, 900))
+      const scale = Math.min(1, boundedWidth / viewport.width)
       const scaledViewport = page.getViewport({ scale })
+      const canvas = document.createElement('canvas')
       canvas.width = Math.ceil(scaledViewport.width)
       canvas.height = Math.ceil(scaledViewport.height)
       const context = canvas.getContext('2d')
       if (!context) throw new PdfPreparationError('Die PDF-Vorschau konnte nicht gestartet werden.', 'other')
       await page.render({ canvas, canvasContext: context, viewport: scaledViewport }).promise
+      return canvas
     } finally {
       page.cleanup()
     }

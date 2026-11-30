@@ -14,19 +14,20 @@ not received final acceptance.
 Implemented in this branch:
 
 - A separate preparation route, local draft namespace and Web Lock.
-- Per-document PDF extraction, page selection, manual editing, mandatory
-  pseudonymization acknowledgement, confirmation invalidation and overwrite
-  consent before replacing manually edited text.
-- On-demand PDF preview and hash-verified re-selection after recovery.
+- Per-document PDF extraction, page selection, optional manual correction,
+  explicit review/pseudonymization acknowledgement, confirmation invalidation
+  and overwrite consent before replacing edited text.
+- On-demand PDF preview rendered off-canvas and committed only for the current
+  document/page, plus hash-verified re-selection after recovery.
 - Frozen M3-compatible bundles, confidential CSV mapping, sequential M5/M4
-  lock transfer, retry-safe M4 import and cleanup gating.
+  lock transfer, retry-safe M4 import, JSON-only finalization and cleanup
+  gating.
 
-Automated validation: `npm test` passes all 190 tests; `npm run build` passes.
-Real-browser workflow checks used the supplied synthetic LibreOffice-exported
-PDFs. They exercised extraction, page-range invalidation/re-extraction,
-preview alongside editing, unsupported files, recovery, hash mismatch,
-finalization, direct M4 import and cleanup. The browser check observed no
-external-origin requests.
+Automated validation: `npm test` passes all 192 tests; `npm run build` passes.
+Review-fix browser checks used the supplied synthetic LibreOffice-exported
+PDFs on an isolated local origin. They exercised unchanged-text confirmation,
+confirmation invalidation after edits, preview switching, frozen-state recovery,
+JSON-only completion, deferred-document preservation, and direct M4 import.
 
 Still required for final M5 acceptance: representative, non-sensitive
 Microsoft Word-exported PDFs; a lecturer's measured correction effort; and
@@ -49,7 +50,11 @@ corpus, not guarantees for Word exports:
 | Unsupported files | Image-only PDF was rejected with a no-text/OCR explanation; the password-protected PDF was rejected independently with a password-specific message. |
 | Workspace transfer/cleanup | Two confirmed synthetic reflections imported into M4 and appeared as two sessions with their prepared text. Finalization removed only those transferred records; deferred unsupported files remained. |
 | Network | Resource entries during preparation all used the local app origin (`127.0.0.1:5174`); no external-origin resource was observed. This browser observation does not replace a production network audit. |
-| CSV download | The download action enabled the explicit acknowledgement flow, and CSV encoding/formula escaping is covered by unit tests. The integrated browser automation did not capture a browser download event; verify actual file retention manually before acceptance. |
+| M5-R01 — unchanged confirmation | In a clean local browser origin, both extracted synthetic PDFs were confirmed without changing their text after explicit review/pseudonymization acknowledgement. A subsequent text edit cleared confirmation and pseudonymization acknowledgement until the lecturer confirmed again. |
+| M5-R02 — preview association | Preview rendered for R001 and R002. Switching reflections cleared the canvas. A second browser run switched from R004 to R003 while the R004 preview status showed rendering; after the render settled, the R003 canvas remained blank. Rendering uses a detached canvas and only copies to the visible canvas if its request generation, reflection ID, and page are still current. |
+| M5-R03 — JSON-only completion | The frozen bundle survived reload with the same bundle ID. JSON storage acknowledgement plus confidential-mapping acknowledgement enabled cleanup without initializing M4; the deferred R002 remained in the draft. |
+| M5-R03 — direct import | The deferred reflection was resumed, frozen, and imported after initializing a fresh M4 workspace. Import status was persisted and finalization removed the completed document. |
+| JSON/CSV download | Browser clicks enabled each secure-storage acknowledgement and both paths completed. The integrated automation did not capture a browser download event or verify saved-file bytes; verify actual file retention manually before final M5 acceptance. CSV escaping/formula neutralization is covered by unit tests. |
 
 The production build emitted the PDF.js code as a separate lazy chunk
 (446.43 kB raw / 134.49 kB gzip) and the worker as a separate 1,271.91 kB
@@ -116,13 +121,19 @@ each document keep only:
 - SHA-256 of the original bytes (active-batch duplicate detection and
   re-selection verification only).
 - Page selection and whether it overrides the batch setting.
-- Current editable text, manual-correction and pseudonymization
-  acknowledgements, extraction status, and explicit confirmation state.
+- Current editable text, whether it has been manually edited, explicit
+  review/pseudonymization acknowledgement, extraction status, and
+  confirmation state. Manual text correction is required only when review
+  finds extraction errors.
 
 Do not persist the PDF bytes or a second raw extraction copy. Keep selected
 files and PDF.js document/page objects in memory only; destroy PDF.js loading
 tasks and revoke any object URLs when no longer needed. Re-selecting a PDF may
 be required after recovery for preview or re-extraction.
+
+Pending finalization records created before JSON acknowledgement support do not
+contain `bundle_saved`; parse them as `false`, preserving the existing direct
+M4 retry path without changing the research bundle schema.
 
 On re-selection, calculate SHA-256 over the chosen file's bytes and require an
 exact match with the stored digest before attaching it to a recovered record.
@@ -130,14 +141,16 @@ A filename match is insufficient. On mismatch, do not preview or extract it as
 that record; report the mismatch and leave the persisted draft unchanged.
 
 Lifecycle: `imported → extracted → review → confirmed`, with independent
-`deferred`, `failed`, and `removed` outcomes. Any text edit clears confirmation.
-Confirmation requires nonblank text, manual text correction, pseudonymization,
-and extraction for the current effective page set; it records no research
-event. A page-selection change clears confirmation and blocks reconfirmation
-until that page set has been re-extracted successfully. Re-extraction uses the
-current effective page range and requires explicit overwrite consent when text
-has been edited. Persist edits and status changes; surface failed writes and
-retain pending snapshots for retry.
+`deferred`, `failed`, and `removed` outcomes. Any text edit clears confirmation
+and pseudonymization acknowledgement. Confirmation is an explicit lecturer
+review action and requires nonblank text, an explicit acknowledgement that
+identifying information has been pseudonymized, and extraction for the current
+effective page set; no artificial text change is required, and confirmation
+records no research event. A page-selection change clears confirmation and
+blocks reconfirmation until that page set has been re-extracted successfully.
+Re-extraction uses the current effective page range and requires explicit
+overwrite consent when text has been edited. Persist edits and status changes;
+surface failed writes and retain pending snapshots for retry.
 
 Store the effective page set used for the last confirmation. Resolve batch
 defaults and per-document overrides before comparing; invalidate confirmation
@@ -152,9 +165,11 @@ selected confirmed documents' existing IDs, labels, and exact text. Validate
 that object with the M3 parser. Do not use the current
 `createReflectionBundle` factory as-is: it generates new reflection IDs and
 labels, which would violate M5's ID preservation requirement. Keep the frozen
-snapshot until exports/import have succeeded and the lecturer has had the
-opportunity to save the mapping; retries must reuse it. Deferred documents keep
-their IDs, labels, text, and settings in the draft.
+snapshot until either the direct M4 import succeeds or the lecturer explicitly
+acknowledges secure storage of the JSON bundle, and the lecturer has
+acknowledged secure storage of the confidential mapping; retries must reuse
+the snapshot. Deferred documents keep their IDs, labels, text, and settings in
+the draft.
 
 ## Extraction, page selection, and preview
 
@@ -180,11 +195,12 @@ contains only M3 fields and exact confirmed text; offer it as a JSON download
 as well as direct M4 import. The UTF-8 CSV contains
 `bundle_id`, `reflection_id`, `reflection_label`, and `original_filename`;
 quote/escape CSV fields and neutralize spreadsheet formulas in exported cells
-without changing the filename retained in the draft. Offer the mapping
-download before draft cleanup and explain in German that it may identify
-students and must be kept securely. A download click cannot prove the file was
-retained, so require explicit lecturer acknowledgement before deleting
-successfully transferred records.
+without changing the filename retained in the draft. Offer the mapping download before draft cleanup and explain in German that it
+may identify students and must be kept securely. A download click cannot prove
+the file was retained, so require explicit lecturer acknowledgement before
+cleanup. Cleanup is permitted only after mapping acknowledgement and either
+successful M4 import or explicit JSON secure-storage acknowledgement. Remove
+only documents represented by the frozen bundle; preserve deferred documents.
 
 Persist transfer state before releasing the M5 lock. M4's bundle import is
 idempotent for the same lecturer/reflection IDs: a retry after successful M4

@@ -74,7 +74,7 @@ test('effective page selection changes invalidate confirmation until matching re
   assert.throws(() => domain.recordExtraction(draft, added.document.reflection_id, 3, [2, 3], 'Neue Seitenauswahl'), /manuelle Textkorrekturen überschreiben/)
   draft = domain.recordExtraction(draft, added.document.reflection_id, 3, [2, 3], 'Neue Seitenauswahl', true)
   assert.equal(domain.isDocumentSelectionFresh(draft, draft.documents[0]), true)
-  assert.throws(() => domain.confirmPreparedText(draft, added.document.reflection_id), /manuell/)
+  assert.throws(() => domain.confirmPreparedText(draft, added.document.reflection_id), /pseudonymisiert/)
   draft = domain.updatePreparedText(draft, added.document.reflection_id, 'Manuell korrigierter neuer Text')
   assert.equal(draft.documents[0].pseudonymized, false)
   draft = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
@@ -91,11 +91,31 @@ test('page selection with the same effective pages preserves confirmation', () =
   assert.equal(draft.documents[0].confirmed, true)
 })
 
+test('unchanged extracted text can be reviewed and confirmed; later edits invalidate confirmation', () => {
+  let draft = domain.createPreparationDraft()
+  const added = addDocument(draft)
+  draft = domain.recordExtraction(added.draft, added.document.reflection_id, 3, [1, 2, 3], 'Bereits pseudonymisierter Text')
+  assert.equal(draft.documents[0].manually_edited, false)
+  assert.throws(() => domain.confirmPreparedText(draft, added.document.reflection_id), /pseudonymisiert/)
+
+  draft = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
+  draft = domain.confirmPreparedText(draft, added.document.reflection_id)
+  assert.equal(draft.documents[0].confirmed, true)
+  assert.equal(draft.documents[0].prepared_text, 'Bereits pseudonymisierter Text')
+
+  draft = domain.updatePreparedText(draft, added.document.reflection_id, 'Nachträglich korrigierter Text')
+  assert.equal(draft.documents[0].confirmed, false)
+  assert.equal(draft.documents[0].pseudonymized, false)
+  assert.throws(() => domain.confirmPreparedText(draft, added.document.reflection_id), /pseudonymisiert/)
+})
+
 test('finalization freezes stable reflection IDs and escapes confidential CSV cells', () => {
   let draft = domain.createPreparationDraft()
   const added = addDocument(draft, '=HYPERLINK("https://example.invalid")', 'b'.repeat(64))
   draft = manuallyPrepare(added.draft, added.document.reflection_id)
   draft = domain.confirmPreparedText(draft, added.document.reflection_id)
+  const deferred = addDocument(draft, 'later.pdf', 'e'.repeat(64))
+  draft = domain.setDocumentDeferred(deferred.draft, deferred.document.reflection_id, true)
 
   const snapshot = domain.createFinalizedPreparation(draft, '2026-01-02T03:04:05.000Z')
   assert.equal(snapshot.pending_finalization.bundle.reflections[0].reflection_id, added.document.reflection_id)
@@ -108,8 +128,48 @@ test('finalization freezes stable reflection IDs and escapes confidential CSV ce
   draft = domain.markWorkspaceImportSucceeded(draft)
   assert.equal(domain.canCompleteFinalization(draft), true)
   draft = domain.completeFinalization(draft)
-  assert.equal(draft.documents.length, 0)
+  assert.deepEqual(draft.documents.map(document => document.reflection_id), [deferred.document.reflection_id])
   assert.equal(draft.pending_finalization, null)
+})
+
+test('JSON-only finalization requires both acknowledgements, preserves deferred files and retries cleanup', async () => {
+  entries.clear()
+  writeFailure = null
+  const store = new PreparationStore(storage)
+  assert.equal(await store.acquireEditing(), true)
+  let draft = await store.initialize()
+  const added = addDocument(draft, 'prepared.pdf', 'f'.repeat(64))
+  draft = domain.recordExtraction(added.draft, added.document.reflection_id, 2, [1, 2], 'Bereits anonymisierter Text')
+  draft = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
+  draft = domain.confirmPreparedText(draft, added.document.reflection_id)
+  const deferred = addDocument(draft, 'deferred.pdf', '1'.repeat(64))
+  draft = domain.setDocumentDeferred(deferred.draft, deferred.document.reflection_id, true)
+  draft = domain.createFinalizedPreparation(draft)
+  const frozenBundleId = draft.pending_finalization.bundle.bundle_id
+  await store.save(draft)
+
+  draft = domain.markBundleSaved(draft)
+  assert.equal(domain.canCompleteFinalization(draft), false)
+  await store.save(draft)
+  assert.equal(domain.parsePreparationDraft({
+    ...draft,
+    pending_finalization: { ...draft.pending_finalization, bundle_saved: undefined },
+  }).pending_finalization.bundle_saved, false)
+
+  draft = domain.markMappingSaved(draft)
+  assert.equal(domain.canCompleteFinalization(draft), true)
+  assert.equal(draft.pending_finalization.workspace_imported, false)
+  assert.equal(draft.pending_finalization.bundle.bundle_id, frozenBundleId)
+  assert.ok([...entries.keys()].every(key => key.startsWith(PREPARATION_PREFIX)))
+
+  writeFailure = new Error('QuotaExceededError during JSON-only cleanup')
+  await assert.rejects(store.save(domain.completeFinalization(draft)), /QuotaExceededError/)
+  writeFailure = null
+  await store.retry()
+  const recovered = await store.load()
+  assert.equal(recovered.pending_finalization, null)
+  assert.deepEqual(recovered.documents.map(document => document.reflection_id), [deferred.document.reflection_id])
+  await store.releaseEditing()
 })
 
 test('duplicate PDF hashes and invalid page selections are rejected', () => {
@@ -164,7 +224,9 @@ test('a failed post-import cleanup retries the frozen bundle without creating du
   assert.equal(await firstPreparation.acquireEditing(), true)
   let draft = await firstPreparation.initialize()
   const added = addDocument(draft, 'private-name.pdf', 'c'.repeat(64))
-  draft = domain.recordExtraction(added.draft, added.document.reflection_id, 3, [1, 2, 3], 'Extrahierter Text')
+  const deferred = addDocument(added.draft, 'later.pdf', 'd'.repeat(64))
+  draft = domain.recordExtraction(deferred.draft, added.document.reflection_id, 3, [1, 2, 3], 'Extrahierter Text')
+  draft = domain.setDocumentDeferred(draft, deferred.document.reflection_id, true)
   draft = domain.updatePreparedText(draft, added.document.reflection_id, 'Manuell korrigierter Text')
   draft = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
   draft = domain.confirmPreparedText(draft, added.document.reflection_id)
@@ -204,6 +266,6 @@ test('a failed post-import cleanup retries the frozen bundle without creating du
   await retryWorkspace.releaseEditing()
   assert.equal(await recoveredPreparation.acquireEditing(), true)
   await recoveredPreparation.save(domain.completeFinalization(await recoveredPreparation.load()))
-  assert.equal((await recoveredPreparation.load()).documents.length, 0)
+  assert.deepEqual((await recoveredPreparation.load()).documents.map(document => document.reflection_id), [deferred.document.reflection_id])
   await recoveredPreparation.releaseEditing()
 })
