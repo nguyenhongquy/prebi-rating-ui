@@ -1,0 +1,24 @@
+{
+  "name": "prebi-g1-m6-s01-spike",
+  "version": "1.0.0",
+  "description": "M6-S01 Analytics corrections architecture feasibility spike",
+  "type": "module",
+  "scripts": {
+    "test": "node --loader ts-node/esm analyticsTests.ts",
+    "run-spike": "node --loader ts-node/esm spikeRunner.ts",
+    "validate": "node --loader ts-node/esm compatibilityValidator.ts"
+  },
+  "keywords": [
+    "analytics",
+    "corrections",
+    "typescript",
+    "prototype"
+  ],
+  "author": "PReBi G1 Team",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0",
+    "ts-node": "^10.9.0"
+  }
+}

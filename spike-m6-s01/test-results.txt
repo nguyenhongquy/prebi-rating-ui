@@ -1,0 +1,15 @@
+M6-S01 Spike: Test Results
+Generated: 2026-11-30T11:38:01.728Z
+
+Summary:
+  Passed: 4/4
+  Coverage: 100.0%
+
+Results:
+  ✓ Unicode offsets: Unicode offsets correct
+  ✓ Process labels: Process labels correctly validated
+  ✓ Original immutability: Original artifact is immutable
+  ✓ Contiguity validation: Contiguity validation works
+
+Recommendation:
+  ✓ Core models and validations work correctly
