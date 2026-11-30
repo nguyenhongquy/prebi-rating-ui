@@ -67,18 +67,24 @@ export async function replaceSessions(prefix: string, entries: Array<Entry<unkno
   return new Promise((resolve, reject) => {
     const transaction = connection.transaction('sessions', 'readwrite')
     const store = transaction.objectStore('sessions')
+    let failure: unknown
     const request = store.getAllKeys()
     request.onsuccess = () => {
-      for (const key of request.result) {
-        if (typeof key === 'string' && key.startsWith(prefix)) store.delete(key)
-      }
-      for (const entry of entries) {
-        store.put(entry)
+      try {
+        for (const key of request.result) {
+          if (typeof key === 'string' && key.startsWith(prefix)) store.delete(key)
+        }
+        for (const entry of entries) {
+          store.put(entry)
+        }
+      } catch (error) {
+        failure = error
+        transaction.abort()
       }
     }
     transaction.oncomplete = () => resolve()
-    transaction.onabort = () => reject(transaction.error ?? new Error('Die lokale Wiederherstellung wurde abgebrochen.'))
-    transaction.onerror = () => reject(transaction.error)
+    transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Die lokale Wiederherstellung wurde abgebrochen.'))
+    transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Die lokale Wiederherstellung ist fehlgeschlagen.'))
   })
 }
 
@@ -87,9 +93,15 @@ export async function writeSessionsAtomically(entries: Array<Entry<unknown>>): P
   return new Promise((resolve, reject) => {
     const transaction = connection.transaction('sessions', 'readwrite')
     const store = transaction.objectStore('sessions')
-    for (const entry of entries) store.put(entry)
+    let failure: unknown
+    try {
+      for (const entry of entries) store.put(entry)
+    } catch (error) {
+      failure = error
+      transaction.abort()
+    }
     transaction.oncomplete = () => resolve()
-    transaction.onabort = () => reject(transaction.error ?? new Error('Die lokale Speicherung wurde abgebrochen.'))
-    transaction.onerror = () => reject(transaction.error)
+    transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Die lokale Speicherung wurde abgebrochen.'))
+    transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Die lokale Speicherung ist fehlgeschlagen.'))
   })
 }

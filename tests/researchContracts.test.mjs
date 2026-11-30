@@ -870,15 +870,20 @@ test('Third review: backend-generated original, working and confirmed fixtures v
     ...bundle.reflections[0],
     reflection_id: original.document_id,
   }
-  const base = domain.createResearchSession(domain.brandId('L03'), bundle.bundle_id, reflection)
+  const { bundle_position: _position, ...created } = domain.createResearchSession(domain.brandId('L03'), bundle.bundle_id, reflection)
+  const base = { ...created, schema_version: '1.0.0' }
   const session = domain.beginAnalyticsRequest(base, 'backend-fixture-1', now)
-  const succeeded = domain.finishAnalyticsRequest(session, 'backend-fixture-1', 'succeeded', now, {
+  const succeeded = domain.migrateResearchSession(domain.finishAnalyticsRequest(session, 'backend-fixture-1', 'succeeded', now, {
     original,
     source_schema_version: '1.0.0',
     source_model_version: '0.2.0',
-  })
+  }))
   succeeded.analytics.reviewed = working
   domain.parseResearchSession(succeeded)
+  assert.equal(domain.isAnalyticsReviewReadOnly(succeeded), true)
+  const generated = structuredClone(succeeded)
+  generated.analytics.generation_backend_commit = '1111111111111111111111111111111111111111'
+  assert.throws(() => domain.parseResearchSession(generated), /preserve the prepared text/)
   const confirmedSession = domain.confirmAnalytics(succeeded, now, confirmed)
   domain.parseResearchSession(confirmedSession)
   assert.strictEqual(original.state, 'original')
@@ -940,15 +945,90 @@ test('Correction: complete prepared-to-confirmed analytics workflow round-trips'
     },
     next_segment_number: 2,
   }
+  assert.throws(() => domain.finishAnalyticsRequest(session, 'analytics-workflow-1', 'succeeded', now, {
+    original: preparation, source_schema_version: '1.0.0', source_model_version: 'codebook-1.2.0',
+  }), /provenance/)
   session = domain.finishAnalyticsRequest(session, 'analytics-workflow-1', 'succeeded', now, {
     original: preparation,
     source_schema_version: '1.0.0',
     source_model_version: 'codebook-1.2.0',
+    generation_backend_commit: '1111111111111111111111111111111111111111',
   })
   domain.parseResearchSession(session)
   session = domain.confirmAnalytics(session, now)
   domain.parseResearchSession(session)
   domain.parseResearchSession(JSON.parse(JSON.stringify(session)))
+})
+
+test('WP1 migrates historical examples without inventing research activity', () => {
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export.json', import.meta.url), 'utf8'))
+  const original = structuredClone(historical)
+  const migrated = domain.migrateWorkspaceExport(historical)
+  assert.deepEqual(historical, original)
+  assert.equal(migrated.schema_version, '1.1.0')
+  for (const [index, session] of migrated.sessions.entries()) {
+    const previous = original.sessions[index]
+    assert.deepEqual(session, {
+      ...previous,
+      schema_version: '1.1.0',
+      bundle_position: null,
+      analytics: previous.analytics ? { ...previous.analytics, generation_backend_commit: null } : null,
+    })
+  }
+  assert.deepEqual(domain.migrateWorkspaceExport(migrated), migrated)
+  assert.throws(() => domain.migrateWorkspaceExport({ ...historical, schema_version: '2.0.0' }), /Unsupported/)
+  const sessionExample = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session-1.1.0.json', import.meta.url), 'utf8'))
+  const workspaceExample = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export-1.1.0.json', import.meta.url), 'utf8'))
+  domain.parseResearchSession(sessionExample)
+  domain.parseWorkspaceExport(workspaceExample)
+  const { bundle_position: _position, ...missingPosition } = sessionExample
+  assert.throws(() => domain.parseResearchSession(missingPosition), /Invalid research session/)
+  const missingProvenance = structuredClone(sessionExample)
+  delete missingProvenance.analytics.generation_backend_commit
+  assert.throws(() => domain.parseResearchSession(missingProvenance), /Invalid research session/)
+})
+
+test('WP1 validates questionnaire versions by identity and preserves historical versions', () => {
+  const historical = createValidSession({ stage: 'analytics_review', analytics: { original: {}, source_schema_version: '1.0.0', source_model_version: 'test' } })
+  const session = domain.migrateResearchSession(historical)
+  const evaluation = {
+    questionnaire_id: 'analytics_review', questionnaire_version: '1.1.0', status: 'submitted',
+    artifact: { type: 'analytics', revision: 0 }, timestamp: now, responses: { segmentation_quality: 4, comment: 'Review' },
+  }
+  session.evaluations.push(evaluation)
+  session.events.push({ sequence: 1, timestamp: now, type: 'evaluation_submitted', details: { questionnaire_id: 'analytics_review', questionnaire_version: '1.1.0' } })
+  domain.parseResearchSession(session)
+  assert.throws(() => domain.parseResearchSession({ ...session, evaluations: [{ ...evaluation, questionnaire_id: 'feedback_baseline' }] }), /Invalid research session|questionnaire/)
+  const badEvent = structuredClone(historical)
+  badEvent.events = [{ sequence: 1, timestamp: now, type: 'evaluation_submitted', details: { questionnaire_id: 'analytics_review', questionnaire_version: '1.1.0' } }]
+  assert.throws(() => domain.migrateResearchSession(badEvent), /1.0.0/)
+  assert.equal(domain.getQuestionnaireDefinition('analytics_review').questionnaire_version, '1.1.0')
+  assert.equal(domain.getQuestionnaireDefinition('analytics_review', '1.0.0').questionnaire_version, '1.0.0')
+  assert.throws(() => domain.getQuestionnaireDefinition('feedback_final', '1.1.0'), /Unsupported/)
+})
+
+test('WP1 orders bundles and positions without inferring historical positions', () => {
+  const bundleA = '00000000-0000-4000-8000-000000000001'
+  const bundleB = '00000000-0000-4000-8000-000000000002'
+  const make = (bundle, label, position, created) => ({
+    ...domain.migrateResearchSession(createValidSession({ bundle_id: bundle, reflection_label: label, created_at: created })),
+    bundle_position: position,
+  })
+  const sessions = [
+    make(bundleB, 'R001', 0, '2026-01-02T00:00:00Z'),
+    make(bundleA, 'R010', null, '2026-01-01T00:00:00Z'),
+    make(bundleA, 'R002', null, '2026-01-02T00:00:00Z'),
+    make(bundleA, 'R099', 2, '2026-01-02T00:00:00Z'),
+    make(bundleA, 'R100', 0, '2026-01-02T00:00:00Z'),
+  ]
+  assert.deepEqual(domain.orderResearchSessions(sessions).map(item => item.reflection_label), ['R100', 'R099', 'R002', 'R010', 'R001'])
+  const tieA = make(bundleA, 'R002', null, '2026-01-01T00:00:00Z')
+  const tieB = make(bundleB, 'R002', null, '2026-01-01T00:00:00Z')
+  const tieA2 = { ...tieA, session_id: randomUUID(), reflection_id: '00000000-0000-4000-8000-000000000001', reflection_label: 'R0002' }
+  tieA.reflection_id = '00000000-0000-4000-8000-000000000002'
+  assert.deepEqual(domain.orderResearchSessions([tieB, tieA, tieA2]).map(item => item.reflection_id), [tieA2.reflection_id, tieA.reflection_id, tieB.reflection_id])
+  const duplicate = { ...sessions[4], session_id: randomUUID(), reflection_id: randomUUID() }
+  assert.throws(() => domain.parseWorkspaceExport({ ...createValidExport([]), schema_version: '1.1.0', sessions: [...sessions, duplicate] }), /positions/)
 })
 
 test('Correction: concurrent and reused analytics attempts are rejected', () => {

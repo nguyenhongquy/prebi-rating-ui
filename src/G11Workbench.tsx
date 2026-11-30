@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
 import { createAutosaver, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
-import { brandId, createReflectionBundle, createResearchSession } from './researchContracts'
+import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly } from './researchContracts'
 import './G11Workbench.css'
 
 type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'stage' | 'revision'>
@@ -61,6 +61,7 @@ export default function G11Workbench() {
     try {
       acquired = await workspace.current.acquireEditing()
       if (!acquired) {
+        await refresh()
         setNotice('Der Arbeitsbereich ist bereits in einem anderen Fenster geöffnet. Schließen Sie dieses Fenster, bevor Sie die Bearbeitung hier fortsetzen.')
         return
       }
@@ -85,8 +86,6 @@ export default function G11Workbench() {
 
   useEffect(() => {
     void (async () => {
-      try { await refresh() }
-      catch (caught) { setError(message(caught)) }
       await takeLock()
     })()
     return () => { void workspace.current.releaseEditing() }
@@ -211,7 +210,7 @@ export default function G11Workbench() {
     finally { setBusy(false) }
   }
 
-  const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions))
+  const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions, metadata.last_exported_schema_version))
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
 
   return <AppShell workflow="G1.1 workspace">
@@ -254,6 +253,7 @@ export default function G11Workbench() {
         </section>
         {session && <section className="g11-detail">
           <h2>Reflexion {session.reflection_id}</h2>
+          {isAnalyticsReviewReadOnly(session) && <p role="status">Die historische Analyse enthält geänderten Reflexionstext und ist schreibgeschützt.</p>}
           <p>Arbeitsphase: {session.stage} · Analyse: {session.analytics_request?.state ?? 'idle'} · Feedback: {session.feedback_request?.state ?? 'idle'}</p>
           <pre>{displayReflection(session)}</pre>
           <label>Vorbereiteter Reflexionstext

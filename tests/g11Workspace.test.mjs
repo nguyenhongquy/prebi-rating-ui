@@ -23,6 +23,7 @@ const storage = {
   },
   async writeSessionsAtomically(replacements) {
     if (writeFailure) throw writeFailure
+    if (writeGate) await writeGate
     for (const entry of replacements) entries.set(entry.key, structuredClone(entry.value))
   },
   async listSessions(prefix) {
@@ -152,9 +153,9 @@ test('backup status includes every session, including new and non-selected sessi
     { session_id: 'session-one', revision: 3 },
     { session_id: 'session-two', revision: 5 },
   ]
-  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }), false)
-  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 4 }), true)
-  assert.equal(hasChangesSinceWorkspaceExport([...sessions, { session_id: 'session-three', revision: 0 }], { 'session-one': 3, 'session-two': 5 }), true)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.1.0'), false)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 4 }, '1.1.0'), true)
+  assert.equal(hasChangesSinceWorkspaceExport([...sessions, { session_id: 'session-three', revision: 0 }], { 'session-one': 3, 'session-two': 5 }, '1.1.0'), true)
 })
 
 test('synthetic autosave persists only an isolated in-memory session and preserves prepared text', async () => {
@@ -242,4 +243,101 @@ test('exclusive lock settles an in-flight save before handover', async () => {
   await releasing
   assert.equal(await second.acquireEditing(), true)
   await second.releaseEditing()
+})
+
+test('historical workspace migration is atomic, precedes recovery, and requires a new backup', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(8), crypto.randomUUID())
+  const pending = contracts.beginAnalyticsRequest(session, 'old-attempt', '2026-11-29T12:00:00.000Z')
+  const { bundle_position: _position, ...oldPending } = pending
+  const historical = { ...oldPending, schema_version: '1.0.0' }
+  const metadataKey = 'g1.1::workspace'
+  const sessionKey = `g1.1::session::${session.session_id}`
+  const { last_exported_schema_version: _version, ...oldMetadata } = await workspace.metadata()
+  await workspace.releaseEditing()
+  entries.set(sessionKey, historical)
+  entries.set(metadataKey, { ...oldMetadata, last_exported_at: '2026-11-29T12:00:00.000Z', last_exported_revisions: { [session.session_id]: historical.revision } })
+  const before = structuredClone([...entries])
+
+  writeFailure = new Error('Transaction aborted')
+  await assert.rejects(workspace.acquireEditing(), /Transaction aborted/)
+  assert.equal(workspace.canEdit, false)
+  assert.deepEqual([...entries], before)
+  writeFailure = null
+  assert.equal(await workspace.acquireEditing(), true)
+  const migrated = await workspace.load(session.session_id)
+  assert.deepEqual(migrated, { ...historical, schema_version: '1.1.0', bundle_position: null })
+  const metadata = await workspace.metadata()
+  assert.equal(metadata.last_exported_schema_version, null)
+  assert.equal(hasChangesSinceWorkspaceExport([migrated], metadata.last_exported_revisions, metadata.last_exported_schema_version), true)
+  assert.deepEqual(await workspace.recover(), ['old-attempt'])
+  assert.equal((await workspace.load(session.session_id)).analytics_request.state, 'interrupted')
+  const exported = await workspace.exportWorkspace()
+  await workspace.recordExport(exported)
+  const savedMetadata = await workspace.metadata()
+  assert.equal(savedMetadata.last_exported_schema_version, '1.1.0')
+  assert.equal(hasChangesSinceWorkspaceExport(exported.sessions, savedMetadata.last_exported_revisions, savedMetadata.last_exported_schema_version), false)
+})
+
+test('historical restore is migrated before comparing and never invents positions', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(9), crypto.randomUUID())
+  const { bundle_position: _position, ...oldSession } = session
+  const historical = {
+    kind: 'prebi_workspace_export', schema_version: '1.0.0', exported_at: '2026-11-29T12:00:00.000Z',
+    lecturer_id: 'L03', application_version: '0.1.0', sessions: [{ ...oldSession, schema_version: '1.0.0' }],
+  }
+  await assert.rejects(workspace.restore(historical, false), /ausdrücklich/)
+  assert.equal(await workspace.restore(historical, true), 'restored')
+  assert.equal((await workspace.list())[0].bundle_position, null)
+  assert.equal(await workspace.restore(historical, false), 'identical')
+  assert.equal((await workspace.exportWorkspace()).schema_version, '1.1.0')
+})
+
+test('terminal historical sessions migrate without weakening terminal protection', async () => {
+  entries.clear()
+  writeFailure = null
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session.json', import.meta.url), 'utf8'))
+  const key = `g1.1::session::${historical.session_id}`
+  entries.set(key, historical)
+  entries.set('g1.1::workspace', { lecturer_id: historical.lecturer_id, selected_session_id: historical.session_id, last_exported_at: null, last_exported_revisions: {} })
+  const workspace = new G11Workspace(storage)
+  workspaces.add(workspace)
+  assert.equal(await workspace.acquireEditing(), true)
+  const migrated = await workspace.load(historical.session_id)
+  assert.deepEqual(migrated, contracts.migrateResearchSession(historical))
+  await assert.rejects(workspace.save({ ...migrated, revision: migrated.revision + 1 }), /schreibgeschützt/)
+  assert.deepEqual(await workspace.load(historical.session_id), migrated)
+})
+
+test('invalid historical sessions block migration without changing storage', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(11), crypto.randomUUID())
+  await workspace.releaseEditing()
+  const key = `g1.1::session::${session.session_id}`
+  entries.set(key, { ...session, schema_version: '9.0.0' })
+  const before = structuredClone([...entries])
+  await assert.rejects(workspace.acquireEditing(), /Unsupported/)
+  assert.equal(workspace.canEdit, false)
+  assert.deepEqual([...entries], before)
+})
+
+test('releasing while migration is pending does not leave the workspace lock held', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(10), crypto.randomUUID())
+  await workspace.releaseEditing()
+  const { bundle_position: _position, ...oldSession } = session
+  entries.set(`g1.1::session::${session.session_id}`, { ...oldSession, schema_version: '1.0.0' })
+  let unblock
+  writeGate = new Promise(resolve => { unblock = resolve })
+  const acquiring = workspace.acquireEditing()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const releasing = workspace.releaseEditing()
+  unblock()
+  assert.equal(await acquiring, false)
+  await releasing
+  writeGate = null
+  const next = new G11Workspace(storage)
+  workspaces.add(next)
+  assert.equal(await next.acquireEditing(), true)
 })

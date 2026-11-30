@@ -4,6 +4,26 @@
 
 This document describes the frontend-owned research contracts for autonomous lecturer work across multiple reflections. The design implements M3 decisions (M3-D01–D08) for the prebi G1.1 pilot.
 
+## M6 WP1 contract evolution
+
+New research sessions and workspace exports use 1.1.0; the 1.0.0 definitions
+and examples below remain supported as historical contracts. Reflection bundles,
+ReflectionAnalytics and feedback questionnaires remain 1.0.0. A new
+`analytics_review` 1.1.0 definition describes a retrospective assessment of
+the original analytics; historical questionnaire versions are preserved.
+
+Sessions carry the original zero-based `bundle_position`, or null when unknown.
+Analytics containers carry `generation_backend_commit`, separate from schema
+provenance; historical unknown generation revisions remain null. New successful
+generation transitions require a generation revision. Verification of that
+revision against a backend response belongs to the later API integration.
+
+Migration validates historical data, preserves research history and revisions,
+and does not invent positions or provenance. Incompatible historical reviewed
+text is classified read-only and remains available. The workspace migration and
+backup lifecycle are described in [TECHNICAL_DESIGN_M4.md](./TECHNICAL_DESIGN_M4.md).
+The following contract sections describe the historical M3 1.0.0 baseline.
+
 **Key Principles:**
 - Frontend owns research contracts; backend owns analytics and feedback artifacts
 - Automatic UUID v4 identifiers; manually entered lecturer pseudonym per workspace
@@ -396,7 +416,8 @@ All artifacts use semantic versioning (SemVer):
 - **Minor:** Backward-compatible additions (optional new fields)
 - **Patch:** Documentation and clarifications (no functional changes)
 
-Initial contracts are v1.0.0; no migration framework is provided.
+The historical M3 contracts are v1.0.0. The dedicated M6 WP1 migration supports
+the coordinated session and workspace upgrade to 1.1.0.
 
 ---
 
@@ -415,7 +436,7 @@ Initial contracts are v1.0.0; no migration framework is provided.
 - **M7:** Concrete feedback artifact contract (currently unvalidated JSON)
 - **M8:** Editor/questionnaire UI
 - **M9:** Student PDF and export UI
-- **Later:** Collaboration/shared analytics, central sync, automatic migrations, empirical questionnaire validation
+- **Later:** Collaboration/shared analytics, central sync, empirical questionnaire validation
 
 ### Constraints
 - No new backend endpoints, database, or external service required
@@ -467,7 +488,8 @@ This G1.1 contract design preserves existing G1 and G1/G2 workflows:
 
 ### Migration
 
-No automatic migration framework is provided. Future migration (if needed) would require explicit M2.x work.
+M6 WP1 provides the specific validated 1.0.0-to-1.1.0 workspace migration;
+unsupported versions are rejected.
 
 ---
 

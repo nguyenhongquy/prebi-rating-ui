@@ -4,6 +4,9 @@ import {
   brandId,
   brandUUID,
   createResearchSession,
+  migrateResearchSession,
+  migrateWorkspaceExport,
+  orderResearchSessions,
   parseReflectionBundle as parseM3ReflectionBundle,
   parseResearchSession as parseM3ResearchSession,
   parseWorkspaceExport as parseM3WorkspaceExport,
@@ -25,6 +28,7 @@ export type WorkspaceMetadata = {
   selected_session_id: string | null
   last_exported_at: string | null
   last_exported_revisions: Record<string, number>
+  last_exported_schema_version: '1.0.0' | '1.1.0' | null
 }
 
 export type PersistenceState = 'unsaved' | 'saving' | 'saved' | 'failed'
@@ -56,7 +60,9 @@ function parseMetadata(value: unknown): WorkspaceMetadata {
   requireThat(value.last_exported_at === null || typeof value.last_exported_at === 'string', 'Ungültiger Exportzeitpunkt.')
   requireThat(isRecord(value.last_exported_revisions)
     && Object.values(value.last_exported_revisions).every(revision => Number.isSafeInteger(revision) && (revision as number) >= 0), 'Ungültige Exportrevisionen.')
-  return structuredClone(value) as WorkspaceMetadata
+  requireThat(value.last_exported_schema_version === undefined || value.last_exported_schema_version === null
+    || value.last_exported_schema_version === '1.0.0' || value.last_exported_schema_version === '1.1.0', 'Ungültige Exportversion.')
+  return { ...structuredClone(value), last_exported_schema_version: value.last_exported_schema_version ?? null } as WorkspaceMetadata
 }
 
 export class G11Workspace {
@@ -89,9 +95,21 @@ export class G11Workspace {
       this.closing = false
       this.ownership++
       this.writable = true
-      acquired(true)
-      await new Promise<void>(resolve => { this.releaseLock = resolve })
-      this.writable = false
+      const released = new Promise<void>(resolve => { this.releaseLock = resolve })
+      try {
+        await this.migrateStoredWorkspace()
+        if (this.closing) {
+          acquired(false)
+          return
+        }
+        acquired(true)
+        await released
+      } catch (error) {
+        acquired(false)
+        throw error
+      } finally {
+        this.writable = false
+      }
     }).then(() => {}, error => {
       this.writable = false
       acquired(false)
@@ -121,11 +139,40 @@ export class G11Workspace {
     }
   }
 
+  private async migrateStoredWorkspace(): Promise<void> {
+    const rawMetadata = await this.storage.readSession<unknown>(METADATA_KEY)
+    const entries = await this.storage.listSessions<unknown>(SESSION_PREFIX)
+    if (rawMetadata === undefined) {
+      requireThat(entries.length === 0, 'Sitzungen ohne Arbeitsbereichsmetadaten können nicht migriert werden.')
+      return
+    }
+    const metadata = parseMetadata(rawMetadata)
+    const sessions = entries.map(entry => {
+      const session = migrateResearchSession(entry.value)
+      requireThat(entry.key === this.sessionKey(session.session_id), 'Die gespeicherte Sitzungskennung stimmt nicht überein.')
+      return session
+    })
+    parseM3WorkspaceExport({
+      kind: 'prebi_workspace_export',
+      schema_version: '1.1.0',
+      exported_at: new Date(0).toISOString(),
+      lecturer_id: metadata.lecturer_id,
+      application_version: 'migration',
+      sessions,
+    })
+    if (entries.some((entry, index) => canonicalJson(entry.value) !== canonicalJson(sessions[index]))
+      && metadata.last_exported_schema_version === '1.1.0') metadata.last_exported_schema_version = null
+    const updates: Array<{ key: string; value: unknown }> = entries.flatMap((entry, index) =>
+      canonicalJson(entry.value) === canonicalJson(sessions[index]) ? [] : [{ key: entry.key, value: sessions[index] }])
+    if (canonicalJson(rawMetadata) !== canonicalJson(metadata)) updates.push({ key: METADATA_KEY, value: metadata })
+    if (updates.length) await this.storage.writeSessionsAtomically(updates)
+  }
+
   async initialize(lecturerId: string): Promise<WorkspaceMetadata> {
     identifier(lecturerId, 'Der Dozierendencode ist ungültig.')
     const saved = await this.storage.readSession<unknown>(METADATA_KEY)
     if (saved !== undefined) return parseMetadata(saved)
-    const metadata: WorkspaceMetadata = { lecturer_id: lecturerId, selected_session_id: null, last_exported_at: null, last_exported_revisions: {} }
+    const metadata: WorkspaceMetadata = { lecturer_id: lecturerId, selected_session_id: null, last_exported_at: null, last_exported_revisions: {}, last_exported_schema_version: null }
     if (this.writable) await this.storage.writeSession(METADATA_KEY, metadata)
     return metadata
   }
@@ -145,7 +192,7 @@ export class G11Workspace {
 
   async list(): Promise<ResearchSession[]> {
     const entries = await this.storage.listSessions<unknown>(SESSION_PREFIX)
-    return entries.map(entry => parseResearchSession(entry.value)).sort((a, b) => a.session_id.localeCompare(b.session_id))
+    return orderResearchSessions(entries.map(entry => parseResearchSession(entry.value)))
   }
 
   async load(sessionId: string): Promise<ResearchSession | undefined> {
@@ -170,6 +217,8 @@ export class G11Workspace {
         bundle.bundle_id,
         reflection,
         generatedId,
+        undefined,
+        index,
       ))
     }
     if (!createdSessions.length) {
@@ -180,6 +229,14 @@ export class G11Workspace {
       }
       return { session: existing, created: false }
     }
+    parseM3WorkspaceExport({
+      kind: 'prebi_workspace_export',
+      schema_version: '1.1.0',
+      exported_at: new Date(0).toISOString(),
+      lecturer_id: metadata.lecturer_id,
+      application_version: 'import',
+      sessions: [...existingSessions, ...createdSessions],
+    })
     const nextMetadata = { ...metadata, selected_session_id: createdSessions[0].session_id }
     await this.storage.writeSessionsAtomically([
       ...createdSessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
@@ -192,6 +249,7 @@ export class G11Workspace {
   save(sessionValue: ResearchSession): Promise<void> {
     this.assertWritable()
     const session = parseResearchSession(sessionValue)
+    requireThat(session.schema_version === '1.1.0', 'Historische Sitzungen müssen vor der Bearbeitung migriert werden.')
     return this.enqueueSave(session)
   }
 
@@ -267,7 +325,7 @@ export class G11Workspace {
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
     return {
       kind: 'prebi_workspace_export',
-      schema_version: '1.0.0',
+      schema_version: '1.1.0',
       exported_at: new Date().toISOString(),
       lecturer_id: brandId(metadata.lecturer_id),
       application_version: '0.1.0',
@@ -283,13 +341,14 @@ export class G11Workspace {
       ...metadata,
       last_exported_at: at,
       last_exported_revisions: Object.fromEntries(workspace.sessions.map(session => [session.session_id, session.revision])),
+      last_exported_schema_version: workspace.schema_version,
     })
   }
 
   async restore(value: unknown, confirmReplacement: boolean): Promise<'restored' | 'identical'> {
     this.assertWritable()
     await this.flush()
-    const workspace = parseWorkspaceExport(value)
+    const workspace = migrateWorkspaceExport(value)
     const existing = await this.list()
     const sortSessions = (sessions: ResearchSession[]) => [...sessions].sort((a, b) => a.session_id.localeCompare(b.session_id))
     if (existing.length && canonicalJson(sortSessions(existing)) === canonicalJson(sortSessions(workspace.sessions))) return 'identical'
@@ -299,6 +358,7 @@ export class G11Workspace {
       selected_session_id: workspace.sessions[0]?.session_id ?? null,
       last_exported_at: null,
       last_exported_revisions: {},
+      last_exported_schema_version: null,
     }
     await this.storage.replaceSessions(G11_PREFIX, [
       { key: METADATA_KEY, value: metadata },
@@ -324,8 +384,10 @@ export function parseWorkspaceExport(value: unknown): WorkspaceExport {
 export function hasChangesSinceWorkspaceExport(
   sessions: Pick<ResearchSession, 'session_id' | 'revision'>[],
   exportedRevisions: Record<string, number>,
+  exportedSchemaVersion: WorkspaceMetadata['last_exported_schema_version'],
 ): boolean {
-  return sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
+  return exportedSchemaVersion !== '1.1.0'
+    || sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
 }
 
 export function createAutosaver(workspace: Pick<G11Workspace, 'markUnsaved' | 'save' | 'flush' | 'retry'>, delay = 500) {
