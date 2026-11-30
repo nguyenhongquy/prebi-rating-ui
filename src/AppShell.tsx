@@ -16,13 +16,39 @@ export function AppShell({ workflow, context, children }: {
   const g1 = workflow === 'G1 generation'
   const g11 = workflow === 'G1.1 workspace'
   const preparation = workflow === 'G1.1 preparation'
+  const lecturerArea = lecturer || g1 || g11 || preparation || workflow === 'Lecturer review'
+  const expertEvaluation = workflow === 'Pairwise evaluation' || workflow === 'Expert evaluation'
+  const title = preparation ? 'Reflexionen vorbereiten'
+    : g11 ? 'G1.1 Forschungsarbeitsbereich'
+      : g1 ? 'G1 Feedback erstellen'
+        : lecturer ? lecturerApi ? 'Lokale API-Integration' : 'Dozierenden-Demo'
+          : workflow === 'Pairwise evaluation' ? 'PReBi Expertenevaluation'
+            : workflow === 'Expert evaluation' ? 'Expertenbewertung'
+              : 'Feedbackprüfung'
   return <div className="rating-shell">
     <header className="app-header">
       <div className="app-identity">
         <img className="institution-logo" src={`${import.meta.env.BASE_URL}ph-ludwigsburg-logo.png`} alt="Pädagogische Hochschule Ludwigsburg" />
         <div className="app-name"><ProjectLogo /></div>
       </div>
-      <div className="app-context"><strong>{preparation ? 'Reflexionen vorbereiten' : g11 ? 'G1.1 Forschungsarbeitsbereich' : g1 ? 'G1 Feedback erstellen' : lecturer ? lecturerApi ? 'Lokale API-Integration' : 'Dozierenden-Demo' : workflow === 'Pairwise evaluation' ? 'PReBi Expertenevaluation' : workflow === 'Expert evaluation' ? 'Expertenbewertung' : 'Feedbackprüfung'}</strong>{context}<nav className="workflow-navigation" aria-label="Arbeitsbereich">{lecturer ? <a href={lecturerApi ? '?workflow=lecturer&source=api' : '?workflow=lecturer'} aria-current="page">Feedback erstellen ({lecturerApi ? 'API-Test' : 'Demo'})</a> : <><a href="?workflow=pairwise" aria-current={workflow === 'Pairwise evaluation' ? 'page' : undefined}>Expertenevaluation</a><a href="?workflow=review" aria-current={workflow === 'Lecturer review' ? 'page' : undefined}>Feedbackprüfung</a><a href="?workflow=g1" aria-current={g1 ? 'page' : undefined}>G1 Feedback erstellen</a><a href="?workflow=preparation" aria-current={preparation ? 'page' : undefined}>Reflexionen vorbereiten</a><a href="?workflow=g1.1" aria-current={g11 ? 'page' : undefined}>G1.1 Arbeitsbereich</a></>}</nav></div>
+      <div className="app-context">
+        <div className="app-context-summary"><strong>{title}</strong>{context}</div>
+        <div className="application-navigation">
+          <nav className="user-area-navigation" aria-label="Benutzerbereich">
+            <a href="?workflow=pairwise" aria-current={!lecturerArea ? 'page' : undefined}>Experten</a>
+            <a href="?workflow=preparation" aria-current={lecturerArea ? 'page' : undefined}>Dozierende</a>
+          </nav>
+          <nav className="workflow-navigation" aria-label={lecturerArea ? 'Dozierenden-Arbeitsbereich' : 'Experten-Arbeitsbereich'}>
+            {lecturerArea
+              ? <>
+                <a href="?workflow=preparation" aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>
+                <a href="?workflow=g1.1" aria-current={g11 ? 'page' : undefined}>Feedback</a>
+                <button type="button" disabled title="Wird mit M9 verfügbar">Export <small>in Entwicklung</small></button>
+              </>
+              : <a href="?workflow=pairwise" aria-current={expertEvaluation ? 'page' : undefined}>Expertenevaluation</a>}
+          </nav>
+        </div>
+      </div>
     </header>
     {children}
   </div>
