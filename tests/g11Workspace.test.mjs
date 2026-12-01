@@ -12,11 +12,14 @@ let writeFailure = null
 let replaceFailure = null
 let held = false
 let writeGate = null
+let onWriteStart = null
 const workspaces = new Set()
 
 const storage = {
   async readSession(key) { return structuredClone(entries.get(key)) },
   async writeSession(key, value) {
+    onWriteStart?.()
+    onWriteStart = null
     if (writeFailure) throw writeFailure
     if (writeGate) await writeGate
     entries.set(key, structuredClone(value))
@@ -64,6 +67,7 @@ afterEach(async () => {
   await Promise.all([...workspaces].map(workspace => workspace.releaseEditing()))
   workspaces.clear()
   writeGate = null
+  onWriteStart = null
 })
 
 function bundle(index) {
@@ -187,7 +191,8 @@ test('failed writes retain pending M3 snapshots and can retry', async () => {
   autosaver.schedule(changed)
   writeFailure = new Error('QuotaExceededError')
   await assert.rejects(autosaver.flush(), /QuotaExceededError/)
-  assert.equal((await workspace.load(session.session_id)).revision, 0)
+  assert.equal((await workspace.load(session.session_id)).revision, 1)
+  assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 0)
   writeFailure = null
   await autosaver.retry(session.session_id)
   assert.equal((await workspace.load(session.session_id)).revision, 1)
@@ -340,4 +345,66 @@ test('releasing while migration is pending does not leave the workspace lock hel
   const next = new G11Workspace(storage)
   workspaces.add(next)
   assert.equal(await next.acquireEditing(), true)
+})
+
+test('older save completion cannot report the newer applied snapshot as saved', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(12), crypto.randomUUID())
+  let releaseFirst
+  let markFirstWriteStarted
+  const firstWriteStarted = new Promise(resolve => { markFirstWriteStarted = resolve })
+  onWriteStart = markFirstWriteStarted
+  writeGate = new Promise(resolve => { releaseFirst = resolve })
+  const first = { ...session, revision: 1, updated_at: '2026-11-29T12:00:10.000Z' }
+  const second = { ...first, revision: 2, updated_at: '2026-11-29T12:00:11.000Z' }
+  const savingFirst = workspace.save(first)
+  await firstWriteStarted
+  let releaseSecond
+  writeGate = new Promise(resolve => { releaseSecond = resolve })
+  const savingSecond = workspace.save(second)
+  releaseFirst()
+  await savingFirst
+  assert.equal(workspace.persistenceState(session.session_id), 'saving')
+  releaseSecond()
+  await savingSecond
+  writeGate = null
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
+  assert.equal((await workspace.load(session.session_id)).revision, 2)
+})
+
+test('ordinary flush does not silently retry a known failed write', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(13), crypto.randomUUID())
+  const autosaver = createAutosaver(workspace, 50)
+  const changed = { ...session, revision: 1, updated_at: '2026-11-29T12:00:12.000Z' }
+  autosaver.schedule(changed)
+  writeFailure = new Error('QuotaExceededError')
+  await assert.rejects(autosaver.flush(), /QuotaExceededError/)
+  writeFailure = null
+  await assert.rejects(workspace.flush(), /ausdrückliche Speicherwiederholung/)
+  assert.equal((await workspace.load(session.session_id)).revision, 1)
+  assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 0)
+  await autosaver.retry(session.session_id)
+  assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 1)
+})
+
+test('emergency export includes non-selected unsaved snapshots and rejects equal-revision content conflicts', async () => {
+  const workspace = await newWorkspace()
+  const multi = contracts.createReflectionBundle([
+    { reflection_label: 'R001', prepared_text: 'Selected synthetic reflection.' },
+    { reflection_label: 'R002', prepared_text: 'Non-selected synthetic reflection.' },
+  ])
+  const imported = await workspace.importBundle(multi, crypto.randomUUID())
+  const sessions = await workspace.list()
+  const nonSelected = sessions.find(item => item.session_id !== imported.session.session_id)
+  const unsaved = { ...nonSelected, revision: 1, updated_at: '2026-11-29T12:00:13.000Z' }
+  workspace.markUnsaved(unsaved.session_id, unsaved)
+  await assert.rejects(workspace.exportWorkspace(), /geplante/)
+  const emergency = await workspace.exportWorkspace([], true)
+  assert.equal(emergency.sessions.find(item => item.session_id === unsaved.session_id).revision, 1)
+  assert.equal(emergency.sessions.length, 2)
+
+  const stored = await workspace.load(imported.session.session_id)
+  workspace.markUnsaved(imported.session.session_id, { ...stored, updated_at: '2026-11-29T12:00:14.000Z' })
+  await assert.rejects(workspace.exportWorkspace([], true), /Gleich revisionierte Arbeitsstände/)
 })

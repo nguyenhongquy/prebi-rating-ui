@@ -1,16 +1,28 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
 import { createAutosaver, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
 import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly } from './researchContracts'
 import './G11Workbench.css'
 
-type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'stage' | 'revision'>
+type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'stage' | 'revision'> & {
+  analyticsRequestState: NonNullable<ResearchSession['analytics_request']>['state']
+  persistenceState: PersistenceState
+}
 
 const stateLabels: Record<PersistenceState, string> = {
   unsaved: 'Änderungen noch nicht gespeichert',
   saving: 'Änderungen werden gespeichert',
   saved: 'Lokal gespeichert',
   failed: 'Speichern fehlgeschlagen',
+}
+
+const requestStateLabels: Record<NonNullable<ResearchSession['analytics_request']>['state'], string> = {
+  idle: 'Nicht angefragt',
+  pending: 'Ausstehend',
+  succeeded: 'Erfolgreich',
+  failed: 'Fehlgeschlagen',
+  interrupted: 'Unterbrochen',
 }
 
 function message(error: unknown) {
@@ -23,12 +35,26 @@ function displayReflection(session: ResearchSession) {
 
 export default function G11Workbench() {
   const statuses = useRef(new Map<string, PersistenceState>())
+  const [persistenceBySession, setPersistenceBySession] = useState<Record<string, PersistenceState>>({})
+  const [generationProgress, setGenerationProgress] = useState<GenerationProgress>({
+    running: false, paused: false, queueSessionIds: [], currentSessionId: null, completed: [], exclusions: {}, message: '',
+  })
+  const [consent, setConsent] = useState(false)
+  const consentRef = useRef(false)
+  const [batchSelection, setBatchSelection] = useState<string[]>([])
+  const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
+  const selectedId = useRef<string | null>(null)
   const workspace = useRef(new G11Workspace(undefined, (id, state) => {
     statuses.current.set(id, state)
+    setPersistenceBySession(Object.fromEntries(statuses.current))
     if (selectedId.current === id) setSaveState(state)
+    if (workspace.current?.generationActive) void refresh().catch(error => setError(message(error)))
   }))
   const autosaver = useRef(createAutosaver(workspace.current))
-  const selectedId = useRef<string | null>(null)
+  const coordinator = useRef(new AnalyticsGenerationCoordinator(workspace.current, {
+    hasConsent: () => consentRef.current,
+    onChange: setGenerationProgress,
+  }))
   const [metadata, setMetadata] = useState<Awaited<ReturnType<G11Workspace['metadata']>>>()
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [session, setSession] = useState<ResearchSession | null>(null)
@@ -46,13 +72,32 @@ export default function G11Workbench() {
     setMetadata(meta)
     if (!meta) return
     setLecturerId(meta.lecturer_id)
-    const summaries = (await workspace.current.list()).map(({ session_id, reflection_id, stage, revision }) => ({ session_id, reflection_id, stage, revision }))
+    const summaries = (await workspace.current.listApplied()).map(({ session_id, reflection_id, stage, revision, analytics_request }) => ({
+      session_id,
+      reflection_id,
+      stage,
+      revision,
+      analyticsRequestState: analytics_request?.state ?? 'idle',
+      persistenceState: workspace.current.persistenceState(session_id),
+    }))
     setSessions(summaries)
     const id = selected === undefined ? selectedId.current ?? meta.selected_session_id : selected
     selectedId.current = id
     setSession(id ? await workspace.current.load(id) ?? null : null)
-    setSaveState(id ? statuses.current.get(id) ?? 'saved' : 'saved')
+    setSaveState(id ? workspace.current.persistenceState(id) : 'saved')
   }
+
+  useEffect(() => {
+    let active = true
+    if (!session) {
+      setSelectedEligibility(null)
+      return () => { active = false }
+    }
+    void coordinator.current.eligibility(session.session_id).then(value => {
+      if (active) setSelectedEligibility(value)
+    })
+    return () => { active = false }
+  }, [session?.session_id, consent, writable, saveState, persistenceBySession])
 
   async function takeLock() {
     setWritable(false)
@@ -133,15 +178,58 @@ export default function G11Workbench() {
     finally { setBusy(false) }
   }
 
-  async function saveNow() {
-    setBusy(true)
+  function changeConsent(value: boolean) {
+    consentRef.current = value
+    setConsent(value)
+  }
+
+  function toggleBatchSelection(sessionId: string) {
+    setBatchSelection(current => current.includes(sessionId)
+      ? current.filter(id => id !== sessionId)
+      : [...current, sessionId])
+  }
+
+  async function startIndividualGeneration(retry = false) {
+    if (!session) return
+    setError('')
     try {
-      await autosaver.current.flush()
-      setSaveState('saved')
-      setError('')
+      if (retry) await coordinator.current.retryGeneration(session.session_id)
+      else await coordinator.current.startIndividual(session.session_id)
       await refresh()
-    } catch (caught) { setError(message(caught)) }
-    finally { setBusy(false) }
+    } catch (caught) {
+      setError(message(caught))
+    }
+  }
+
+  async function startBatchGeneration() {
+    setError('')
+    try {
+      await coordinator.current.startBatch(batchSelection)
+      await refresh()
+    } catch (caught) {
+      setError(message(caught))
+    }
+  }
+
+  async function resumeGeneration() {
+    setError('')
+    try {
+      await coordinator.current.resume()
+      await refresh()
+    } catch (caught) {
+      setError(message(caught))
+    }
+  }
+
+  async function retrySessionSave(sessionId: string) {
+    setError('')
+    try {
+      await autosaver.current.retry(sessionId)
+      await refresh()
+      setNotice('Der exakte gespeicherte Arbeitsstand wurde erneut gesichert. Eine Analyseanfrage wird nicht automatisch gestartet; setzen Sie die Warteschlange ausdrücklich fort.')
+    } catch (caught) {
+      setError(message(caught))
+    }
   }
 
   async function exportWorkspace(emergency = false) {
@@ -150,7 +238,7 @@ export default function G11Workbench() {
     try {
       try { await autosaver.current.flush() }
       catch (caught) { if (!emergency) throw caught }
-      const exported = parseWorkspaceExport(await workspace.current.exportWorkspace(session ? [session] : [], emergency))
+      const exported = parseWorkspaceExport(await workspace.current.exportWorkspace([], emergency))
       downloadJson(exported)
       await workspace.current.recordExport(exported)
       await refresh()
@@ -212,6 +300,19 @@ export default function G11Workbench() {
 
   const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions, metadata.last_exported_schema_version))
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
+  const workspaceSaveState = workspace.current.workspacePersistenceState(sessions.map(item => item.session_id))
+  const generationExclusions = Object.entries(generationProgress.exclusions).map(([id, reason]) => ({
+    id,
+    reflectionId: sessions.find(item => item.session_id === id)?.reflection_id ?? id,
+    reason,
+  }))
+  const generationStateLabel = (item: SessionSummary) => {
+    if (generationProgress.queueSessionIds.includes(item.session_id)
+      && !generationProgress.completed.includes(item.session_id)
+      && item.session_id !== generationProgress.currentSessionId) return 'Wartend'
+    if (item.session_id === generationProgress.currentSessionId && generationProgress.running) return 'Ausstehend'
+    return requestStateLabels[item.analyticsRequestState]
+  }
 
   return <AppShell workflow="G1.1 workspace">
     <main className="g11-workspace">
@@ -231,10 +332,10 @@ export default function G11Workbench() {
       {metadata && <>
         <section className="g11-actions" aria-label="Arbeitsbereich verwalten">
           <label>Dozierendenpseudonym <input value={metadata.lecturer_id} readOnly /></label>
-          <button disabled={!writable || busy} onClick={() => bundleInput.current?.click()}>Reflexionspaket importieren</button>
+          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => bundleInput.current?.click()}>Reflexionspaket importieren</button>
           <input ref={bundleInput} hidden type="file" accept="application/json,.json" onChange={event => void importBundle(event)} />
           <button disabled={!writable || busy} onClick={() => void exportWorkspace()}>Arbeitsstand exportieren</button>
-          <button disabled={!writable || busy} onClick={() => restoreInput.current?.click()}>Arbeitsstand wiederherstellen</button>
+          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => restoreInput.current?.click()}>Arbeitsstand wiederherstellen</button>
           <input ref={restoreInput} hidden type="file" accept="application/json,.json" onChange={event => void restoreWorkspace(event)} />
           <span>{changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'} · {latestExport} · Externe Sicherung nicht überprüft</span>
         </section>
@@ -246,7 +347,72 @@ export default function G11Workbench() {
               {sessions.map(item => <option key={item.session_id} value={item.session_id}>{item.reflection_id} · {item.stage} · Revision {item.revision}</option>)}
             </select></label>
             : <p>Noch keine vorbereiteten Reflexionen importiert.</p>}
+          {sessions.length > 0 && <fieldset className="g11-session-list">
+            <legend>Reflexionen für die sequenzielle Analyse auswählen</legend>
+            {sessions.map(item => <label key={item.session_id} className="g11-session-choice">
+              <input
+                type="checkbox"
+                checked={batchSelection.includes(item.session_id)}
+                onChange={() => toggleBatchSelection(item.session_id)}
+                disabled={!writable || busy}
+              />
+              <span>
+                {item.reflection_id} · {item.stage} · Analyse {generationStateLabel(item)} · {stateLabels[persistenceBySession[item.session_id] ?? item.persistenceState]}
+              </span>
+            </label>)}
+            <button disabled={!writable || !consent || !batchSelection.length || generationProgress.running || coordinator.current.snapshot().paused} onClick={() => void startBatchGeneration()}>
+              Ausgewählte Reflexionen nacheinander analysieren
+            </button>
+          </fieldset>}
         </section>
+        <section aria-label="Analytikgenerierung">
+          <h2>Analytikgenerierung</h2>
+          <label className="g11-consent">
+            <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} />
+            Ich stimme der externen Verarbeitung der ausgewählten vorbereiteten Reflexionstexte durch den Analysedienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+          </label>
+          <p>Es werden nur Reflexionskennung und der unveränderte vorbereitete Text übertragen. Anfragen laufen einzeln und nacheinander; nach einem Neustart wird nichts automatisch erneut gesendet.</p>
+          {session && <div>
+            <p>Reflexion {session.reflection_id}: {requestStateLabels[session.analytics_request?.state ?? 'idle']} · {selectedEligibility?.eligible ? 'generierungsfähig' : selectedEligibility?.reason ?? 'Prüfung läuft'}</p>
+            <button
+              disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused}
+              onClick={() => void startIndividualGeneration(session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted')}
+            >
+              {session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted'
+                ? 'Fehlgeschlagene Analyse ausdrücklich erneut versuchen'
+                : 'Analyse für diese Reflexion starten'}
+            </button>
+          </div>}
+          {(generationProgress.running || generationProgress.paused || generationProgress.queueSessionIds.length > 0) && <div className="g11-generation-progress" role="status" aria-live="polite">
+            <p>
+              Warteschlange: {generationProgress.completed.length}/{generationProgress.queueSessionIds.length} abgeschlossen
+              {generationProgress.currentSessionId
+                ? ` · Aktiv: ${sessions.find(item => item.session_id === generationProgress.currentSessionId)?.reflection_id ?? generationProgress.currentSessionId}`
+                : ''}
+              {generationProgress.paused ? ' · angehalten' : ''}
+            </p>
+            <p>{generationProgress.message}</p>
+            {generationProgress.running && <button onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
+            {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
+          </div>}
+          {generationExclusions.length > 0 && <div role="status">
+            <h3>Nicht generiert</h3>
+            <ul>{generationExclusions.map(item => <li key={item.id}>{item.reflectionId}: {item.reason}</li>)}</ul>
+          </div>}
+        </section>
+        {workspaceSaveState !== 'saved' && <section className="g11-warning" role="status" aria-live="polite">
+          <h2>Speicherstatus des Arbeitsbereichs: {stateLabels[workspaceSaveState]}</h2>
+          <ul>
+            {sessions.filter(item => (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved').map(item => {
+              const status = persistenceBySession[item.session_id] ?? item.persistenceState
+              return <li key={item.session_id}>
+                {item.reflection_id}: {stateLabels[status]}
+                {status === 'failed' && <button onClick={() => void retrySessionSave(item.session_id)}>Exakten Stand erneut speichern</button>}
+              </li>
+            })}
+          </ul>
+          <p>Speichern und erneutes Generieren sind getrennte Aktionen. Eine Speicherwiederholung sendet keine Anfrage.</p>
+        </section>}
         <section className="g11-actions" aria-label="Autosave testen">
           <button disabled={!writable || busy} onClick={() => void testSyntheticAutosave()}>Synthetischen Autosave testen</button>
           <small>Testet das Speichern mit einer isolierten synthetischen Sitzung im Arbeitsspeicher. Es werden keine Forschungsdaten verändert.</small>
@@ -254,7 +420,7 @@ export default function G11Workbench() {
         {session && <section className="g11-detail">
           <h2>Reflexion {session.reflection_id}</h2>
           {isAnalyticsReviewReadOnly(session) && <p role="status">Die historische Analyse enthält geänderten Reflexionstext und ist schreibgeschützt.</p>}
-          <p>Arbeitsphase: {session.stage} · Analyse: {session.analytics_request?.state ?? 'idle'} · Feedback: {session.feedback_request?.state ?? 'idle'}</p>
+          <p>Arbeitsphase: {session.stage} · Analyse: {requestStateLabels[session.analytics_request?.state ?? 'idle']} · Feedback: {session.feedback_request?.state ?? 'idle'}</p>
           <pre>{displayReflection(session)}</pre>
           <label>Vorbereiteter Reflexionstext
             <textarea value={session.prepared_text} readOnly />
@@ -263,12 +429,12 @@ export default function G11Workbench() {
             <textarea value={typeof session.feedback?.draft === 'string' ? session.feedback.draft : session.feedback?.draft ? JSON.stringify(session.feedback.draft, null, 2) : typeof session.feedback?.original === 'string' ? session.feedback.original : session.feedback?.original ? JSON.stringify(session.feedback.original, null, 2) : ''} readOnly />
           </label>
           <p role="status">{stateLabels[saveState]}</p>
-          {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void saveNow()}>Speichern erneut versuchen</button>}
+          {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
         </section>}
       </>}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="g11-error" role="alert">{error}</p>}
-      {saveState === 'failed' && <button onClick={() => void exportWorkspace(true)}>Notexport mit aktuellem Arbeitsspeicherstand</button>}
+      {workspaceSaveState !== 'saved' && <button disabled={busy} onClick={() => void exportWorkspace(true)}>Notexport aller betroffenen Arbeitsstände</button>}
     </main>
   </AppShell>
 }

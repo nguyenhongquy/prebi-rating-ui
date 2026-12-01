@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import test, { afterEach } from 'node:test'
+
+const require = createRequire(import.meta.url)
+const modulePath = process.env.PREBI_G11_WORKSPACE_MODULE
+const compiledLocalModule = `${modulePath.slice(0, modulePath.lastIndexOf('/') + 1)}localSessions.js`
+const entries = new Map()
+const workspaces = new Set()
+let writeFailure
+let failWriteWhen
+let held = false
+
+const storage = {
+  async readSession(key) { return structuredClone(entries.get(key)) },
+  async writeSession(key, value) {
+    if (failWriteWhen?.(key, value)) {
+      failWriteWhen = undefined
+      throw writeFailure ?? new Error('Synthetic quota failure')
+    }
+    entries.set(key, structuredClone(value))
+  },
+  async writeSessionsAtomically(replacements) {
+    for (const entry of replacements) entries.set(entry.key, structuredClone(entry.value))
+  },
+  async listSessions(prefix) {
+    return [...entries].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value: structuredClone(value) }))
+  },
+  async replaceSessions(prefix, replacements) {
+    const next = new Map([...entries].filter(([key]) => !key.startsWith(prefix)))
+    for (const entry of replacements) next.set(entry.key, structuredClone(entry.value))
+    entries.clear()
+    for (const [key, value] of next) entries.set(key, value)
+  },
+}
+
+require.cache[compiledLocalModule] = {
+  id: compiledLocalModule, filename: compiledLocalModule, loaded: true,
+  exports: {
+    readSession: storage.readSession,
+    writeSession: storage.writeSession,
+    writeSessionsAtomically: storage.writeSessionsAtomically,
+    listSessions: storage.listSessions,
+    replaceSessions: storage.replaceSessions,
+  },
+}
+
+const { G11Workspace } = require(modulePath)
+const { AnalyticsApiError } = require(process.env.PREBI_ANALYTICS_API_MODULE)
+const { AnalyticsGenerationCoordinator } = require(process.env.PREBI_ANALYTICS_GENERATION_MODULE)
+const contracts = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE)
+
+const locks = {
+  async request(_name, _options, callback) {
+    if (held) return callback(null)
+    held = true
+    try { return await callback({}) }
+    finally { held = false }
+  },
+}
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks } })
+
+afterEach(async () => {
+  await Promise.all([...workspaces].map(workspace => workspace.releaseEditing()))
+  workspaces.clear()
+  entries.clear()
+  writeFailure = undefined
+  failWriteWhen = undefined
+})
+
+function artifact(documentId, text) {
+  return {
+    document_id: documentId,
+    original_text: text,
+    document_text: text,
+    segments: [{
+      scope: 'in_scope',
+      scope_confidence: 'confirmed',
+      scope_explanation: null,
+      boundary_uncertainty: null,
+      process_labels: [{ label: 'SW', source: 'llm', confidence: 'confirmed', explanation: null }],
+      segment_id: 's1',
+      text,
+      char_offset_start: 0,
+      char_offset_end: Array.from(text).length,
+      order: 0,
+      edit_history: [],
+    }],
+    state: 'original',
+    metadata: {
+      schema_version: '1.0.0',
+      codebook_version: '0.1.0',
+      prompt_version: '1.1.0',
+      model_identifier: 'synthetic-model',
+      analysis_timestamp: '2026-11-30T12:00:00.000Z',
+    },
+    next_segment_number: 2,
+  }
+}
+
+function generated(documentId, text) {
+  return { artifact: artifact(documentId, text), generationBackendCommit: 'b'.repeat(40) }
+}
+
+async function setupWorkspace(texts = ['Synthetic reflection one.', 'Synthetic reflection two.']) {
+  entries.clear()
+  const workspace = new G11Workspace(storage)
+  workspaces.add(workspace)
+  assert.equal(await workspace.acquireEditing(), true)
+  await workspace.initialize('synthetic-lecturer')
+  const bundle = contracts.createReflectionBundle(
+    texts.map((prepared_text, index) => ({ reflection_label: `R${String(index + 1).padStart(3, '0')}`, prepared_text })),
+    undefined,
+    '2026-11-30T12:00:00.000Z',
+  )
+  const imported = await workspace.importBundle(bundle, crypto.randomUUID())
+  return { workspace, sessions: await workspace.list(), imported }
+}
+
+function coordinator(workspace, generate, consent = () => true) {
+  return new AnalyticsGenerationCoordinator(workspace, { generate, hasConsent: consent })
+}
+
+async function waitFor(predicate) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (await predicate()) return
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  throw new Error('Timed out waiting for synthetic asynchronous operation.')
+}
+
+test('batch orders selected sessions by bundle order and persists pending/outcomes before advancing', async () => {
+  const { workspace, sessions } = await setupWorkspace()
+  const requestOrder = []
+  let active = 0
+  let maximumActive = 0
+  const generate = async (id, text) => {
+    active++
+    maximumActive = Math.max(maximumActive, active)
+    requestOrder.push(id)
+    const current = await workspace.load(sessions.find(item => item.reflection_id === id).session_id)
+    assert.equal(current.analytics_request.state, 'pending')
+    if (requestOrder.length > 1) {
+      const previous = await workspace.load(sessions.find(item => item.reflection_id === requestOrder[0]).session_id)
+      assert.equal(previous.analytics_request.state, 'succeeded')
+    }
+    active--
+    return generated(id, text)
+  }
+  const service = coordinator(workspace, generate)
+  await service.startBatch(sessions.map(item => item.session_id).reverse())
+  assert.deepEqual(requestOrder, sessions.map(item => item.reflection_id))
+  assert.equal(maximumActive, 1)
+  for (const item of sessions) {
+    const saved = await workspace.load(item.session_id)
+    assert.equal(saved.analytics_request.state, 'succeeded')
+    assert.equal(saved.analytics.generation_backend_commit, 'b'.repeat(40))
+    assert.equal(saved.analytics.source_schema_version, '1.0.0')
+    assert.equal(saved.analytics.original.original_text, saved.prepared_text)
+  }
+  await service.startIndividual(sessions[0].session_id)
+  assert.equal(requestOrder.length, 2)
+})
+
+test('pending-save failure sends no request; explicit exact save retry and continuation dispatch once', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic pending failure.'])
+  const sessionId = sessions[0].session_id
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) })
+  writeFailure = new Error('QuotaExceededError')
+  failWriteWhen = key => key === `g1.1::session::${sessionId}`
+  await service.startIndividual(sessionId)
+  assert.equal(calls, 0)
+  assert.equal(workspace.persistenceState(sessionId), 'failed')
+  const failedSnapshot = await workspace.load(sessionId)
+  assert.equal(failedSnapshot.analytics_request.state, 'pending')
+  const attempt = failedSnapshot.analytics_request.attempt_id
+  writeFailure = undefined
+  await workspace.retry(sessionId)
+  assert.equal((await workspace.load(sessionId)).analytics_request.attempt_id, attempt)
+  assert.equal(calls, 0)
+  await service.resume()
+  assert.equal(calls, 1)
+  assert.equal((await workspace.load(sessionId)).analytics_request.state, 'succeeded')
+})
+
+test('outcome-save failure retains complete result and exact retry does not regenerate or transition again', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic outcome failure.'])
+  const sessionId = sessions[0].session_id
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) })
+  writeFailure = new Error('QuotaExceededError')
+  failWriteWhen = (key, value) => key === `g1.1::session::${sessionId}` && value.analytics_request?.state === 'succeeded'
+  await service.startIndividual(sessionId)
+  const inMemory = await workspace.load(sessionId)
+  assert.equal(calls, 1)
+  assert.equal(inMemory.analytics_request.state, 'succeeded')
+  assert.equal(inMemory.analytics.original.original_text, inMemory.prepared_text)
+  const exactSnapshot = structuredClone(inMemory)
+  writeFailure = undefined
+  await workspace.retry(sessionId)
+  assert.deepEqual(await workspace.load(sessionId), exactSnapshot)
+  assert.equal(calls, 1)
+  await service.resume()
+  assert.equal(calls, 1)
+  assert.equal((await workspace.load(sessionId)).events.filter(event => event.type === 'analytics_succeeded').length, 1)
+})
+
+test('cooperative pause finishes active outcome, then explicit resume continues sequentially', async () => {
+  const { workspace, sessions } = await setupWorkspace()
+  let finishFirst
+  let calls = 0
+  const service = coordinator(workspace, (id, text) => {
+    calls++
+    if (calls === 1) return new Promise(resolve => { finishFirst = () => resolve(generated(id, text)) })
+    return Promise.resolve(generated(id, text))
+  })
+  const started = service.startBatch(sessions.map(item => item.session_id))
+  await waitFor(() => Boolean(finishFirst))
+  service.pause()
+  finishFirst()
+  await started
+  assert.equal(calls, 1)
+  assert.equal((await workspace.load(sessions[0].session_id)).analytics_request.state, 'succeeded')
+  assert.equal((await workspace.load(sessions[1].session_id)).analytics_request.state, 'idle')
+  assert.equal(service.snapshot().paused, true)
+  await service.resume()
+  assert.equal(calls, 2)
+  assert.equal((await workspace.load(sessions[1].session_id)).analytics_request.state, 'succeeded')
+})
+
+test('reflection-specific errors continue; systemic errors pause without automatic retry', async () => {
+  const { workspace, sessions } = await setupWorkspace()
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => {
+    calls++
+    if (calls === 1) throw new AnalyticsApiError('invalid_analytics', 'continue', 'Invalid synthetic output.')
+    return generated(id, text)
+  })
+  await service.startBatch(sessions.map(item => item.session_id))
+  assert.equal(calls, 2)
+  assert.equal((await workspace.load(sessions[0].session_id)).analytics_request.state, 'failed')
+  assert.equal((await workspace.load(sessions[1].session_id)).analytics_request.state, 'succeeded')
+
+  await workspace.releaseEditing()
+  const secondWorkspace = await setupWorkspace()
+  let systemicCalls = 0
+  const paused = coordinator(secondWorkspace.workspace, async (id, text) => {
+    systemicCalls++
+    if (systemicCalls === 1) throw new AnalyticsApiError('credentials_unavailable', 'pause', 'Credentials unavailable.')
+    return generated(id, text)
+  })
+  await paused.startBatch(secondWorkspace.sessions.map(item => item.session_id))
+  assert.equal(systemicCalls, 1)
+  assert.equal(paused.snapshot().paused, true)
+  await paused.resume()
+  assert.equal(systemicCalls, 2)
+  assert.equal((await secondWorkspace.workspace.load(secondWorkspace.sessions[0].session_id)).analytics_attempt_ids.length, 1)
+  assert.equal((await secondWorkspace.workspace.load(secondWorkspace.sessions[1].session_id)).analytics_request.state, 'succeeded')
+})
+
+test('consent is rechecked after the pending barrier and before dispatch', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic consent guard.'])
+  let consent = true
+  let unblockWrite
+  let pendingWriteStarted = false
+  const writeGate = new Promise(resolve => { unblockWrite = resolve })
+  const originalWrite = storage.writeSession
+  storage.writeSession = async (key, value) => {
+    if (key === `g1.1::session::${sessions[0].session_id}` && value.analytics_request?.state === 'pending') {
+      pendingWriteStarted = true
+      await writeGate
+    }
+    return originalWrite(key, value)
+  }
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) }, () => consent)
+  const starting = service.startIndividual(sessions[0].session_id)
+  await waitFor(() => pendingWriteStarted)
+  consent = false
+  unblockWrite()
+  await starting
+  storage.writeSession = originalWrite
+  assert.equal(calls, 0)
+  assert.equal((await workspace.load(sessions[0].session_id)).analytics_request.state, 'interrupted')
+})
+
+test('workspace replacement is blocked during generation; stale outcomes cannot mutate after ownership release', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic stale response.'])
+  let resolveGeneration
+  let calls = 0
+  const service = coordinator(workspace, (id, text) => {
+    calls++
+    return new Promise(resolve => { resolveGeneration = () => resolve(generated(id, text)) })
+  })
+  const starting = service.startIndividual(sessions[0].session_id)
+  await waitFor(() => Boolean(resolveGeneration))
+  await assert.rejects(workspace.importBundle(
+    contracts.createReflectionBundle([{ reflection_label: 'R001', prepared_text: 'Other.' }]),
+    crypto.randomUUID(),
+  ), /Analysewarteschlange/)
+  const exportedWorkspace = await workspace.exportWorkspace()
+  await assert.rejects(workspace.restore(exportedWorkspace, true), /Analysewarteschlange/)
+  await workspace.releaseEditing()
+  resolveGeneration()
+  await starting
+  assert.equal(calls, 1)
+  assert.equal((await storage.readSession(`g1.1::session::${sessions[0].session_id}`)).analytics_request.state, 'pending')
+
+  const restored = new G11Workspace(storage)
+  workspaces.add(restored)
+  assert.equal(await restored.acquireEditing(), true)
+  assert.deepEqual(await restored.recover(), [ (await restored.load(sessions[0].session_id)).analytics_request.attempt_id ])
+  assert.equal((await restored.load(sessions[0].session_id)).analytics_request.state, 'interrupted')
+  assert.equal(calls, 1)
+})

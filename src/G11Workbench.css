@@ -7,3 +7,8 @@
 .g11-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .g11-detail pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; }
 .g11-warning, .g11-error { color: #842029; }
+.g11-session-list { display: grid; gap: .35rem; margin-top: 1rem; padding: 1rem; border: 1px solid #d5dbe2; }
+.g11-session-choice { display: flex !important; grid-template-columns: auto 1fr; align-items: center; gap: .6rem !important; }
+.g11-session-choice input, .g11-consent input { width: 1.1rem; min-height: 1.1rem; }
+.g11-consent { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: .6rem !important; }
+.g11-generation-progress { margin-top: 1rem; padding: .8rem; border-left: .25rem solid #486b8b; background: #f3f6f8; }
