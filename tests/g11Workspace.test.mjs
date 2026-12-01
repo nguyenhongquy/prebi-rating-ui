@@ -838,6 +838,35 @@ test('autosaver flush leaves failed snapshots for explicit retry and preserves e
   assert.equal(workspace.persistenceState(session.session_id), 'saved')
 })
 
+test('emergency export restores the latest applied snapshot into a fresh workspace', async () => {
+  const source = await newWorkspace()
+  const imported = await source.importBundle(contracts.createReflectionBundle([
+    { reflection_label: 'R001', prepared_text: 'Selected synthetic reflection.' },
+    { reflection_label: 'R003', prepared_text: 'Non-selected synthetic reflection.' },
+  ]), crypto.randomUUID())
+  const sessions = await source.list()
+  const nonSelected = sessions.find(item => item.session_id !== imported.session.session_id)
+  const changed = {
+    ...completedAnalytics(nonSelected, 'wp7-emergency-restore-attempt'),
+    revision: nonSelected.revision + 1,
+    updated_at: '2026-12-01T10:01:00.000Z',
+  }
+  const autosaver = createAutosaver(source, 5)
+  autosaver.schedule(changed)
+  writeFailure = new Error('Synthetic emergency-export persistence failure')
+  await waitFor(() => source.persistenceState(changed.session_id) === 'failed')
+  writeFailure = null
+
+  const emergency = await source.exportWorkspace([], true)
+  assert.deepEqual(emergency.sessions.find(item => item.session_id === changed.session_id), changed)
+  assert.equal(emergency.sessions.length, 2)
+
+  await source.releaseEditing()
+  const restored = await newWorkspace()
+  assert.equal(await restored.restore(emergency, true), 'restored')
+  assert.deepEqual(await restored.list(), emergency.sessions)
+})
+
 test('WP6 evaluation uses questionnaire 1.1.0, preserves Unicode comments and rejects invalid input', () => {
   const comment = '😀'.repeat(5000)
   const evaluation = createAnalyticsReviewEvaluation({
