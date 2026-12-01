@@ -1,0 +1,96 @@
+@font-face {
+  font-family: Figtree;
+  src: url('/fonts/Figtree/Figtree-Regular.ttf') format('truetype');
+  font-weight: 400;
+}
+
+@font-face {
+  font-family: Figtree;
+  src: url('/fonts/Figtree/Figtree-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: #e7ede6;
+  color: #000;
+  font-family: Figtree, Arial, sans-serif;
+}
+
+.m9-harness {
+  box-sizing: border-box;
+  display: grid;
+  gap: 14px;
+  width: min(100% - 32px, 620px);
+  margin: 48px auto;
+  padding: 32px;
+  border: 1px solid #c5cec8;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.m9-harness h1,
+.m9-harness p {
+  margin: 0;
+}
+
+.m9-harness h1 {
+  color: #002d20;
+  font-size: 28px;
+}
+
+.eyebrow {
+  color: #505b56;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.description,
+.note,
+[role='status'] {
+  line-height: 1.5;
+}
+
+.m9-harness label {
+  font-weight: 600;
+}
+
+.m9-harness select,
+.m9-harness button {
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid #002d20;
+  border-radius: 4px;
+  background: #fff;
+  color: #002d20;
+  font: inherit;
+}
+
+.m9-harness button {
+  background: #002d20;
+  color: #fff;
+  font-weight: 600;
+}
+
+.m9-harness button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.download-link {
+  color: #002d20;
+  font-weight: 600;
+}
+
+.note,
+.error {
+  color: #505b56;
+  font-size: 13px;
+}
+
+.error {
+  color: #9b1c1c;
+}
