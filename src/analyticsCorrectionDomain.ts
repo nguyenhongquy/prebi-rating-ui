@@ -111,6 +111,11 @@ export function supportsGraphemeSegmentation(): boolean {
   return typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
 }
 
+export type GraphemeBoundaryData = {
+  codePoints: string[]
+  boundaries: number[]
+}
+
 /**
  * Converts UTF-16 code-unit offset to Unicode code-point offset.
  * JavaScript strings are UTF-16 sequences; this converts between UTF-16 positions
@@ -166,19 +171,28 @@ export function codePointToUtf16Offset(text: string, codePointOffset: number): n
  * split positions to be grapheme boundaries.
  */
 export function graphemeBoundaries(text: string): number[] {
+  return graphemeBoundaryData(text).boundaries
+}
+
+export function graphemeBoundaryData(text: string): GraphemeBoundaryData {
   if (!supportsGraphemeSegmentation()) {
     throw new Error('Grapheme segmentation requires Intl.Segmenter support.')
   }
 
+  const codePoints = Array.from(text)
   const boundaries = [0]
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  let codePointOffset = 0
+  let utf16Offset = 0
   for (const segment of segmenter.segment(text)) {
-    if (segment.index === 0) continue
-    boundaries.push(utf16ToCodePointOffset(text, segment.index))
+    while (utf16Offset < segment.index) {
+      utf16Offset += codePoints[codePointOffset].length
+      codePointOffset++
+    }
+    if (segment.index > 0) boundaries.push(codePointOffset)
   }
-  const end = codePointLength(text)
-  if (boundaries.at(-1) !== end) boundaries.push(end)
-  return boundaries
+  if (boundaries.at(-1) !== codePoints.length) boundaries.push(codePoints.length)
+  return { codePoints, boundaries }
 }
 
 export function isGraphemeBoundary(text: string, codePointOffset: number): boolean {

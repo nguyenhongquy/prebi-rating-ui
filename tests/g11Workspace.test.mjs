@@ -18,10 +18,17 @@ let writeGate = null
 let onWriteStart = null
 let onWriteComplete = null
 let writeAttemptCount = 0
+const readGates = new Map()
 const workspaces = new Set()
 
 const storage = {
   async readSession(key) {
+    const queuedGates = readGates.get(key)
+    const queuedGate = queuedGates?.shift()
+    if (queuedGate) {
+      queuedGate.started()
+      await queuedGate.promise
+    }
     if (key === gatedReadKey && readGate) {
       onReadStart?.()
       onReadStart = null
@@ -66,7 +73,7 @@ require.cache[compiledLocalModule] = {
     replaceSessions: storage.replaceSessions,
   },
 }
-const { G11Workspace, createAutosaver, createLatestRequestGuard, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
+const { G11Workspace, createAutosaver, createLatestRequestGuard, createWorkspaceRefreshCoordinator, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
 const { applyAnalyticsReviewDraft, applyCorrectionDraftToWorkspace, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
 const locks = {
@@ -89,6 +96,7 @@ afterEach(async () => {
   onWriteStart = null
   onWriteComplete = null
   writeAttemptCount = 0
+  readGates.clear()
 })
 
 function bundle(index) {
@@ -160,6 +168,17 @@ async function waitFor(predicate) {
     await new Promise(resolve => setTimeout(resolve, 2))
   }
   throw new Error('Timed out waiting for synthetic asynchronous operation.')
+}
+
+function delayNextRead(key) {
+  let markStarted
+  let release
+  const started = new Promise(resolve => { markStarted = resolve })
+  const promise = new Promise(resolve => { release = resolve })
+  const queued = readGates.get(key) ?? []
+  queued.push({ started: markStarted, promise })
+  readGates.set(key, queued)
+  return { started, release }
 }
 
 test('persists 20 independent M3 sessions and duplicate bundle imports preserve them', async () => {
@@ -395,6 +414,41 @@ test('WP5 apply serializes duplicate actions and excludes selection or replaceme
   assert.equal(updated.revision, reviewable.revision + 1)
   assert.equal((await workspace.load(reviewable.session_id)).analytics.reviewed.segments[0].scope, 'out_of_scope')
   assert.equal((await workspace.load(reviewable.session_id)).analytics.reviewed.segments[0].edit_history.length, 1)
+})
+
+test('WP5 explicit intended selection survives a newer background generation refresh', async () => {
+  const workspace = await newWorkspace()
+  const { session: sessionA } = await workspace.importBundle(bundle(41), crypto.randomUUID())
+  const { session: sessionB } = await workspace.importBundle(bundle(42), crypto.randomUUID())
+  await workspace.select(sessionA.session_id)
+  const refreshCoordinator = createWorkspaceRefreshCoordinator(workspace)
+  refreshCoordinator.setIntendedSelection(sessionA.session_id)
+  assert.equal((await refreshCoordinator.refresh()).selectedSession.session_id, sessionA.session_id)
+
+  refreshCoordinator.setIntendedSelection(sessionB.session_id)
+  await workspace.select(sessionB.session_id)
+  const sessionBKey = `g1.1::session::${sessionB.session_id}`
+  const explicitLoad = delayNextRead(sessionBKey)
+  const explicitRefresh = refreshCoordinator.refresh()
+  await explicitLoad.started
+
+  const backgroundLoad = delayNextRead(sessionBKey)
+  const backgroundRefresh = refreshCoordinator.refresh()
+  await backgroundLoad.started
+  backgroundLoad.release()
+  const backgroundSnapshot = await backgroundRefresh
+  explicitLoad.release()
+  const explicitSnapshot = await explicitRefresh
+
+  assert.equal(backgroundSnapshot.selectedSessionId, sessionB.session_id)
+  assert.equal(backgroundSnapshot.selectedSession.session_id, sessionB.session_id)
+  assert.equal(backgroundSnapshot.selectedSession.reflection_id, sessionB.reflection_id)
+  assert.equal(explicitSnapshot, null)
+  assert.equal(refreshCoordinator.intendedSelection, sessionB.session_id)
+
+  const displayedSnapshot = await refreshCoordinator.refresh()
+  assert.equal(displayedSnapshot.selectedSession.session_id, sessionB.session_id)
+  assert.equal(displayedSnapshot.selectedSession.prepared_text, sessionB.prepared_text)
 })
 
 test('WP5 latest-request guard ignores older refreshes that complete last', async () => {

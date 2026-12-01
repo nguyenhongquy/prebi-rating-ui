@@ -1,9 +1,10 @@
 import { canonicalJson } from './ratingValidation'
 import {
   codePointLength,
-  graphemeBoundaries,
+  graphemeBoundaryData,
   isGraphemeBoundary,
   supportsGraphemeSegmentation,
+  type GraphemeBoundaryData,
   type ReflectionProcessLabel,
   type ReflectionAnalytics,
   type SegmentAnalytics,
@@ -74,6 +75,11 @@ export type AnalyticsReviewDraft =
   })
 
 export type AnalyticsReviewView = 'original' | 'working'
+export type SplitBoundaryData = GraphemeBoundaryData & {
+  sourceText: string
+  available: boolean
+  reason: string
+}
 
 export function analyticsForReview(
   session: ResearchSession,
@@ -123,14 +129,20 @@ export function createClassificationDraft(session: ResearchSession, segmentId: s
   }
 }
 
-export function createSplitDraft(session: ResearchSession, segmentId: string): AnalyticsReviewDraft {
+export function createSplitDraft(
+  session: ResearchSession,
+  segmentId: string,
+  reusableBoundaryData?: SplitBoundaryData,
+): AnalyticsReviewDraft {
   const analytics = editableAnalytics(session)
   const segment = segmentById(analytics, segmentId)
-  const availability = splitAvailability(segment.text)
-  if (!availability.available) throw new Error(availability.reason)
-  const choices = graphemeBoundaries(segment.text).filter(position =>
-    position > 0 && position < codePointLength(segment.text))
-  const midpoint = codePointLength(segment.text) / 2
+  const boundaryData = reusableBoundaryData?.sourceText === segment.text
+    ? reusableBoundaryData
+    : splitBoundaryData(segment.text)
+  if (!boundaryData.available) throw new Error(boundaryData.reason)
+  const choices = boundaryData.boundaries.filter(position =>
+    position > 0 && position < boundaryData.codePoints.length)
+  const midpoint = boundaryData.codePoints.length / 2
   const position = choices.reduce<number | null>((nearest, candidate) =>
     nearest === null || Math.abs(candidate - midpoint) < Math.abs(nearest - midpoint)
       ? candidate
@@ -147,14 +159,30 @@ export function createSplitDraft(session: ResearchSession, segmentId: string): A
 }
 
 export function splitAvailability(text: string): { available: boolean; reason: string } {
+  const { available, reason } = splitBoundaryData(text)
+  return { available, reason }
+}
+
+export function splitBoundaryData(text: string): SplitBoundaryData {
   if (!supportsGraphemeSegmentation()) {
-    return { available: false, reason: 'Segmentieren ist deaktiviert, weil Intl.Segmenter nicht verfügbar ist.' }
+    return {
+      sourceText: text,
+      available: false,
+      reason: 'Segmentieren ist deaktiviert, weil Intl.Segmenter nicht verfügbar ist.',
+      codePoints: [],
+      boundaries: [],
+    }
   }
-  const boundaries = graphemeBoundaries(text)
-  if (!boundaries.some(position => position > 0 && position < codePointLength(text))) {
-    return { available: false, reason: 'Segmentieren ist nicht möglich, weil es keine interne grapheme-sichere Teilungsstelle gibt.' }
+  const boundaryData = graphemeBoundaryData(text)
+  if (!boundaryData.boundaries.some(position => position > 0 && position < boundaryData.codePoints.length)) {
+    return {
+      ...boundaryData,
+      sourceText: text,
+      available: false,
+      reason: 'Segmentieren ist nicht möglich, weil es keine interne grapheme-sichere Teilungsstelle gibt.',
+    }
   }
-  return { available: true, reason: '' }
+  return { ...boundaryData, sourceText: text, available: true, reason: '' }
 }
 
 export function createMergeDraft(

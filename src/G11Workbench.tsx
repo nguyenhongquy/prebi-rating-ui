@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
-import { createAutosaver, createLatestRequestGuard, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
 import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly } from './researchContracts'
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
@@ -54,8 +54,6 @@ export default function G11Workbench() {
   const [batchSelection, setBatchSelection] = useState<string[]>([])
   const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
   const selectedId = useRef<string | null>(null)
-  const selectionVersion = useRef(0)
-  const refreshGuard = useRef(createLatestRequestGuard())
   const correctionDraftRef = useRef<AnalyticsReviewDraft | null>(null)
   const applyingCorrection = useRef(false)
   const draftDialogReturnFocus = useRef<HTMLElement | null>(null)
@@ -66,6 +64,7 @@ export default function G11Workbench() {
     if (selectedId.current === id) setSaveState(state)
     if (workspace.current?.generationActive) void refresh().catch(error => setError(message(error)))
   }))
+  const refreshCoordinator = useRef(createWorkspaceRefreshCoordinator(workspace.current))
   const autosaver = useRef(createAutosaver(workspace.current))
   const coordinator = useRef(new AnalyticsGenerationCoordinator(workspace.current, {
     hasConsent: () => consentRef.current,
@@ -93,11 +92,9 @@ export default function G11Workbench() {
   const stayWithDraftButton = useRef<HTMLButtonElement>(null)
 
   async function refresh(selected?: string | null) {
-    const isCurrent = refreshGuard.current.begin()
-    const currentSelectionVersion = selectionVersion.current
-    const meta = await workspace.current.metadata()
-    if (!isCurrent() || currentSelectionVersion !== selectionVersion.current) return
-    if (!meta) {
+    const snapshot = await refreshCoordinator.current.refresh(selected)
+    if (!snapshot) return
+    if (!snapshot.metadata) {
       setMetadata(undefined)
       setSessions([])
       setSession(null)
@@ -105,9 +102,7 @@ export default function G11Workbench() {
       setSaveState('saved')
       return
     }
-    const applied = await workspace.current.listApplied()
-    if (!isCurrent() || currentSelectionVersion !== selectionVersion.current) return
-    const summaries = applied.map(({ session_id, reflection_id, stage, revision, analytics_request }) => ({
+    const summaries = snapshot.sessions.map(({ session_id, reflection_id, stage, revision, analytics_request }) => ({
       session_id,
       reflection_id,
       stage,
@@ -115,14 +110,12 @@ export default function G11Workbench() {
       analyticsRequestState: analytics_request?.state ?? 'idle',
       persistenceState: workspace.current.persistenceState(session_id),
     }))
-    const id = selected === undefined ? selectedId.current ?? meta.selected_session_id : selected
-    const selectedSession = id ? await workspace.current.load(id) ?? null : null
-    if (!isCurrent() || currentSelectionVersion !== selectionVersion.current) return
-    setMetadata(meta)
-    setLecturerId(meta.lecturer_id)
+    const id = snapshot.selectedSessionId
+    setMetadata(snapshot.metadata)
+    setLecturerId(snapshot.metadata.lecturer_id)
     setSessions(summaries)
     selectedId.current = id
-    setSession(selectedSession)
+    setSession(snapshot.selectedSession)
     setSaveState(id ? workspace.current.persistenceState(id) : 'saved')
   }
 
@@ -215,15 +208,32 @@ export default function G11Workbench() {
   }
 
   async function selectSession(id: string) {
-    selectionVersion.current++
-    refreshGuard.current.invalidate()
+    const previousId = selectedId.current
+    const requestedId = id || null
+    refreshCoordinator.current.setIntendedSelection(requestedId)
     setBusy(true)
     try {
       await autosaver.current.flush()
-      await workspace.current.select(id || null)
-      await refresh(id || null)
+      await workspace.current.select(requestedId)
+      await refresh()
       setError('')
-    } catch (caught) { setError(`${message(caught)} Wechseln Sie nicht, bevor Sie erneut gespeichert haben.`) }
+    } catch (caught) {
+      refreshCoordinator.current.setIntendedSelection(previousId)
+      try {
+        await workspace.current.select(previousId)
+        await refresh()
+        setError(`${message(caught)} Wechseln Sie nicht, bevor Sie erneut gespeichert haben.`)
+      } catch (rollbackError) {
+        try {
+          const actualSelection = (await workspace.current.metadata())?.selected_session_id ?? null
+          refreshCoordinator.current.setIntendedSelection(actualSelection)
+          await refresh()
+          setError(`${message(caught)} Die vorherige Auswahl konnte nicht wiederhergestellt werden: ${message(rollbackError)}`)
+        } catch (recoveryError) {
+          setError(`${message(caught)} Die Auswahl konnte nicht zuverlässig wiederhergestellt werden: ${message(recoveryError)}`)
+        }
+      }
+    }
     finally { setBusy(false) }
   }
 
@@ -435,6 +445,7 @@ export default function G11Workbench() {
         outcome = await workspace.current.restore(imported, true)
       }
       const recovered = await workspace.current.recover()
+      refreshCoordinator.current.clearIntendedSelection()
       await refresh()
       setNotice(outcome === 'identical'
         ? 'Der Arbeitsbereich ist identisch; es war kein Ersatz erforderlich.'

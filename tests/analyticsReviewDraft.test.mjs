@@ -149,7 +149,7 @@ test('WP5 splitting preserves CRLF, repeated whitespace, combining marks, emoji,
   const updated = review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
   assert.equal(updated.analytics.reviewed.segments.map(item => item.text).join(''), text)
 
-  const longText = 'long segment with whitespace '.repeat(400)
+  const longText = 'long segment with whitespace '.repeat(500)
   const longSession = sessionWith(artifact(longText))
   assert.ok(review.createSplitDraft(longSession, 's1').position)
 })

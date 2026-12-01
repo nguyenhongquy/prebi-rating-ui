@@ -1,8 +1,5 @@
 import { useId, useMemo, useState } from 'react'
 import {
-  codePointLength,
-  codePointSlice,
-  graphemeBoundaries,
   type ProcessLabel,
   type ReflectionAnalytics,
   type ReflectionProcessLabel,
@@ -18,9 +15,10 @@ import {
   createSplitDraft,
   resolveMergeConflict,
   resolveSegmentHistory,
-  splitAvailability,
+  splitBoundaryData,
   type AnalyticsReviewDraft,
   type AnalyticsReviewView,
+  type SplitBoundaryData,
 } from './analyticsReviewDraft'
 import { validateCorrectionEligibility } from './analyticsSessionCorrection'
 import type { ResearchSession } from './researchContracts'
@@ -219,11 +217,32 @@ function History({ analytics, segmentId }: { analytics: ReflectionAnalytics; seg
   </details>
 }
 
-function DraftEditor({ draft, analytics, onChange }: {
+function DraftEditor({ draft, analytics, splitData, onChange }: {
   draft: AnalyticsReviewDraft
   analytics: ReflectionAnalytics
+  splitData: SplitBoundaryData | null
   onChange: (draft: AnalyticsReviewDraft) => void
 }) {
+  const splitPosition = draft.kind === 'split' ? draft.position : null
+  const splitBoundaryOptions = useMemo(() => splitData
+    ? splitData.boundaries
+      .filter(position => position > 0 && position < splitData.codePoints.length)
+      .map(position => ({
+        position,
+        label: boundaryOptionLabel(splitData.codePoints, position),
+      }))
+    : [],
+  [splitData])
+  const splitPreview = useMemo(() => {
+    if (!splitData || splitPosition === null) {
+      return { first: '', second: '' }
+    }
+    return {
+      first: splitData.codePoints.slice(0, splitPosition).join(''),
+      second: splitData.codePoints.slice(splitPosition).join(''),
+    }
+  }, [splitData, splitPosition])
+
   return <div className="analytics-draft-editor">
     {draft.kind === 'classification' && <ClassificationEditor
       title={`Klassifikation für ${draft.segmentId}`}
@@ -231,32 +250,24 @@ function DraftEditor({ draft, analytics, onChange }: {
       onChange={classification => onChange({ ...draft, classification })}
     />}
     {draft.kind === 'split' && (() => {
-      const source = analytics.segments.find(item => item.segment_id === draft.segmentId)
-      const boundaries = source
-        ? graphemeBoundaries(source.text).filter(position => position > 0 && position < codePointLength(source.text))
-        : []
-      const firstText = source && draft.position !== null ? codePointSlice(source.text, 0, draft.position) : ''
-      const secondText = source && draft.position !== null
-        ? codePointSlice(source.text, draft.position, codePointLength(source.text))
-        : ''
       return <>
         <fieldset className="analytics-split-picker">
           <legend>Grapheme-sichere Teilungsstelle</legend>
-          {boundaries.length
+          {splitBoundaryOptions.length
             ? <label>Teilung nach Codepoint-Offset
               <select
                 value={draft.position ?? ''}
                 onChange={event => onChange({ ...draft, position: Number(event.target.value) })}
               >
-                {boundaries.map(position => <option value={position} key={position}>
-                  {boundaryOptionLabel(source!.text, position)}
+                {splitBoundaryOptions.map(({ position, label }) => <option value={position} key={position}>
+                  {label}
                 </option>)}
               </select>
             </label>
             : <p role="status">Für dieses Segment gibt es keine Teilungsstelle, die beide Teile nichtleer und grapheme-sicher hält.</p>}
           <div className="analytics-split-preview">
-            <section><h5>Erstes Segment</h5><pre>{firstText}</pre></section>
-            <section><h5>Zweites Segment</h5><pre>{secondText}</pre></section>
+            <section><h5>Erstes Segment</h5><pre>{splitPreview.first}</pre></section>
+            <section><h5>Zweites Segment</h5><pre>{splitPreview.second}</pre></section>
           </div>
         </fieldset>
         <ClassificationEditor
@@ -329,12 +340,12 @@ function DraftEditor({ draft, analytics, onChange }: {
   </div>
 }
 
-function boundaryOptionLabel(text: string, position: number): string {
-  const length = codePointLength(text)
+function boundaryOptionLabel(codePoints: string[], position: number): string {
+  const length = codePoints.length
   const start = Math.max(0, position - 8)
   const end = Math.min(length, position + 8)
-  const before = codePointSlice(text, start, position).replace(/\s+/g, ' ')
-  const after = codePointSlice(text, position, end).replace(/\s+/g, ' ')
+  const before = codePoints.slice(start, position).join('').replace(/\s+/g, ' ')
+  const after = codePoints.slice(position, end).join('').replace(/\s+/g, ' ')
   return `Offset ${position}: ${start > 0 ? '…' : ''}${before}│${after}${end < length ? '…' : ''}`
 }
 
@@ -346,7 +357,7 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, on
   draft: AnalyticsReviewDraft | null
   canEdit: boolean
   busy: boolean
-  onStartDraft: (kind: 'classification' | 'split' | 'merge', firstId: string, secondId?: string) => void
+  onStartDraft: (kind: 'classification' | 'split' | 'merge', firstId: string, secondId?: string, splitData?: SplitBoundaryData) => void
   onDraftChange: (draft: AnalyticsReviewDraft | null) => void
 }) {
   const draftForSegment = draft && (
@@ -354,7 +365,7 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, on
     || (draft.kind !== 'merge' && draft.segmentId === segment.segment_id)
   )
   const next = analytics.segments[index + 1]
-  const splitState = useMemo(() => splitAvailability(segment.text), [segment.text])
+  const reusableSplitData = useMemo(() => splitBoundaryData(segment.text), [segment.text])
   return <article className="analytics-segment">
     <header>
       <h4>Segment {segment.segment_id} · {index + 1}</h4>
@@ -372,8 +383,8 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, on
       >Klassifikation bearbeiten</button>
       <button
         type="button"
-        disabled={busy || Boolean(draft) || !splitState.available}
-        onClick={() => onStartDraft('split', segment.segment_id)}
+        disabled={busy || Boolean(draft) || !reusableSplitData.available}
+        onClick={() => onStartDraft('split', segment.segment_id, undefined, reusableSplitData)}
       >Segment teilen</button>
       {next && <button
         type="button"
@@ -381,10 +392,10 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, on
         onClick={() => onStartDraft('merge', segment.segment_id, next.segment_id)}
       >Mit nächstem Segment zusammenführen</button>}
     </div>}
-    {view === 'working' && canEdit && !splitState.available && <p role="status">{splitState.reason}</p>}
+    {view === 'working' && canEdit && !reusableSplitData.available && <p role="status">{reusableSplitData.reason}</p>}
     {draftForSegment && draft && <div className="analytics-inline-draft">
       <h5>{draft.kind === 'classification' ? 'Klassifikation bearbeiten' : draft.kind === 'split' ? 'Segment teilen' : 'Segmente zusammenführen'}</h5>
-      <DraftEditor draft={draft} analytics={analytics} onChange={onDraftChange} />
+      <DraftEditor draft={draft} analytics={analytics} splitData={reusableSplitData} onChange={onDraftChange} />
     </div>}
   </article>
 }
@@ -423,12 +434,12 @@ export default function AnalyticsReviewPanel({
   const draftIsStale = Boolean(activeDraft && activeDraft.baseRevision !== session.revision)
   const hasWorkingCopy = Boolean(session.analytics?.reviewed)
 
-  function startDraft(kind: 'classification' | 'split' | 'merge', firstId: string, secondId?: string) {
+  function startDraft(kind: 'classification' | 'split' | 'merge', firstId: string, secondId?: string, splitData?: SplitBoundaryData) {
     try {
       const next = kind === 'classification'
         ? createClassificationDraft(session, firstId)
         : kind === 'split'
-          ? createSplitDraft(session, firstId)
+          ? createSplitDraft(session, firstId, splitData)
           : secondId
             ? createMergeDraft(session, firstId, secondId)
             : null

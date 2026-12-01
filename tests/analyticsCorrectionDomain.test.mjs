@@ -442,6 +442,16 @@ test('WP3 grapheme boundaries keep skin-tone emoji together', () => {
   assert.deepEqual(domain.graphemeBoundaries('👍🏽!'), [0, 2, 3])
 })
 
+test('WP5 computes reusable grapheme data for a 15,000-code-point segment', () => {
+  const text = `${'a'.repeat(14997)}e\u0301😀`
+  const data = domain.graphemeBoundaryData(text)
+  assert.equal(data.codePoints.length, 15000)
+  assert.equal(data.boundaries.at(-1), 15000)
+  assert.ok(data.boundaries.includes(14999))
+  assert.equal(data.boundaries.includes(14998), false)
+  assert.equal(data.codePoints.join(''), text)
+})
+
 test('WP3 grapheme boundaries treat CRLF as one cluster and preserve exact whitespace', () => {
   const text = ' \t\r\n  '
   assert.deepEqual(domain.graphemeBoundaries(text), [0, 1, 2, 4, 5, 6])

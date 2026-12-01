@@ -613,6 +613,64 @@ export class G11Workspace {
   }
 }
 
+export type WorkspaceRefreshSnapshot = {
+  metadata: WorkspaceMetadata | undefined
+  sessions: ResearchSession[]
+  selectedSessionId: string | null
+  selectedSession: ResearchSession | null
+}
+
+export function createWorkspaceRefreshCoordinator(
+  workspace: Pick<G11Workspace, 'metadata' | 'listApplied' | 'load'>,
+) {
+  let intendedSelection: string | null | undefined
+  let selectionVersion = 0
+  let refreshVersion = 0
+
+  function setIntendedSelection(sessionId: string | null | undefined) {
+    intendedSelection = sessionId
+    selectionVersion++
+    refreshVersion++
+  }
+
+  return {
+    get intendedSelection() {
+      return intendedSelection
+    },
+    setIntendedSelection,
+    async refresh(explicitSelection?: string | null): Promise<WorkspaceRefreshSnapshot | null> {
+      if (explicitSelection !== undefined && explicitSelection !== intendedSelection) {
+        setIntendedSelection(explicitSelection)
+      }
+
+      const requestSelection = intendedSelection
+      const requestSelectionVersion = selectionVersion
+      const requestVersion = ++refreshVersion
+      const isCurrent = () => requestSelectionVersion === selectionVersion && requestVersion === refreshVersion
+
+      const metadata = await workspace.metadata()
+      if (!isCurrent()) return null
+      if (!metadata) {
+        return { metadata: undefined, sessions: [], selectedSessionId: null, selectedSession: null }
+      }
+
+      const sessions = await workspace.listApplied()
+      if (!isCurrent()) return null
+      const selectedSessionId = requestSelection === undefined ? metadata.selected_session_id : requestSelection
+      const selectedSession = selectedSessionId
+        ? await workspace.load(selectedSessionId) ?? null
+        : null
+      if (!isCurrent()) return null
+
+      if (intendedSelection === undefined) intendedSelection = selectedSessionId
+      return { metadata, sessions, selectedSessionId, selectedSession }
+    },
+    clearIntendedSelection() {
+      setIntendedSelection(undefined)
+    },
+  }
+}
+
 export function parseWorkspaceExport(value: unknown): WorkspaceExport {
   return parseM3WorkspaceExport(value)
 }
