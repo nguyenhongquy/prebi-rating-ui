@@ -2,18 +2,29 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
 import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
-import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly } from './researchContracts'
+import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly, type Evaluation } from './researchContracts'
+import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.1.0.json'
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
 import { applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
+import { completeAnalyticsReview, type AnalyticsReviewDecision, type AnalyticsReviewEvaluationInput } from './analyticsReviewCompletion'
 import './G11Workbench.css'
 
 type DraftDestination =
   | { kind: 'session'; sessionId: string }
   | { kind: 'view'; view: AnalyticsReviewView }
   | { kind: 'route'; href: string }
+  | { kind: 'finalize'; decision: AnalyticsReviewDecision }
   | { kind: 'import' | 'restore' | 'export' | 'emergency-export' }
 
 type DraftExitChoice = 'apply' | 'discard' | 'stay'
+type EvaluationExitChoice = 'discard' | 'stay'
+type SessionEvaluationDraft = AnalyticsReviewEvaluationInput & { sessionId: string }
+type PendingFinalization = {
+  sessionId: string
+  expectedRevision: number
+  decision: AnalyticsReviewDecision
+  lecturerId: string
+}
 
 type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'stage' | 'revision'> & {
   analyticsRequestState: NonNullable<ResearchSession['analytics_request']>['state']
@@ -42,6 +53,14 @@ function message(error: unknown) {
 function displayReflection(session: ResearchSession) {
   return session.prepared_text
 }
+
+const reviewScaleQuestions = analyticsReviewQuestionnaire.items.slice(0, 2) as Array<{
+  id: 'segmentation_quality' | 'classification_quality'
+  label: string
+  type: 'scale'
+  scale: { min: number; max: number; labels: Record<string, string> }
+}>
+const reviewCommentQuestion = analyticsReviewQuestionnaire.items[2]
 
 export default function G11Workbench() {
   const statuses = useRef(new Map<string, PersistenceState>())
@@ -81,6 +100,13 @@ export default function G11Workbench() {
   const [pendingDraftDestination, setPendingDraftDestination] = useState<DraftDestination | null>(null)
   const [resolvingDraftDestination, setResolvingDraftDestination] = useState(false)
   const [applyingCorrectionState, setApplyingCorrectionState] = useState(false)
+  const [evaluationDraft, setEvaluationDraft] = useState<SessionEvaluationDraft | null>(null)
+  const evaluationDraftRef = useRef<SessionEvaluationDraft | null>(null)
+  evaluationDraftRef.current = evaluationDraft
+  const [pendingEvaluationDestination, setPendingEvaluationDestination] = useState<DraftDestination | null>(null)
+  const [pendingFinalization, setPendingFinalization] = useState<PendingFinalization | null>(null)
+  const finalizing = useRef(false)
+  const [finalizingState, setFinalizingState] = useState(false)
   const [lecturerId, setLecturerId] = useState('')
   const [saveState, setSaveState] = useState<PersistenceState>('saved')
   const [writable, setWritable] = useState(false)
@@ -90,6 +116,13 @@ export default function G11Workbench() {
   const bundleInput = useRef<HTMLInputElement>(null)
   const restoreInput = useRef<HTMLInputElement>(null)
   const stayWithDraftButton = useRef<HTMLButtonElement>(null)
+  const stayWithEvaluationButton = useRef<HTMLButtonElement>(null)
+  const cancelFinalizationButton = useRef<HTMLButtonElement>(null)
+  const completedReviewHeading = useRef<HTMLHeadingElement>(null)
+  const evaluationDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const evaluationDialogWasOpen = useRef(false)
+  const finalizationDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const finalizationDialogWasOpen = useRef(false)
 
   async function refresh(selected?: string | null) {
     const snapshot = await refreshCoordinator.current.refresh(selected)
@@ -145,6 +178,30 @@ export default function G11Workbench() {
       draftDialogWasOpen.current = false
     }
   }, [pendingDraftDestination])
+
+  useEffect(() => {
+    if (pendingEvaluationDestination) {
+      stayWithEvaluationButton.current?.focus()
+      evaluationDialogWasOpen.current = true
+    } else if (evaluationDialogWasOpen.current) {
+      evaluationDialogReturnFocus.current?.focus()
+      evaluationDialogReturnFocus.current = null
+      evaluationDialogWasOpen.current = false
+    }
+  }, [pendingEvaluationDestination])
+
+  useEffect(() => {
+    if (pendingFinalization) {
+      cancelFinalizationButton.current?.focus()
+      finalizationDialogWasOpen.current = true
+    } else if (finalizationDialogWasOpen.current) {
+      const completed = session?.stage === 'analytics_confirmed' || session?.stage === 'analytics_rejected'
+      if (completed) completedReviewHeading.current?.focus()
+      else finalizationDialogReturnFocus.current?.focus()
+      finalizationDialogReturnFocus.current = null
+      finalizationDialogWasOpen.current = false
+    }
+  }, [pendingFinalization, session?.stage])
 
   async function takeLock() {
     setWritable(false)
@@ -242,7 +299,7 @@ export default function G11Workbench() {
       void performDestination(destination).catch(caught => setError(message(caught)))
       return
     }
-    if (correctionDraft) {
+    if (correctionDraftRef.current) {
       if (!pendingDraftDestination && document.activeElement instanceof HTMLElement) {
         draftDialogReturnFocus.current = document.activeElement
       }
@@ -253,6 +310,18 @@ export default function G11Workbench() {
   }
 
   async function performDestination(destination: DraftDestination) {
+    const activeEvaluation = evaluationDraftRef.current
+    const leavesEvaluationSession = destination.kind === 'route'
+      || destination.kind === 'import'
+      || destination.kind === 'restore'
+      || (destination.kind === 'session' && destination.sessionId !== activeEvaluation?.sessionId)
+    if (leavesEvaluationSession && activeEvaluation && hasEvaluationDraftContent(activeEvaluation)) {
+      if (!pendingEvaluationDestination && document.activeElement instanceof HTMLElement) {
+        evaluationDialogReturnFocus.current = document.activeElement
+      }
+      setPendingEvaluationDestination(destination)
+      return
+    }
     if (destination.kind === 'session') {
       await selectSession(destination.sessionId)
       return
@@ -277,12 +346,16 @@ export default function G11Workbench() {
       await exportWorkspace()
     } else if (destination.kind === 'emergency-export') {
       await exportWorkspace(true)
+    } else if (destination.kind === 'finalize') {
+      await prepareFinalization(destination.decision)
     }
   }
 
   function handleAppNavigation(href: string) {
-    if (!correctionDraft) return true
-    setPendingDraftDestination({ kind: 'route', href })
+    if (pendingFinalization) return false
+    if (!correctionDraftRef.current
+      && !(evaluationDraftRef.current && hasEvaluationDraftContent(evaluationDraftRef.current))) return true
+    requestDestination({ kind: 'route', href })
     return false
   }
 
@@ -347,6 +420,156 @@ export default function G11Workbench() {
       setError(message(caught))
       if (draftWasApplied || choice === 'discard') setPendingDraftDestination(null)
     } finally { setResolvingDraftDestination(false) }
+  }
+
+  async function resolveEvaluationDraftDestination(choice: EvaluationExitChoice) {
+    const destination = pendingEvaluationDestination
+    if (!destination) return
+    if (choice === 'stay') {
+      setPendingEvaluationDestination(null)
+      return
+    }
+    const current = evaluationDraftRef.current
+    if (current?.sessionId === selectedId.current) {
+      const empty: SessionEvaluationDraft = {
+        sessionId: current.sessionId,
+        segmentationQuality: null,
+        classificationQuality: null,
+        comment: '',
+      }
+      evaluationDraftRef.current = empty
+      setEvaluationDraft(empty)
+    }
+    setPendingEvaluationDestination(null)
+    try { await performDestination(destination) }
+    catch (caught) { setError(message(caught)) }
+  }
+
+  function currentEvaluationInput(sessionId: string): AnalyticsReviewEvaluationInput {
+    const current = evaluationDraftRef.current
+    return current?.sessionId === sessionId
+      ? {
+        segmentationQuality: current.segmentationQuality,
+        classificationQuality: current.classificationQuality,
+        comment: current.comment,
+      }
+      : { segmentationQuality: null, classificationQuality: null, comment: '' }
+  }
+
+  function updateEvaluationDraft(changes: Partial<AnalyticsReviewEvaluationInput>) {
+    const sessionId = selectedId.current
+    if (!sessionId) return
+    const current = evaluationDraftRef.current
+    const next: SessionEvaluationDraft = {
+      sessionId,
+      segmentationQuality: current?.sessionId === sessionId ? current.segmentationQuality : null,
+      classificationQuality: current?.sessionId === sessionId ? current.classificationQuality : null,
+      comment: current?.sessionId === sessionId ? current.comment : '',
+      ...changes,
+    }
+    evaluationDraftRef.current = next
+    setEvaluationDraft(next)
+  }
+
+  async function prepareFinalization(decision: AnalyticsReviewDecision) {
+    const sessionId = selectedId.current
+    const owner = metadataRef.current?.lecturer_id
+    if (!sessionId || !owner) throw new Error('Wählen Sie eine Sitzung in einem initialisierten Arbeitsbereich aus.')
+    setBusy(true)
+    setError('')
+    try {
+      await autosaver.current.flush()
+      const applied = await workspace.current.listApplied()
+      if (workspace.current.workspacePersistenceState(applied.map(item => item.session_id)) !== 'saved') {
+        throw new Error('Alle Sitzungen müssen gespeichert sein, bevor die Analytikprüfung abgeschlossen wird.')
+      }
+      const latest = await workspace.current.load(sessionId)
+      if (!latest || latest.session_id !== sessionId) throw new Error('Die ausgewählte Sitzung ist nicht mehr vorhanden.')
+      if (selectedId.current !== sessionId || metadataRef.current?.lecturer_id !== owner) {
+        throw new Error('Die Arbeitsbereichsauswahl oder Bearbeitungsberechtigung hat sich geändert.')
+      }
+      if (latest.stage !== 'analytics_review' || latest.analytics_request?.state !== 'succeeded') {
+        throw new Error('Nur eine erfolgreich analysierte Sitzung in der Prüfphase kann abgeschlossen werden.')
+      }
+      if (workspace.current.isAnalyticsRequestActive(sessionId)) {
+        throw new Error('Für diese Sitzung ist noch eine Analytikanfrage aktiv.')
+      }
+      if (correctionDraftRef.current) throw new Error('Wenden Sie den Korrekturentwurf an, verwerfen Sie ihn oder bleiben Sie in der Prüfung.')
+      setSession(latest)
+      setSaveState(workspace.current.persistenceState(sessionId))
+      if (!finalizationDialogReturnFocus.current && document.activeElement instanceof HTMLElement) {
+        finalizationDialogReturnFocus.current = document.activeElement
+      }
+      setPendingFinalization({ sessionId, expectedRevision: latest.revision, decision, lecturerId: owner })
+    } finally { setBusy(false) }
+  }
+
+  async function confirmFinalization() {
+    const pending = pendingFinalization
+    if (!pending || finalizing.current) return
+    finalizing.current = true
+    setFinalizingState(true)
+    setBusy(true)
+    setError('')
+    try {
+      const completed = await completeAnalyticsReview(workspace.current, autosaver.current, {
+        sessionId: pending.sessionId,
+        expectedRevision: pending.expectedRevision,
+        decision: pending.decision,
+        evaluation: currentEvaluationInput(pending.sessionId),
+        timestamp: new Date().toISOString(),
+        isContextCurrent: () => selectedId.current === pending.sessionId
+          && metadataRef.current?.lecturer_id === pending.lecturerId
+          && correctionDraftRef.current === null,
+      })
+      evaluationDraftRef.current = null
+      setEvaluationDraft(null)
+      try {
+        await refresh(pending.sessionId)
+        setNotice(completed.stage === 'analytics_confirmed'
+          ? 'Die Analytikprüfung wurde bestätigt und lokal gespeichert.'
+          : 'Die Analytikprüfung wurde abgelehnt und lokal gespeichert.')
+      } catch (refreshError) {
+        setError(`Der Abschluss ist lokal gespeichert, aber die Anzeige konnte nicht aktualisiert werden: ${message(refreshError)}`)
+      }
+      setPendingFinalization(null)
+    } catch (caught) {
+      let latest: ResearchSession | undefined
+      try { latest = await workspace.current.load(pending.sessionId) }
+      catch (recoveryError) {
+        setError(`${message(caught)} Der aktuelle Abschlussstand konnte nicht geladen werden: ${message(recoveryError)}`)
+        setPendingFinalization(null)
+        return
+      }
+      const completionApplied = latest?.stage === 'analytics_confirmed' || latest?.stage === 'analytics_rejected'
+      if (completionApplied) {
+        evaluationDraftRef.current = null
+        setEvaluationDraft(null)
+        const persistenceState = workspace.current.persistenceState(pending.sessionId)
+        try {
+          await refresh(pending.sessionId)
+          setNotice(persistenceState === 'saved'
+            ? 'Der Abschluss ist lokal gespeichert, aber die Anzeige konnte erst nach einem erneuten Laden aktualisiert werden.'
+            : 'Der vollständige Abschluss ist angewendet, aber noch nicht dauerhaft gespeichert. Speichern Sie exakt diesen Stand erneut oder erstellen Sie einen Notexport.')
+        } catch (refreshError) {
+          setError(`${message(caught)} Die Abschlussanzeige konnte nicht aktualisiert werden: ${message(refreshError)}`)
+        }
+      } else if (latest?.stage === 'analytics_review' && latest.revision !== pending.expectedRevision) {
+        setSession(latest)
+        setError('Die Sitzung wurde zwischenzeitlich geändert. Prüfen Sie den aktuellen Stand und öffnen Sie die Abschlussbestätigung erneut.')
+      } else {
+        setError(message(caught))
+      }
+      setPendingFinalization(null)
+    } finally {
+      finalizing.current = false
+      setFinalizingState(false)
+      setBusy(false)
+    }
+  }
+
+  function cancelFinalization() {
+    if (!finalizing.current) setPendingFinalization(null)
   }
 
   function requestSessionSelection(sessionId: string) {
@@ -483,12 +706,20 @@ export default function G11Workbench() {
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
   const workspaceSaveState = workspace.current.workspacePersistenceState(sessions.map(item => item.session_id))
   const hasCorrectionDraft = Boolean(correctionDraft)
+  const activeEvaluationDraft = session && evaluationDraft?.sessionId === session.session_id
+    ? evaluationDraft
+    : session ? { sessionId: session.session_id, segmentationQuality: null, classificationQuality: null, comment: '' } : null
+  const hasEvaluationDraft = Boolean(evaluationDraft
+    && session?.session_id === evaluationDraft.sessionId
+    && hasEvaluationDraftContent(evaluationDraft))
+  const completedReviewEvaluations = session?.evaluations.filter(item => item.questionnaire_id === 'analytics_review') ?? []
+  const reviewCompleted = session?.stage === 'analytics_confirmed' || session?.stage === 'analytics_rejected'
   useEffect(() => {
-    if (workspaceSaveState === 'saved' && !hasCorrectionDraft) return
+    if (workspaceSaveState === 'saved' && !hasCorrectionDraft && !hasEvaluationDraft) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [workspaceSaveState, hasCorrectionDraft])
+  }, [workspaceSaveState, hasCorrectionDraft, hasEvaluationDraft])
 
   const generationExclusions = Object.entries(generationProgress.exclusions).map(([id, reason]) => ({
     id,
@@ -521,17 +752,17 @@ export default function G11Workbench() {
       {metadata && <>
         <section className="g11-actions" aria-label="Arbeitsbereich verwalten">
           <label>Dozierendenpseudonym <input value={metadata.lecturer_id} readOnly /></label>
-          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'import' })}>Reflexionspaket importieren</button>
+          <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'import' })}>Reflexionspaket importieren</button>
           <input ref={bundleInput} hidden type="file" accept="application/json,.json" onChange={event => void importBundle(event)} />
-          <button disabled={!writable || busy} onClick={() => requestDestination({ kind: 'export' })}>Arbeitsstand exportieren</button>
-          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'restore' })}>Arbeitsstand wiederherstellen</button>
+          <button disabled={!writable || busy || Boolean(pendingFinalization)} onClick={() => requestDestination({ kind: 'export' })}>Arbeitsstand exportieren</button>
+          <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'restore' })}>Arbeitsstand wiederherstellen</button>
           <input ref={restoreInput} hidden type="file" accept="application/json,.json" onChange={event => void restoreWorkspace(event)} />
           <span>{changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'} · {latestExport} · Externe Sicherung nicht überprüft</span>
         </section>
         <section>
           <h2>Reflexionen</h2>
           {sessions.length
-            ? <label>Sitzung auswählen <select value={session?.session_id ?? ''} onChange={event => requestSessionSelection(event.target.value)} disabled={!writable || busy}>
+            ? <label>Sitzung auswählen <select value={session?.session_id ?? ''} onChange={event => requestSessionSelection(event.target.value)} disabled={!writable || busy || Boolean(pendingFinalization)}>
               <option value="">Keine Sitzung ausgewählt</option>
               {sessions.map(item => <option key={item.session_id} value={item.session_id}>{item.reflection_id} · {item.stage} · Revision {item.revision}</option>)}
             </select></label>
@@ -543,13 +774,13 @@ export default function G11Workbench() {
                 type="checkbox"
                 checked={batchSelection.includes(item.session_id)}
                 onChange={() => toggleBatchSelection(item.session_id)}
-                disabled={!writable || busy}
+                disabled={!writable || busy || Boolean(pendingFinalization)}
               />
               <span>
                 {item.reflection_id} · {item.stage} · Analyse {generationStateLabel(item)} · {stateLabels[persistenceBySession[item.session_id] ?? item.persistenceState]}
               </span>
             </label>)}
-            <button disabled={!writable || !consent || !batchSelection.length || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft)} onClick={() => void startBatchGeneration()}>
+            <button disabled={!writable || !consent || !batchSelection.length || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void startBatchGeneration()}>
               Ausgewählte Reflexionen nacheinander analysieren
             </button>
           </fieldset>}
@@ -557,14 +788,14 @@ export default function G11Workbench() {
         <section aria-label="Analytikgenerierung">
           <h2>Analytikgenerierung</h2>
           <label className="g11-consent">
-            <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} />
+            <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
             Ich stimme der externen Verarbeitung der ausgewählten vorbereiteten Reflexionstexte durch den Analysedienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
           </label>
           <p>Es werden nur Reflexionskennung und der unveränderte vorbereitete Text übertragen. Anfragen laufen einzeln und nacheinander; nach einem Neustart wird nichts automatisch erneut gesendet.</p>
           {session && <div>
             <p>Reflexion {session.reflection_id}: {requestStateLabels[session.analytics_request?.state ?? 'idle']} · {selectedEligibility?.eligible ? 'generierungsfähig' : selectedEligibility?.reason ?? 'Prüfung läuft'}</p>
             <button
-              disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft)}
+              disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
               onClick={() => void startIndividualGeneration(session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted')}
             >
               {session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted'
@@ -581,8 +812,8 @@ export default function G11Workbench() {
               {generationProgress.paused ? ' · angehalten' : ''}
             </p>
             <p>{generationProgress.message}</p>
-            {generationProgress.running && <button onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
-            {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
+            {generationProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
+            {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
           </div>}
           {generationExclusions.length > 0 && <div role="status">
             <h3>Nicht generiert</h3>
@@ -632,6 +863,89 @@ export default function G11Workbench() {
           onError={caught => setError(message(caught))}
           onApply={() => void applyCurrentCorrection()}
         />}
+        {session?.stage === 'analytics_review' && session.analytics_request?.state === 'succeeded' && activeEvaluationDraft && <>
+          <section className="g11-evaluation" aria-labelledby="g11-evaluation-title">
+            <h2 id="g11-evaluation-title">Rückblickende Bewertung der ursprünglichen Analytik</h2>
+            <p>Die optionalen Antworten bewerten ausschließlich die ursprüngliche automatische Segmentierung und Klassifikation, nicht die korrigierte Arbeitsversion. Die Originalanalyse bleibt oben über „Original anzeigen“ zugänglich.</p>
+            {completedReviewEvaluations.length > 0 && <div className="g11-evaluation-history" aria-label="Vorhandene historische Bewertungen">
+              <h3>Vorhandene Bewertungseinträge (schreibgeschützt)</h3>
+              {completedReviewEvaluations.map((item, index) => <EvaluationSummary key={`${item.timestamp}-${index}`} evaluation={item} index={index} />)}
+            </div>}
+            {reviewScaleQuestions.map(question => {
+              const value = question.id === 'segmentation_quality'
+                ? activeEvaluationDraft.segmentationQuality
+                : activeEvaluationDraft.classificationQuality
+              return <label key={question.id} htmlFor={`g11-${question.id}`}>
+                {question.label}
+                <select
+                  id={`g11-${question.id}`}
+                  value={value === null ? '' : String(value)}
+                  disabled={!writable || busy || Boolean(pendingFinalization)}
+                  onChange={event => {
+                    const rating = event.target.value ? Number(event.target.value) : null
+                    if (question.id === 'segmentation_quality') updateEvaluationDraft({ segmentationQuality: rating })
+                    else updateEvaluationDraft({ classificationQuality: rating })
+                  }}
+                >
+                  <option value="">Keine Angabe</option>
+                  {Array.from({ length: question.scale.max - question.scale.min + 1 }, (_, index) => question.scale.min + index)
+                    .map(rating => <option value={rating} key={rating}>{rating} · {question.scale.labels[String(rating)]}</option>)}
+                </select>
+              </label>
+            })}
+            <label htmlFor="g11-analytics-review-comment">{reviewCommentQuestion.label}
+              <textarea
+                id="g11-analytics-review-comment"
+                value={activeEvaluationDraft.comment}
+                disabled={!writable || busy || Boolean(pendingFinalization)}
+                onChange={event => updateEvaluationDraft({ comment: event.target.value })}
+              />
+            </label>
+            <p aria-live="polite">
+              {Array.from(activeEvaluationDraft.comment).length} / 5000 Unicode-Codepoints
+              {Array.from(activeEvaluationDraft.comment).length > 5000 ? ' · Bitte kürzen Sie den Kommentar; er wird nicht automatisch abgeschnitten.' : ''}
+            </p>
+            <h3>Abschlussentscheidung</h3>
+            <p>Bestätigen Sie nur, wenn die Analytik überprüft wurde. Eine Bestätigung ist auch ohne Korrekturen und bei verbleibender Unsicherheit möglich. Erhebliche Fehler in der Reflexionsvorbereitung erfordern eine Ablehnung. Bei möglichen Datenschutzproblemen stoppen Sie die weitere Verarbeitung und folgen Sie dem geltenden Verfahren.</p>
+            <p>Bestätigung oder Ablehnung ist endgültig. Sie können die Entscheidung aufschieben, indem Sie in dieser Prüfphase bleiben.</p>
+            <div className="g11-finalization-actions">
+              <button
+                type="button"
+                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                onClick={event => {
+                  finalizationDialogReturnFocus.current = event.currentTarget
+                  void requestDestination({ kind: 'finalize', decision: 'confirm' })
+                }}
+              >Analytik bestätigen</button>
+              <button
+                type="button"
+                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                onClick={event => {
+                  finalizationDialogReturnFocus.current = event.currentTarget
+                  void requestDestination({ kind: 'finalize', decision: 'reject' })
+                }}
+              >Analytik ablehnen</button>
+            </div>
+            {workspaceSaveState !== 'saved' && <p role="status">Die Entscheidung ist gesperrt, bis alle Arbeitsstände im Arbeitsbereich gespeichert sind.</p>}
+          </section>
+        </>}
+        {session && reviewCompleted && <section className="g11-completed-review" aria-labelledby="g11-completed-review-title">
+          <h2 id="g11-completed-review-title" ref={completedReviewHeading} tabIndex={-1}>
+            Analytikprüfung {session.stage === 'analytics_confirmed' ? 'bestätigt' : 'abgelehnt'}
+          </h2>
+          <p>
+            {saveState === 'saved'
+              ? 'Der Abschluss ist lokal gespeichert.'
+              : 'Der vollständige Abschluss ist angewendet, aber noch nicht dauerhaft gespeichert.'}
+          </p>
+          {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>
+            Exakten vollständigen Abschluss erneut speichern
+          </button>}
+          <h3>Bewertung (schreibgeschützt)</h3>
+          {completedReviewEvaluations.length
+            ? completedReviewEvaluations.map((item, index) => <EvaluationSummary key={`${item.timestamp}-${index}`} evaluation={item} index={index} />)
+            : <p>Für diesen historischen Abschluss ist kein Bewertungseintrag vorhanden.</p>}
+        </section>}
       </>}
       {pendingDraftDestination && correctionDraft && <div className="g11-draft-dialog-backdrop">
         <section
@@ -669,11 +983,120 @@ export default function G11Workbench() {
           </div>
         </section>
       </div>}
+      {pendingEvaluationDestination && <div className="g11-draft-dialog-backdrop">
+        <section
+          className="g11-draft-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="g11-evaluation-dialog-title"
+          aria-describedby="g11-evaluation-dialog-description"
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              void resolveEvaluationDraftDestination('stay')
+            } else if (event.key === 'Tab') {
+              const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+              if (!buttons.length) return
+              const first = buttons[0]
+              const last = buttons[buttons.length - 1]
+              const active = event.currentTarget.ownerDocument.activeElement
+              if (event.shiftKey && (active === first || !event.currentTarget.contains(active))) {
+                event.preventDefault()
+                last.focus()
+              } else if (!event.shiftKey && (active === last || !event.currentTarget.contains(active))) {
+                event.preventDefault()
+                first.focus()
+              }
+            }
+          }}
+        >
+          <h2 id="g11-evaluation-dialog-title">Unfertige Bewertung verlassen?</h2>
+          <p id="g11-evaluation-dialog-description">Die Antworten sind nur vorübergehend in diesem Fenster gespeichert und werden nicht exportiert. Verwerfen Sie sie ausdrücklich oder bleiben Sie in der Prüfung.</p>
+          <div className="g11-draft-dialog-actions">
+            <button type="button" onClick={() => void resolveEvaluationDraftDestination('discard')}>Bewertung verwerfen und fortfahren</button>
+            <button ref={stayWithEvaluationButton} type="button" onClick={() => void resolveEvaluationDraftDestination('stay')}>Hier weiter prüfen</button>
+          </div>
+        </section>
+      </div>}
+      {pendingFinalization && <div className="g11-draft-dialog-backdrop">
+        <section
+          className="g11-draft-dialog g11-finalization-dialog"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="g11-finalization-dialog-title"
+          aria-describedby="g11-finalization-dialog-description"
+          onKeyDown={event => {
+            if (event.key === 'Escape' && !finalizing.current) {
+              event.preventDefault()
+              cancelFinalization()
+            } else if (event.key === 'Tab') {
+              const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+              if (!buttons.length) return
+              const first = buttons[0]
+              const last = buttons[buttons.length - 1]
+              const active = event.currentTarget.ownerDocument.activeElement
+              if (event.shiftKey && (active === first || !event.currentTarget.contains(active))) {
+                event.preventDefault()
+                last.focus()
+              } else if (!event.shiftKey && (active === last || !event.currentTarget.contains(active))) {
+                event.preventDefault()
+                first.focus()
+              }
+            }
+          }}
+        >
+          <h2 id="g11-finalization-dialog-title">
+            {pendingFinalization.decision === 'confirm' ? 'Analytik endgültig bestätigen?' : 'Analytik endgültig ablehnen?'}
+          </h2>
+          <p id="g11-finalization-dialog-description">
+            {pendingFinalization.decision === 'confirm'
+              ? 'Die überprüfte Original- oder Arbeitsanalytik wird bestätigt. Diese Entscheidung kann nicht rückgängig gemacht werden.'
+              : 'Die Analytik wird abgelehnt; für diese Sitzung kann keine Feedbackgenerierung beginnen. Diese Entscheidung kann nicht rückgängig gemacht werden.'}
+          </p>
+          <p>Die Bewertung wird gemeinsam mit dieser Entscheidung gespeichert. Bei einem Speicherfehler bleibt der vollständige Abschluss als ungespeicherter Arbeitsstand erhalten.</p>
+          <div className="g11-draft-dialog-actions">
+            <button ref={cancelFinalizationButton} type="button" disabled={finalizingState} onClick={cancelFinalization}>Abbrechen</button>
+            <button type="button" disabled={finalizingState || busy} onClick={() => void confirmFinalization()}>
+              {finalizingState ? 'Abschluss wird gespeichert …' : pendingFinalization.decision === 'confirm' ? 'Ja, Analytik bestätigen' : 'Ja, Analytik ablehnen'}
+            </button>
+          </div>
+        </section>
+      </div>}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="g11-error" role="alert">{error}</p>}
       {workspaceSaveState !== 'saved' && <button disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport aller betroffenen Arbeitsstände</button>}
     </main>
   </AppShell>
+}
+
+function hasEvaluationDraftContent(draft: AnalyticsReviewEvaluationInput): boolean {
+  return draft.segmentationQuality !== null
+    || draft.classificationQuality !== null
+    || draft.comment.length > 0
+}
+
+function EvaluationSummary({ evaluation, index }: { evaluation: Evaluation; index: number }) {
+  const responses = evaluation.responses
+  const status = evaluation.status === 'submitted'
+    ? 'Eingereicht'
+    : evaluation.status === 'skipped' ? 'Übersprungen' : 'Entwurf'
+  return <section className="g11-evaluation-summary">
+    <h4>Eintrag {index + 1} · {status} · Version {evaluation.questionnaire_version}</h4>
+    {evaluation.status === 'skipped'
+      ? <p>Es wurden keine Bewertung oder kein nichtleerer Kommentar abgegeben.</p>
+      : evaluation.status === 'submitted' && <>
+        {reviewScaleQuestions.map(question => {
+          const value = responses?.[question.id]
+          const scaleLabel = typeof value === 'number' ? question.scale.labels[String(value)] : null
+          return <p key={question.id}>
+            {question.label} {typeof value === 'number' ? `${value} · ${scaleLabel}` : 'Keine Angabe'}
+          </p>
+        })}
+        <p>Kommentar:</p>
+        <pre>{responses?.comment ?? 'Kein Kommentar'}</pre>
+      </>}
+    <p>Bezieht sich auf Analytik Revision 0.</p>
+  </section>
 }
 
 function downloadJson(value: WorkspaceExport) {

@@ -52,8 +52,17 @@
 .g11-draft-dialog { width: min(100%, 36rem); margin: 0; padding: 1.25rem; border: 2px solid #244b6b; border-radius: .6rem; background: #fff; box-shadow: 0 1rem 3rem rgb(0 0 0 / 25%); }
 .g11-draft-dialog h2 { margin-top: 0; }
 .g11-draft-dialog-actions { justify-content: flex-end; }
+.g11-evaluation { border-left: .25rem solid #486b8b !important; }
+.g11-evaluation-history { margin: 1rem 0; }
+.g11-evaluation-summary { margin: .75rem 0 !important; padding: .75rem !important; background: #f5f7f9; }
+.g11-evaluation-summary h4 { margin-top: 0; }
+.g11-evaluation-summary pre { max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.g11-finalization-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.g11-completed-review { border-left: .25rem solid #3b6d4a !important; }
+.g11-completed-review > h2:focus { outline: 2px solid #244b6b; outline-offset: 3px; }
 @media (max-width: 640px) {
   .g11-workspace { padding: 1rem; }
   .analytics-segment > header { display: block; }
   .analytics-draft-actions { position: static; }
+  .g11-finalization-actions { display: grid; }
 }

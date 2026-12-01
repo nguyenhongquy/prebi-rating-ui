@@ -150,6 +150,10 @@ export class G11Workspace {
     return this.claimWorkspaceOperation(true)
   }
 
+  beginReviewCompletionOperation(): { isCurrent: () => boolean; release: () => void } {
+    return this.claimWorkspaceOperation(true)
+  }
+
   private claimWorkspaceOperation(allowGeneration = false): { isCurrent: () => boolean; release: () => void } {
     this.assertWritable()
     requireThat(allowGeneration || !this.generationLease, 'Während einer Analysewarteschlange kann der Arbeitsbereich nicht geändert werden.')

@@ -75,6 +75,7 @@ require.cache[compiledLocalModule] = {
 }
 const { G11Workspace, createAutosaver, createLatestRequestGuard, createWorkspaceRefreshCoordinator, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
+const { completeAnalyticsReview, createAnalyticsReviewEvaluation } = require(process.env.PREBI_ANALYTICS_REVIEW_COMPLETION_MODULE)
 const { applyAnalyticsReviewDraft, applyCorrectionDraftToWorkspace, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
 const locks = {
   async request(_name, _options, callback) {
@@ -834,6 +835,241 @@ test('autosaver flush leaves failed snapshots for explicit retry and preserves e
   assert.equal(writeAttemptCount - initialAttempts, 2)
   assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 1)
   assert.equal(workspace.persistenceState(session.session_id), 'saved')
+})
+
+test('WP6 evaluation uses questionnaire 1.1.0, preserves Unicode comments and rejects invalid input', () => {
+  const comment = '😀'.repeat(5000)
+  const evaluation = createAnalyticsReviewEvaluation({
+    segmentationQuality: 4,
+    classificationQuality: null,
+    comment,
+  }, '2026-12-01T10:00:00.000Z')
+  assert.equal(evaluation.status, 'submitted')
+  assert.equal(evaluation.questionnaire_id, 'analytics_review')
+  assert.equal(evaluation.questionnaire_version, '1.1.0')
+  assert.equal(evaluation.artifact.type, 'analytics')
+  assert.equal(evaluation.artifact.revision, 0)
+  assert.equal(evaluation.responses.comment, comment)
+  assert.equal(Array.from(evaluation.responses.comment).length, 5000)
+
+  assert.equal(createAnalyticsReviewEvaluation({
+    segmentationQuality: null,
+    classificationQuality: null,
+    comment: ' \n\t ',
+  }).status, 'skipped')
+  assert.throws(() => createAnalyticsReviewEvaluation({
+    segmentationQuality: 6,
+    classificationQuality: null,
+    comment: '',
+  }), /integer from 1 to 5/)
+  assert.throws(() => createAnalyticsReviewEvaluation({
+    segmentationQuality: null,
+    classificationQuality: null,
+    comment: '😀'.repeat(5001),
+  }), /5000 Unicode code points/)
+})
+
+test('WP6 confirmation composes evaluation and decision into one durable snapshot', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(51), crypto.randomUUID())
+  const reviewable = completedAnalytics(session, 'wp6-confirm-attempt')
+  await workspace.save(reviewable)
+  const autosaver = createAutosaver(workspace, 60_000)
+  const initialAttempts = writeAttemptCount
+  const completed = await completeAnalyticsReview(workspace, autosaver, {
+    sessionId: reviewable.session_id,
+    expectedRevision: reviewable.revision,
+    decision: 'confirm',
+    evaluation: {
+      segmentationQuality: 4,
+      classificationQuality: null,
+      comment: '  Synthetische Bewertung 😀  ',
+    },
+    timestamp: '2026-12-01T10:01:00.000Z',
+    isContextCurrent: () => true,
+  })
+
+  assert.equal(writeAttemptCount - initialAttempts, 1)
+  assert.equal(completed.stage, 'analytics_confirmed')
+  assert.equal(completed.analytics.reviewed.state, 'confirmed')
+  assert.equal(completed.evaluations.length, 1)
+  assert.deepEqual(completed.evaluations[0], {
+    questionnaire_id: 'analytics_review',
+    questionnaire_version: '1.1.0',
+    status: 'submitted',
+    artifact: { type: 'analytics', revision: 0 },
+    timestamp: '2026-12-01T10:01:00.000Z',
+    responses: {
+      segmentation_quality: 4,
+      classification_quality: null,
+      comment: '  Synthetische Bewertung 😀  ',
+    },
+  })
+  assert.deepEqual(completed.events.slice(-2).map(event => event.type), ['evaluation_submitted', 'analytics_confirmed'])
+  assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).stage, 'analytics_confirmed')
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
+})
+
+test('WP6 empty evaluation is skipped and rejection does not duplicate a comment', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(52), crypto.randomUUID())
+  const reviewable = completedAnalytics(session, 'wp6-reject-attempt')
+  await workspace.save(reviewable)
+  const completed = await completeAnalyticsReview(workspace, createAutosaver(workspace, 60_000), {
+    sessionId: reviewable.session_id,
+    expectedRevision: reviewable.revision,
+    decision: 'reject',
+    evaluation: { segmentationQuality: null, classificationQuality: null, comment: '   ' },
+    timestamp: '2026-12-01T10:02:00.000Z',
+    isContextCurrent: () => true,
+  })
+
+  assert.equal(completed.stage, 'analytics_rejected')
+  assert.equal(completed.evaluations[0].status, 'skipped')
+  assert.equal(completed.evaluations[0].responses.comment, null)
+  assert.equal(completed.analytics.rejection.timestamp, '2026-12-01T10:02:00.000Z')
+  assert.equal(Object.hasOwn(completed.analytics.rejection, 'explanation'), false)
+  assert.deepEqual(completed.events.slice(-2).map(event => event.type), ['evaluation_skipped', 'analytics_rejected'])
+  assert.throws(() => contracts.beginFeedbackRequest(completed, 'wp6-rejected-feedback'), /confirmed analytics/)
+})
+
+test('WP6 failed finalization retains the exact complete snapshot for explicit retry', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(53), crypto.randomUUID())
+  const reviewable = completedAnalytics(session, 'wp6-failed-save-attempt')
+  await workspace.save(reviewable)
+  const autosaver = createAutosaver(workspace, 60_000)
+  const key = `g1.1::session::${session.session_id}`
+  const before = structuredClone(await storage.readSession(key))
+  const initialAttempts = writeAttemptCount
+  writeFailure = new Error('Synthetic finalization quota failure')
+
+  await assert.rejects(completeAnalyticsReview(workspace, autosaver, {
+    sessionId: reviewable.session_id,
+    expectedRevision: reviewable.revision,
+    decision: 'confirm',
+    evaluation: { segmentationQuality: null, classificationQuality: 5, comment: 'Synthetic comment' },
+    timestamp: '2026-12-01T10:03:00.000Z',
+    isContextCurrent: () => true,
+  }), /Synthetic finalization quota failure/)
+
+  const applied = await workspace.load(session.session_id)
+  assert.equal(writeAttemptCount - initialAttempts, 1)
+  assert.equal(applied.stage, 'analytics_confirmed')
+  assert.equal(applied.evaluations.length, 1)
+  assert.equal((await storage.readSession(key)).revision, before.revision)
+  assert.equal((await storage.readSession(key)).evaluations.length, 0)
+  assert.equal(workspace.persistenceState(session.session_id), 'failed')
+  const emergency = await workspace.exportWorkspace([], true)
+  assert.equal(emergency.sessions.find(item => item.session_id === session.session_id).stage, 'analytics_confirmed')
+
+  writeFailure = null
+  await autosaver.retry(session.session_id)
+  const durable = await storage.readSession(key)
+  assert.deepEqual(durable, applied)
+  assert.equal(writeAttemptCount - initialAttempts, 2)
+  assert.deepEqual(durable.events.slice(-2).map(event => event.type), ['evaluation_submitted', 'analytics_confirmed'])
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
+})
+
+test('WP6 finalization guard excludes duplicate decisions and selection until completion releases', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(54), crypto.randomUUID())
+  const reviewable = completedAnalytics(session, 'wp6-guard-attempt')
+  await workspace.save(reviewable)
+  const key = `g1.1::session::${session.session_id}`
+  const delayedRead = delayNextRead(key)
+  const autosaver = createAutosaver(workspace, 60_000)
+  const completing = completeAnalyticsReview(workspace, autosaver, {
+    sessionId: reviewable.session_id,
+    expectedRevision: reviewable.revision,
+    decision: 'confirm',
+    evaluation: { segmentationQuality: null, classificationQuality: null, comment: '' },
+    timestamp: '2026-12-01T10:04:00.000Z',
+    isContextCurrent: () => true,
+  })
+  await delayedRead.started
+  await assert.rejects(workspace.select(null), /anderer Arbeitsbereichsvorgang/)
+  await assert.rejects(completeAnalyticsReview(workspace, autosaver, {
+    sessionId: reviewable.session_id,
+    expectedRevision: reviewable.revision,
+    decision: 'reject',
+    evaluation: { segmentationQuality: null, classificationQuality: null, comment: '' },
+    timestamp: '2026-12-01T10:04:01.000Z',
+    isContextCurrent: () => true,
+  }), /anderer Arbeitsbereichsvorgang/)
+  delayedRead.release()
+  const completed = await completing
+  assert.equal(completed.stage, 'analytics_confirmed')
+  assert.deepEqual(completed.events.slice(-2).map(event => event.type), ['evaluation_skipped', 'analytics_confirmed'])
+})
+
+test('WP6 completion is blocked by a failed unsaved snapshot in another session', async () => {
+  const workspace = await newWorkspace()
+  const multi = contracts.createReflectionBundle([
+    { reflection_label: 'R001', prepared_text: 'Selected synthetic reflection.' },
+    { reflection_label: 'R002', prepared_text: 'Non-selected synthetic reflection.' },
+  ])
+  const imported = await workspace.importBundle(multi, crypto.randomUUID())
+  const sessions = await workspace.list()
+  const nonSelected = sessions.find(item => item.session_id !== imported.session.session_id)
+  const reviewable = completedAnalytics(imported.session, 'wp6-workspace-gate-attempt')
+  await workspace.save(reviewable)
+
+  const autosaver = createAutosaver(workspace, 60_000)
+  autosaver.schedule({ ...nonSelected, revision: 1, updated_at: '2026-12-01T10:05:00.000Z' })
+  writeFailure = new Error('QuotaExceededError')
+  await assert.rejects(autosaver.flush(), /QuotaExceededError/)
+  const attemptsAfterFailure = writeAttemptCount
+
+  await assert.rejects(completeAnalyticsReview(workspace, autosaver, {
+    sessionId: reviewable.session_id,
+    expectedRevision: reviewable.revision,
+    decision: 'confirm',
+    evaluation: { segmentationQuality: null, classificationQuality: null, comment: '' },
+    timestamp: '2026-12-01T10:05:01.000Z',
+    isContextCurrent: () => true,
+  }), /ausdrückliche Speicherwiederholung/)
+  assert.equal(writeAttemptCount, attemptsAfterFailure)
+  const stored = await workspace.load(reviewable.session_id)
+  assert.equal(stored.stage, 'analytics_review')
+  assert.equal(stored.evaluations.length, 0)
+})
+
+test('WP6 completion preserves historical evaluations before appending its final evaluation', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(55), crypto.randomUUID())
+  const reviewable = completedAnalytics(session, 'wp6-history-attempt')
+  const historicalTimestamp = '2026-12-01T10:05:00.000Z'
+  const historical = createAnalyticsReviewEvaluation({
+    segmentationQuality: 4,
+    classificationQuality: null,
+    comment: 'Historical synthetic assessment.',
+  }, historicalTimestamp)
+  const withHistory = contracts.recordEvaluation(
+    reviewable,
+    historical,
+    historicalTimestamp,
+    'submitted',
+    { preserveHistory: true },
+  )
+  await workspace.save(withHistory)
+
+  const completed = await completeAnalyticsReview(workspace, createAutosaver(workspace, 60_000), {
+    sessionId: withHistory.session_id,
+    expectedRevision: withHistory.revision,
+    decision: 'reject',
+    evaluation: { segmentationQuality: null, classificationQuality: null, comment: '' },
+    timestamp: '2026-12-01T10:05:01.000Z',
+    isContextCurrent: () => true,
+  })
+
+  assert.equal(completed.stage, 'analytics_rejected')
+  assert.equal(completed.evaluations.length, 2)
+  assert.deepEqual(completed.evaluations[0], historical)
+  assert.equal(completed.evaluations[1].status, 'skipped')
+  assert.equal(completed.evaluations[1].artifact.revision, 0)
+  assert.deepEqual(completed.events.slice(-2).map(event => event.type), ['evaluation_skipped', 'analytics_rejected'])
 })
 
 test('emergency export includes non-selected unsaved snapshots and rejects equal-revision content conflicts', async () => {

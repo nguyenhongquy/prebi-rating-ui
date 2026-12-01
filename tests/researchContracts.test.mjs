@@ -734,6 +734,55 @@ test('Lifecycle: confirmation preserves existing reviewed analytics and edit his
   domain.parseResearchSession(session)
 })
 
+test('WP6 confirmation rejects invalid source artifacts before conversion and ignores replacement analytics', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const session = createValidSession({
+    stage: 'analytics_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics_request: { state: 'succeeded', attempt_id: 'wp6-confirm-validation', started_at: now, finished_at: now, safe_error_category: null },
+    analytics: {
+      original,
+      source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+      source_schema_version: '1.0.0',
+      source_model_version: '0.2.0',
+    },
+  })
+  const replacement = { ...structuredClone(original), state: 'invalid', document_text: 'untrusted replacement' }
+  const confirmed = domain.confirmAnalytics(session, now, replacement)
+  assert.equal(confirmed.analytics.reviewed.state, 'confirmed')
+  assert.equal(confirmed.analytics.reviewed.document_text, session.analytics.original.document_text)
+
+  const invalidSource = structuredClone(session)
+  invalidSource.analytics.original.state = 'working'
+  assert.throws(() => domain.confirmAnalytics(invalidSource, now), /Original analytics must be in the original state/)
+})
+
+test('WP6 analytics evaluation cannot be changed after confirmation', () => {
+  const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
+  const session = createValidSession({
+    stage: 'analytics_review',
+    reflection_id: original.document_id,
+    prepared_text: original.original_text,
+    analytics_request: { state: 'succeeded', attempt_id: 'wp6-evaluation-lock', started_at: now, finished_at: now, safe_error_category: null },
+    analytics: {
+      original,
+      source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+      source_schema_version: '1.0.0',
+      source_model_version: '0.2.0',
+    },
+  })
+  const completed = domain.confirmAnalytics(session, now)
+  assert.throws(() => domain.recordEvaluation(completed, {
+    questionnaire_id: 'analytics_review',
+    questionnaire_version: '1.1.0',
+    status: 'submitted',
+    artifact: { type: 'analytics', revision: 0 },
+    timestamp: now,
+    responses: { segmentation_quality: 4 },
+  }, now), /cannot be changed after review completion/)
+})
+
 test('Lifecycle: successful analytics and feedback requests cannot start again', () => {
   let analytics = createValidSession()
   const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))

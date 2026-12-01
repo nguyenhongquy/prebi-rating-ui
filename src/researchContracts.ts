@@ -211,6 +211,10 @@ function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
 function brandUUID<T>(value: string): T {
   return value as unknown as T
 }
@@ -776,21 +780,30 @@ export function finishAnalyticsRequest(session: ResearchSession, attemptId: stri
   return parseResearchSession(next)
 }
 
-export function confirmAnalytics(session: ResearchSession, timestamp = new Date().toISOString(), reviewed?: unknown): ResearchSession {
-  requireThat(session.analytics, 'Analytics are required before confirmation.')
-  requireThat(session.stage === 'analytics_review', 'Analytics confirmation is not allowed from this source stage.')
-  requireThat(session.analytics_request?.state === 'succeeded', 'Analytics must complete successfully before confirmation.')
-  requireThat(session.analytics.locked_at == null, 'Locked analytics cannot be reconfirmed.')
+function validateAnalyticsReviewSource(session: ResearchSession): void {
+  requireThat(session.analytics, 'Analytics are required before review completion.')
+  requireThat(session.stage === 'analytics_review', 'Analytics review completion is not allowed from this source stage.')
+  requireThat(session.analytics_request?.state === 'succeeded', 'Analytics must complete successfully before review completion.')
+  requireThat(session.analytics.locked_at == null, 'Locked analytics cannot be completed.')
   requireThat(session.analytics.confirmed_at == null, 'Analytics are already confirmed.')
+  requireThat(session.analytics.rejection == null, 'Rejected analytics cannot be completed again.')
+  requireThat(isRecord(session.analytics.original) && session.analytics.original.state === 'original',
+    'Original analytics must be in the original state.')
+  requireThat(session.analytics.reviewed == null
+    || (isRecord(session.analytics.reviewed) && session.analytics.reviewed.state === 'working'),
+    'Reviewed analytics must be in the working state.')
+}
+
+export function confirmAnalytics(session: ResearchSession, timestamp = new Date().toISOString()): ResearchSession {
+  validateAnalyticsReviewSource(session)
+  requireThat(session.analytics, 'Analytics are required before confirmation.')
   const analytics = structuredClone(session.analytics!)
   analytics.source_commit = G1_BACKEND_COMMIT
-  const selected = reviewed !== undefined
-    ? reviewed
-    : analytics.reviewed ?? analytics.original
-  const reviewedArtifact = structuredClone(selected as Record<string, unknown>)
-  requireThat(typeof reviewedArtifact === 'object' && reviewedArtifact !== null, 'Reviewed analytics must be an object.')
+  const reviewedArtifact = structuredClone(analytics.reviewed ?? analytics.original)
+  requireThat(isRecord(reviewedArtifact), 'Reviewed analytics must be an object.')
+  requireThat(reviewedArtifact.state === 'working' || reviewedArtifact.state === 'original',
+    'Reviewed analytics must be working or original before confirmation.')
   reviewedArtifact.state = 'confirmed'
-  requireThat(reviewedArtifact.state === 'working' || reviewedArtifact.state === 'confirmed', 'Reviewed analytics must be working or confirmed.')
   analytics.reviewed = reviewedArtifact
   analytics.confirmed_at = timestamp
   const next = nextSession(session, { analytics, stage: 'analytics_confirmed', events: appendEvent(session, 'analytics_confirmed', timestamp) }, timestamp)
@@ -799,10 +812,7 @@ export function confirmAnalytics(session: ResearchSession, timestamp = new Date(
 }
 
 export function rejectAnalytics(session: ResearchSession, timestamp = new Date().toISOString(), explanation?: string): ResearchSession {
-  requireThat(session.analytics, 'Analytics are required before rejection.')
-  requireThat(session.stage === 'analytics_review', 'Analytics rejection is not allowed from this source stage.')
-  requireThat(session.analytics_request?.state === 'succeeded', 'Analytics must complete successfully before rejection.')
-  requireThat(session.analytics.locked_at == null, 'Locked analytics cannot be rejected.')
+  validateAnalyticsReviewSource(session)
   const analytics = structuredClone(session.analytics!)
   analytics.rejection = { timestamp, ...(explanation !== undefined ? { explanation } : {}) }
   analytics.confirmed_at = null
@@ -935,11 +945,19 @@ export function rejectFeedback(session: ResearchSession, reasons: RejectionReaso
   }, timestamp)
 }
 
-export function recordEvaluation(session: ResearchSession, evaluation: Evaluation, timestamp = new Date().toISOString(), status: 'submitted' | 'updated' | 'skipped' = 'submitted'): ResearchSession {
+export function recordEvaluation(
+  session: ResearchSession,
+  evaluation: Evaluation,
+  timestamp = new Date().toISOString(),
+  status: 'submitted' | 'updated' | 'skipped' = 'submitted',
+  options: { preserveHistory?: boolean } = {},
+): ResearchSession {
   requireThat(!terminalStages.includes(session.stage), 'Terminal sessions are read-only; evaluations cannot be changed.')
+  requireThat(evaluation.questionnaire_id !== 'analytics_review' || session.stage === 'analytics_review',
+    'Analytics review evaluations cannot be changed after review completion.')
   const evaluations = structuredClone(session.evaluations)
   const existingIndex = evaluations.findIndex(item => item.questionnaire_id === evaluation.questionnaire_id)
-  if (existingIndex >= 0) evaluations[existingIndex] = structuredClone(evaluation)
+  if (existingIndex >= 0 && !options.preserveHistory) evaluations[existingIndex] = structuredClone(evaluation)
   else evaluations.push(structuredClone(evaluation))
   const eventType: ResearchEventType = status === 'updated'
     ? 'evaluation_updated'

@@ -433,6 +433,7 @@ export default function AnalyticsReviewPanel({
   const activeDraft = draft?.sessionId === session.session_id ? draft : null
   const draftIsStale = Boolean(activeDraft && activeDraft.baseRevision !== session.revision)
   const hasWorkingCopy = Boolean(session.analytics?.reviewed)
+  const completedReview = session.stage === 'analytics_confirmed' || session.stage === 'analytics_rejected'
 
   function startDraft(kind: 'classification' | 'split' | 'merge', firstId: string, secondId?: string, splitData?: SplitBoundaryData) {
     try {
@@ -465,7 +466,8 @@ export default function AnalyticsReviewPanel({
               ? 'Aktuelle Arbeitsversion.'
               : 'Noch keine Arbeitskopie vorhanden. Die Originalanalyse wird als Ausgangswert angezeigt; eine Arbeitskopie entsteht erst bei einer wirksamen Korrektur.'}
         </p>
-        {!canEdit && view === 'working' && <p role="status">
+        {completedReview && view === 'working' && <p role="status">Die Analytikprüfung ist abgeschlossen; diese Ansicht ist schreibgeschützt.</p>}
+        {!canEdit && view === 'working' && !completedReview && <p role="status">
           {ineligibleReason || (!writable
             ? 'Der Arbeitsbereich ist schreibgeschützt.'
             : !persistenceReady
