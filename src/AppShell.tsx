@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent, type ReactNode } from 'react'
+import { useRef, type ChangeEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { Download, Trash2, Upload } from 'lucide-react'
 import './AppShell.css'
 
@@ -6,10 +6,11 @@ function ProjectLogo({ className = '' }: { className?: string }) {
   return <img className={`project-logo ${className}`} src={`${import.meta.env.BASE_URL}PReBi_Logo.png`} alt="PReBi" width={1758} height={864} />
 }
 
-export function AppShell({ workflow, context, children }: {
+export function AppShell({ workflow, context, children, onNavigate }: {
   workflow: string
   context?: ReactNode
   children: ReactNode
+  onNavigate?: (href: string) => boolean
 }) {
   const lecturer = workflow === 'Lecturer generation' || workflow === 'Lecturer API'
   const lecturerApi = workflow === 'Lecturer API'
@@ -25,6 +26,11 @@ export function AppShell({ workflow, context, children }: {
           : workflow === 'Pairwise evaluation' ? 'PReBi Expertenevaluation'
             : workflow === 'Expert evaluation' ? 'Expertenbewertung'
               : 'Feedbackprüfung'
+  function handleNavigation(event: ReactMouseEvent<HTMLAnchorElement>) {
+    if (!onNavigate || event.defaultPrevented || event.button !== 0
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (!onNavigate(event.currentTarget.href)) event.preventDefault()
+  }
   return <div className="rating-shell">
     <header className="app-header">
       <div className="app-identity">
@@ -35,17 +41,17 @@ export function AppShell({ workflow, context, children }: {
         <div className="app-context-summary"><strong>{title}</strong>{context}</div>
         <div className="application-navigation">
           <nav className="user-area-navigation" aria-label="Benutzerbereich">
-            <a href="?workflow=pairwise" aria-current={!lecturerArea ? 'page' : undefined}>Experten</a>
-            <a href="?workflow=preparation" aria-current={lecturerArea ? 'page' : undefined}>Dozierende</a>
+            <a href="?workflow=pairwise" onClick={handleNavigation} aria-current={!lecturerArea ? 'page' : undefined}>Experten</a>
+            <a href="?workflow=preparation" onClick={handleNavigation} aria-current={lecturerArea ? 'page' : undefined}>Dozierende</a>
           </nav>
           <nav className="workflow-navigation" aria-label={lecturerArea ? 'Dozierenden-Arbeitsbereich' : 'Experten-Arbeitsbereich'}>
             {lecturerArea
               ? <>
-                <a href="?workflow=preparation" aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>
-                <a href="?workflow=g1.1" aria-current={g11 ? 'page' : undefined}>Feedback</a>
+                <a href="?workflow=preparation" onClick={handleNavigation} aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>
+                <a href="?workflow=g1.1" onClick={handleNavigation} aria-current={g11 ? 'page' : undefined}>Feedback</a>
                 <button type="button" disabled title="Wird mit M9 verfügbar">Export <small>in Entwicklung</small></button>
               </>
-              : <a href="?workflow=pairwise" aria-current={expertEvaluation ? 'page' : undefined}>Expertenevaluation</a>}
+              : <a href="?workflow=pairwise" onClick={handleNavigation} aria-current={expertEvaluation ? 'page' : undefined}>Expertenevaluation</a>}
           </nav>
         </div>
       </div>

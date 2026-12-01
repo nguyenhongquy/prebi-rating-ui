@@ -3,7 +3,17 @@ import { AppShell } from './AppShell'
 import { createAutosaver, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
 import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly } from './researchContracts'
+import AnalyticsReviewPanel from './AnalyticsReviewPanel'
+import { applyAnalyticsReviewDraft, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
 import './G11Workbench.css'
+
+type DraftDestination =
+  | { kind: 'session'; sessionId: string }
+  | { kind: 'view'; view: AnalyticsReviewView }
+  | { kind: 'route'; href: string }
+  | { kind: 'import' | 'restore' | 'export' | 'emergency-export' }
+
+type DraftExitChoice = 'apply' | 'discard' | 'stay'
 
 type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'stage' | 'revision'> & {
   analyticsRequestState: NonNullable<ResearchSession['analytics_request']>['state']
@@ -58,6 +68,10 @@ export default function G11Workbench() {
   const [metadata, setMetadata] = useState<Awaited<ReturnType<G11Workspace['metadata']>>>()
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [session, setSession] = useState<ResearchSession | null>(null)
+  const [reviewView, setReviewView] = useState<AnalyticsReviewView>('original')
+  const [correctionDraft, setCorrectionDraft] = useState<AnalyticsReviewDraft | null>(null)
+  const [pendingDraftDestination, setPendingDraftDestination] = useState<DraftDestination | null>(null)
+  const [resolvingDraftDestination, setResolvingDraftDestination] = useState(false)
   const [lecturerId, setLecturerId] = useState('')
   const [saveState, setSaveState] = useState<PersistenceState>('saved')
   const [writable, setWritable] = useState(false)
@@ -66,6 +80,7 @@ export default function G11Workbench() {
   const [busy, setBusy] = useState(false)
   const bundleInput = useRef<HTMLInputElement>(null)
   const restoreInput = useRef<HTMLInputElement>(null)
+  const stayWithDraftButton = useRef<HTMLButtonElement>(null)
 
   async function refresh(selected?: string | null) {
     const meta = await workspace.current.metadata()
@@ -98,6 +113,14 @@ export default function G11Workbench() {
     })
     return () => { active = false }
   }, [session?.session_id, consent, writable, saveState, persistenceBySession])
+
+  useEffect(() => {
+    setReviewView(session?.analytics?.reviewed ? 'working' : 'original')
+  }, [session?.session_id])
+
+  useEffect(() => {
+    if (pendingDraftDestination) stayWithDraftButton.current?.focus()
+  }, [pendingDraftDestination])
 
   async function takeLock() {
     setWritable(false)
@@ -169,6 +192,110 @@ export default function G11Workbench() {
       setError('')
     } catch (caught) { setError(`${message(caught)} Wechseln Sie nicht, bevor Sie erneut gespeichert haben.`) }
     finally { setBusy(false) }
+  }
+
+  function requestDestination(destination: DraftDestination) {
+    if (correctionDraft) {
+      setPendingDraftDestination(destination)
+      return
+    }
+    void performDestination(destination).catch(caught => setError(message(caught)))
+  }
+
+  async function performDestination(destination: DraftDestination) {
+    if (destination.kind === 'session') {
+      await selectSession(destination.sessionId)
+      return
+    }
+    if (destination.kind === 'view') {
+      setReviewView(destination.view)
+      return
+    }
+    if (destination.kind === 'route' || destination.kind === 'import' || destination.kind === 'restore') {
+      await autosaver.current.flush()
+      if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
+        throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
+      }
+    }
+    if (destination.kind === 'route') {
+      window.location.assign(destination.href)
+    } else if (destination.kind === 'import') {
+      bundleInput.current?.click()
+    } else if (destination.kind === 'restore') {
+      restoreInput.current?.click()
+    } else if (destination.kind === 'export') {
+      await exportWorkspace()
+    } else if (destination.kind === 'emergency-export') {
+      await exportWorkspace(true)
+    }
+  }
+
+  function handleAppNavigation(href: string) {
+    if (!correctionDraft) return true
+    setPendingDraftDestination({ kind: 'route', href })
+    return false
+  }
+
+  async function applyCorrectionDraft() {
+    const draft = correctionDraft
+    if (!draft || !metadata) throw new Error('Es liegt kein anwendbarer Korrekturentwurf vor.')
+    if (!workspace.current.canEdit) throw new Error('Der Arbeitsbereich ist nicht mehr im Besitz dieses Fensters.')
+    if (selectedId.current !== draft.sessionId) throw new Error('Die ausgewählte Sitzung stimmt nicht mehr mit dem Entwurf überein.')
+    if (workspace.current.generationActive && generationProgress.currentSessionId === draft.sessionId) {
+      throw new Error('Die aktive Analyse muss abgeschlossen sein, bevor diese Sitzung korrigiert werden kann.')
+    }
+    if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
+      throw new Error('Korrekturen sind gesperrt, bis alle bekannten Arbeitsstände gespeichert sind.')
+    }
+    const latest = await workspace.current.load(draft.sessionId)
+    if (!latest) throw new Error('Die Sitzung ist nicht mehr im Arbeitsbereich vorhanden.')
+    const updated = applyAnalyticsReviewDraft(latest, draft, metadata.lecturer_id)
+    if (updated !== latest) autosaver.current.schedule(updated)
+    setCorrectionDraft(null)
+    setReviewView('working')
+    await refresh(draft.sessionId)
+    setNotice(updated === latest
+      ? 'Die Klassifikation ist unverändert. Es wurde keine neue Korrektur gespeichert.'
+      : 'Korrektur angewendet. Der Arbeitsstand wird lokal gespeichert; Entwürfe werden nicht exportiert.')
+  }
+
+  async function applyCurrentCorrection() {
+    setError('')
+    try { await applyCorrectionDraft() }
+    catch (caught) { setError(message(caught)) }
+  }
+
+  async function resolveDraftDestination(choice: DraftExitChoice) {
+    const destination = pendingDraftDestination
+    if (!destination || resolvingDraftDestination) return
+    if (choice === 'stay') {
+      setPendingDraftDestination(null)
+      return
+    }
+    setResolvingDraftDestination(true)
+    let draftWasApplied = false
+    try {
+      if (choice === 'apply') {
+        await applyCorrectionDraft()
+        draftWasApplied = true
+      } else {
+        setCorrectionDraft(null)
+      }
+      await performDestination(destination)
+      setPendingDraftDestination(null)
+    } catch (caught) {
+      setError(message(caught))
+      if (draftWasApplied || choice === 'discard') setPendingDraftDestination(null)
+    } finally { setResolvingDraftDestination(false) }
+  }
+
+  function requestSessionSelection(sessionId: string) {
+    requestDestination({ kind: 'session', sessionId })
+  }
+
+  function requestReviewView(view: AnalyticsReviewView) {
+    if (view === reviewView) return
+    requestDestination({ kind: 'view', view })
   }
 
   function changeConsent(value: boolean) {
@@ -294,12 +421,13 @@ export default function G11Workbench() {
   const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions, metadata.last_exported_schema_version))
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
   const workspaceSaveState = workspace.current.workspacePersistenceState(sessions.map(item => item.session_id))
+  const hasCorrectionDraft = Boolean(correctionDraft)
   useEffect(() => {
-    if (workspaceSaveState === 'saved') return
+    if (workspaceSaveState === 'saved' && !hasCorrectionDraft) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [workspaceSaveState])
+  }, [workspaceSaveState, hasCorrectionDraft])
 
   const generationExclusions = Object.entries(generationProgress.exclusions).map(([id, reason]) => ({
     id,
@@ -314,7 +442,7 @@ export default function G11Workbench() {
     return requestStateLabels[item.analyticsRequestState]
   }
 
-  return <AppShell workflow="G1.1 workspace">
+  return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}>
     <main className="g11-workspace">
       <header>
         <h1>G1.1 · Forschungsarbeitsbereich</h1>
@@ -332,17 +460,17 @@ export default function G11Workbench() {
       {metadata && <>
         <section className="g11-actions" aria-label="Arbeitsbereich verwalten">
           <label>Dozierendenpseudonym <input value={metadata.lecturer_id} readOnly /></label>
-          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => bundleInput.current?.click()}>Reflexionspaket importieren</button>
+          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'import' })}>Reflexionspaket importieren</button>
           <input ref={bundleInput} hidden type="file" accept="application/json,.json" onChange={event => void importBundle(event)} />
-          <button disabled={!writable || busy} onClick={() => void exportWorkspace()}>Arbeitsstand exportieren</button>
-          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => restoreInput.current?.click()}>Arbeitsstand wiederherstellen</button>
+          <button disabled={!writable || busy} onClick={() => requestDestination({ kind: 'export' })}>Arbeitsstand exportieren</button>
+          <button disabled={!writable || busy || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'restore' })}>Arbeitsstand wiederherstellen</button>
           <input ref={restoreInput} hidden type="file" accept="application/json,.json" onChange={event => void restoreWorkspace(event)} />
           <span>{changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'} · {latestExport} · Externe Sicherung nicht überprüft</span>
         </section>
         <section>
           <h2>Reflexionen</h2>
           {sessions.length
-            ? <label>Sitzung auswählen <select value={session?.session_id ?? ''} onChange={event => void selectSession(event.target.value)} disabled={!writable || busy}>
+            ? <label>Sitzung auswählen <select value={session?.session_id ?? ''} onChange={event => requestSessionSelection(event.target.value)} disabled={!writable || busy}>
               <option value="">Keine Sitzung ausgewählt</option>
               {sessions.map(item => <option key={item.session_id} value={item.session_id}>{item.reflection_id} · {item.stage} · Revision {item.revision}</option>)}
             </select></label>
@@ -360,7 +488,7 @@ export default function G11Workbench() {
                 {item.reflection_id} · {item.stage} · Analyse {generationStateLabel(item)} · {stateLabels[persistenceBySession[item.session_id] ?? item.persistenceState]}
               </span>
             </label>)}
-            <button disabled={!writable || !consent || !batchSelection.length || generationProgress.running || coordinator.current.snapshot().paused} onClick={() => void startBatchGeneration()}>
+            <button disabled={!writable || !consent || !batchSelection.length || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft)} onClick={() => void startBatchGeneration()}>
               Ausgewählte Reflexionen nacheinander analysieren
             </button>
           </fieldset>}
@@ -375,7 +503,7 @@ export default function G11Workbench() {
           {session && <div>
             <p>Reflexion {session.reflection_id}: {requestStateLabels[session.analytics_request?.state ?? 'idle']} · {selectedEligibility?.eligible ? 'generierungsfähig' : selectedEligibility?.reason ?? 'Prüfung läuft'}</p>
             <button
-              disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused}
+              disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft)}
               onClick={() => void startIndividualGeneration(session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted')}
             >
               {session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted'
@@ -393,7 +521,7 @@ export default function G11Workbench() {
             </p>
             <p>{generationProgress.message}</p>
             {generationProgress.running && <button onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
-            {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
+            {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
           </div>}
           {generationExclusions.length > 0 && <div role="status">
             <h3>Nicht generiert</h3>
@@ -431,10 +559,58 @@ export default function G11Workbench() {
           <p role="status">{stateLabels[saveState]}</p>
           {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
         </section>}
+        {session && <AnalyticsReviewPanel
+          session={session}
+          view={reviewView}
+          draft={correctionDraft}
+          writable={writable}
+          persistenceReady={workspaceSaveState === 'saved'}
+          busy={busy || resolvingDraftDestination}
+          onViewChange={requestReviewView}
+          onDraftChange={setCorrectionDraft}
+          onError={caught => setError(message(caught))}
+          onApply={() => void applyCurrentCorrection()}
+        />}
       </>}
+      {pendingDraftDestination && correctionDraft && <div className="g11-draft-dialog-backdrop">
+        <section
+          className="g11-draft-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="g11-draft-dialog-title"
+          aria-describedby="g11-draft-dialog-description"
+          onKeyDown={event => {
+            if (event.key === 'Escape' && !resolvingDraftDestination) {
+              event.preventDefault()
+              void resolveDraftDestination('stay')
+            } else if (event.key === 'Tab') {
+              const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+              if (!buttons.length) return
+              const first = buttons[0]
+              const last = buttons[buttons.length - 1]
+              const active = event.currentTarget.ownerDocument.activeElement
+              if (event.shiftKey && (active === first || !event.currentTarget.contains(active))) {
+                event.preventDefault()
+                last.focus()
+              } else if (!event.shiftKey && (active === last || !event.currentTarget.contains(active))) {
+                event.preventDefault()
+                first.focus()
+              }
+            }
+          }}
+        >
+          <h2 id="g11-draft-dialog-title">Nicht gespeicherten Korrekturentwurf verlassen?</h2>
+          <p id="g11-draft-dialog-description">Wenden Sie den Entwurf an, verwerfen Sie ihn oder bleiben Sie hier. Der Entwurf selbst wird nicht gespeichert.</p>
+          <div className="g11-draft-dialog-actions">
+            <button type="button" disabled={resolvingDraftDestination} onClick={() => void resolveDraftDestination('apply')}>Anwenden</button>
+            <button type="button" disabled={resolvingDraftDestination} onClick={() => void resolveDraftDestination('discard')}>Verwerfen</button>
+            <button ref={stayWithDraftButton} type="button" disabled={resolvingDraftDestination} onClick={() => void resolveDraftDestination('stay')}>Hier bleiben</button>
+          </div>
+        </section>
+      </div>}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="g11-error" role="alert">{error}</p>}
-      {workspaceSaveState !== 'saved' && <button disabled={busy} onClick={() => void exportWorkspace(true)}>Notexport aller betroffenen Arbeitsstände</button>}
+      {workspaceSaveState !== 'saved' && <button disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport aller betroffenen Arbeitsstände</button>}
     </main>
   </AppShell>
 }

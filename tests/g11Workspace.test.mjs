@@ -58,6 +58,7 @@ require.cache[compiledLocalModule] = {
 }
 const { G11Workspace, createAutosaver, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
+const { applyAnalyticsReviewDraft, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
 const locks = {
   async request(_name, _options, callback) {
     if (held) return callback(null)
@@ -166,6 +167,80 @@ test('autosave flush preserves the latest M3 session snapshot', async () => {
   const exported = await workspace.exportWorkspace()
   assert.equal(exported.kind, 'prebi_workspace_export')
   assert.equal(parseWorkspaceExport(exported).sessions[0].revision, 2)
+})
+
+test('WP5 applied corrections autosave, reload, and export without persisting the transient draft', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(20), crypto.randomUUID())
+  const timestamp = '2026-12-01T10:00:00.000Z'
+  const text = session.prepared_text
+  const analytics = {
+    original: {
+      document_id: session.reflection_id,
+      original_text: text,
+      document_text: text,
+      segments: [{
+        segment_id: 's1',
+        text,
+        char_offset_start: 0,
+        char_offset_end: Array.from(text).length,
+        order: 0,
+        scope: 'in_scope',
+        scope_confidence: 'confirmed',
+        scope_explanation: null,
+        boundary_uncertainty: null,
+        process_labels: [{ label: 'SW', source: 'llm', confidence: 'confirmed', explanation: null }],
+        edit_history: [],
+      }],
+      state: 'original',
+      metadata: {
+        schema_version: '1.0.0',
+        codebook_version: '0.2.0',
+        prompt_version: '1.1.0',
+        model_identifier: 'synthetic-wp5-test',
+        analysis_timestamp: timestamp,
+      },
+      next_segment_number: 2,
+    },
+    reviewed: null,
+    confirmed_at: null,
+    locked_at: null,
+    source_schema_version: '1.0.0',
+    source_model_version: 'synthetic-wp5-test',
+    source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+    generation_backend_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+  }
+  const pending = contracts.beginAnalyticsRequest(session, 'wp5-mock-attempt', timestamp)
+  const generated = contracts.finishAnalyticsRequest(
+    pending,
+    'wp5-mock-attempt',
+    'succeeded',
+    timestamp,
+    analytics,
+  )
+  const draft = createClassificationDraft(generated, 's1')
+  draft.classification.scope = 'out_of_scope'
+  draft.rationale = 'Synthetic persistence integration test.'
+  const corrected = applyAnalyticsReviewDraft(generated, draft, 'synthetic-wp5-reviewer', timestamp)
+  const autosaver = createAutosaver(workspace, 50)
+  autosaver.schedule(corrected)
+  await autosaver.flush()
+
+  const persisted = await workspace.load(session.session_id)
+  assert.deepEqual(persisted, corrected)
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
+  assert.equal(Object.hasOwn(persisted, 'correctionDraft'), false)
+  const exported = parseWorkspaceExport(await workspace.exportWorkspace())
+  const exportedSession = exported.sessions.find(item => item.session_id === session.session_id)
+  assert.equal(exportedSession.analytics.reviewed.segments[0].scope, 'out_of_scope')
+  assert.equal(Object.hasOwn(exportedSession, 'correctionDraft'), false)
+
+  await workspace.releaseEditing()
+  const reloaded = new G11Workspace(storage)
+  workspaces.add(reloaded)
+  assert.equal(await reloaded.acquireEditing(), true)
+  assert.deepEqual(await reloaded.load(session.session_id), corrected)
+  await reloaded.releaseEditing()
 })
 
 test('backup status includes every session, including new and non-selected sessions', () => {

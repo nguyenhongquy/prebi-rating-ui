@@ -60,9 +60,10 @@ require.cache[compiledLocalModule] = {
   },
 }
 
-const { G11Workspace } = require(modulePath)
+const { G11Workspace, createAutosaver } = require(modulePath)
 const { AnalyticsApiError } = require(process.env.PREBI_ANALYTICS_API_MODULE)
 const { AnalyticsGenerationCoordinator } = require(process.env.PREBI_ANALYTICS_GENERATION_MODULE)
+const { applyAnalyticsReviewDraft, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
 const contracts = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE)
 
 const locks = {
@@ -180,6 +181,56 @@ test('batch orders selected sessions by bundle order and persists pending/outcom
   }
   await service.startIndividual(sessions[0].session_id)
   assert.equal(requestOrder.length, 2)
+})
+
+test('WP5 correction autosaves on another reflection while generation remains active', async () => {
+  const { workspace, sessions } = await setupWorkspace([
+    'Synthetic active generation reflection.',
+    'Synthetic eligible review reflection.',
+    'Synthetic waiting generation reflection.',
+  ])
+  const reviewSession = sessions[1]
+  const timestamp = '2026-12-01T10:00:00.000Z'
+  const pendingReview = contracts.beginAnalyticsRequest(reviewSession, 'wp5-review-attempt', timestamp)
+  const generatedReview = contracts.finishAnalyticsRequest(pendingReview, 'wp5-review-attempt', 'succeeded', timestamp, {
+    original: artifact(reviewSession.reflection_id, reviewSession.prepared_text),
+    reviewed: null,
+    confirmed_at: null,
+    locked_at: null,
+    source_schema_version: '1.0.0',
+    source_model_version: 'synthetic-model',
+    source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+    generation_backend_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+  })
+  await workspace.save(generatedReview)
+
+  const requests = []
+  let finishFirstRequest
+  const service = coordinator(workspace, (id, text) => {
+    requests.push(id)
+    if (requests.length === 1) return new Promise(resolve => { finishFirstRequest = () => resolve(generated(id, text)) })
+    return Promise.resolve(generated(id, text))
+  })
+  const starting = service.startBatch([sessions[0].session_id, sessions[2].session_id])
+  await waitFor(() => Boolean(finishFirstRequest))
+
+  const currentReview = await workspace.load(reviewSession.session_id)
+  const draft = createClassificationDraft(currentReview, 's1')
+  draft.classification.scope = 'out_of_scope'
+  const corrected = applyAnalyticsReviewDraft(currentReview, draft, 'synthetic-lecturer', timestamp)
+  const autosaver = createAutosaver(workspace, 50)
+  autosaver.schedule(corrected)
+  await autosaver.flush()
+
+  assert.equal(workspace.generationActive, true)
+  assert.equal(workspace.persistenceState(reviewSession.session_id), 'saved')
+  assert.equal(requests.length, 1)
+  finishFirstRequest()
+  await starting
+
+  assert.deepEqual(requests, [sessions[0].reflection_id, sessions[2].reflection_id])
+  assert.equal((await workspace.load(reviewSession.session_id)).analytics.reviewed.segments[0].scope, 'out_of_scope')
+  assert.deepEqual(service.snapshot().completed, [sessions[0].session_id, sessions[2].session_id])
 })
 
 test('pending-save failure sends no request; explicit exact save retry and continuation dispatch once', async () => {
