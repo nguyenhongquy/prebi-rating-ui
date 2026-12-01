@@ -12,6 +12,7 @@
 import {
   type ResearchSession,
   parseResearchSession,
+  isAnalyticsReviewReadOnly,
 } from './researchContracts'
 import {
   type ReflectionAnalytics,
@@ -41,10 +42,11 @@ export class AnalyticsCorrrectionError extends Error {
  * - Session stage is not 'analytics_review'
  * - Analytics request did not succeed
  * - Original analytics are missing or invalid
- * - Reviewed analytics are invalid (if present)
+ * - Prepared text does not match exactly across all references
+ * - Reviewed artifact exists and is read-only (document_text diverged from prepared)
+ * - Reviewed artifact not in 'working' state if present
  * - Analytics are confirmed, rejected, or locked
- * - Artifact is historically incompatible and read-only
- * - Prepared text does not match exactly
+ * - Historically incompatible artifacts
  */
 export function validateCorrectionEligibility(session: ResearchSession): void {
   if (session.stage !== 'analytics_review') {
@@ -75,14 +77,27 @@ export function validateCorrectionEligibility(session: ResearchSession): void {
     throw new AnalyticsCorrrectionError('Analytics have been rejected and cannot be corrected.')
   }
 
+  // Validate prepared text presence and consistency
+  if (!session.prepared_text || session.prepared_text.trim().length === 0) {
+    throw new AnalyticsCorrrectionError('Session prepared_text must be non-empty.')
+  }
+
   // Validate original analytics
   try {
     const original = session.analytics.original as ReflectionAnalytics
     validateAnalytics(original)
     
-    if (original.document_text !== session.prepared_text) {
+    // Exact text correspondence: prepared_text == original_text
+    if (original.original_text !== session.prepared_text) {
       throw new AnalyticsCorrrectionError(
-        'Original analytics document text does not match session prepared text.'
+        'Original analytics original_text does not match session prepared_text.'
+      )
+    }
+    
+    // In original state, document_text must equal original_text
+    if (original.document_text !== original.original_text) {
+      throw new AnalyticsCorrrectionError(
+        'Original analytics document_text must equal original_text in original state.'
       )
     }
   } catch (error) {
@@ -97,16 +112,32 @@ export function validateCorrectionEligibility(session: ResearchSession): void {
       const reviewed = session.analytics.reviewed as ReflectionAnalytics
       validateAnalytics(reviewed)
       
-      if (reviewed.original_text !== session.prepared_text) {
+      // Check for read-only status (document_text diverged from prepared)
+      if (isAnalyticsReviewReadOnly(session)) {
         throw new AnalyticsCorrrectionError(
-          'Reviewed analytics original text does not match session prepared text.'
+          'Reviewed analytics are read-only: document_text has diverged from prepared_text. ' +
+          'Corrections cannot be applied to read-only artifacts.'
+        )
+      }
+      
+      // Reviewed artifact must be in 'working' state for corrections
+      if (reviewed.state === 'confirmed') {
+        throw new AnalyticsCorrrectionError(
+          'Reviewed artifact is confirmed and cannot be corrected.'
         )
       }
       
       if (reviewed.state === 'original') {
-        // Historically incompatible working artifact classification
         throw new AnalyticsCorrrectionError(
-          'Reviewed artifact is in original state; corrections cannot be applied to incompatible historical artifacts.'
+          'Reviewed artifact is in original state; corrections cannot be applied to ' +
+          'historically incompatible artifacts.'
+        )
+      }
+      
+      // Exact correspondence: reviewed original_text == prepared_text
+      if (reviewed.original_text !== session.prepared_text) {
+        throw new AnalyticsCorrrectionError(
+          'Reviewed analytics original_text does not match session prepared_text.'
         )
       }
     } catch (error) {
@@ -143,8 +174,8 @@ function getOrInitializeWorkingAnalytics(analytics: ResearchSession['analytics']
  * - Validates session eligibility
  * - Lazily initializes working artifact
  * - Applies correction
- * - Increments session revision
- * - Updates timestamp
+ * - For true semantic no-ops: returns unchanged session (no revision increment)
+ * - For substantive changes: increments revision, updates timestamp
  * - Returns corrected session
  * - Does not persist
  */
@@ -153,6 +184,7 @@ export function applyClassificationCorrection(
   segmentId: string,
   classification: SegmentClassification,
   context: CorrectionContext,
+  options?: { timestamp?: string }
 ): ResearchSession {
   validateCorrectionEligibility(session)
   
@@ -165,10 +197,18 @@ export function applyClassificationCorrection(
   
   validateAnalytics(corrected)
   
+  // Detect no-op: if artifact unchanged, return session unmodified
+  if (corrected === working) {
+    return session
+  }
+  
+  // Substantive change: increment revision and update timestamp
+  const timestamp = options?.timestamp ?? new Date().toISOString()
+  
   const updated = {
     ...session,
     revision: session.revision + 1,
-    updated_at: new Date().toISOString(),
+    updated_at: timestamp,
     analytics: {
       ...session.analytics!,
       reviewed: corrected,
@@ -196,6 +236,7 @@ export function applySplitCorrection(
   firstClassification: SegmentClassification,
   secondClassification: SegmentClassification,
   context: CorrectionContext,
+  options?: { timestamp?: string }
 ): ResearchSession {
   validateCorrectionEligibility(session)
   
@@ -215,10 +256,18 @@ export function applySplitCorrection(
   
   validateAnalytics(corrected)
   
+  // Detect no-op
+  if (corrected === working) {
+    return session
+  }
+  
+  // Substantive change
+  const timestamp = options?.timestamp ?? new Date().toISOString()
+  
   const updated = {
     ...session,
     revision: session.revision + 1,
-    updated_at: new Date().toISOString(),
+    updated_at: timestamp,
     analytics: {
       ...session.analytics!,
       reviewed: corrected,
@@ -245,6 +294,7 @@ export function applyMergeCorrection(
   secondId: string,
   classification: SegmentClassification,
   context: CorrectionContext,
+  options?: { timestamp?: string }
 ): ResearchSession {
   validateCorrectionEligibility(session)
   
@@ -263,10 +313,18 @@ export function applyMergeCorrection(
   
   validateAnalytics(corrected)
   
+  // Detect no-op
+  if (corrected === working) {
+    return session
+  }
+  
+  // Substantive change
+  const timestamp = options?.timestamp ?? new Date().toISOString()
+  
   const updated = {
     ...session,
     revision: session.revision + 1,
-    updated_at: new Date().toISOString(),
+    updated_at: timestamp,
     analytics: {
       ...session.analytics!,
       reviewed: corrected,

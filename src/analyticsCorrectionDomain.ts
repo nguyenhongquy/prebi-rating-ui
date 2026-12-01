@@ -108,6 +108,70 @@ export function codePointSlice(text: string, start: number, end: number): string
 }
 
 /**
+ * Converts UTF-16 code-unit offset to Unicode code-point offset.
+ * JavaScript strings are UTF-16 sequences; this converts between UTF-16 positions
+ * and code-point positions for proper grapheme boundary handling.
+ * 
+ * Throws if offset points to interior of a UTF-16 surrogate pair.
+ */
+export function utf16ToCodePointOffset(text: string, utf16Offset: number): number {
+  if (!Number.isInteger(utf16Offset) || utf16Offset < 0 || utf16Offset > text.length) {
+    throw new Error(`Invalid UTF-16 offset: ${utf16Offset} (text length ${text.length})`)
+  }
+  
+  // Check for surrogate-pair interior
+  if (utf16Offset > 0 && utf16Offset < text.length) {
+    const unit = text.charCodeAt(utf16Offset)
+    // High surrogate: 0xD800-0xDBFF, Low surrogate: 0xDC00-0xDFFF
+    if ((unit >= 0xDC00 && unit <= 0xDFFF)) {
+      // This is a low surrogate (after a high surrogate)
+      const prevUnit = text.charCodeAt(utf16Offset - 1)
+      if (prevUnit >= 0xD800 && prevUnit <= 0xDBFF) {
+        throw new Error(
+          `Invalid UTF-16 offset: ${utf16Offset} points to interior of surrogate pair at ` +
+          `code units [${utf16Offset - 1}, ${utf16Offset}]`
+        )
+      }
+    } else if (unit >= 0xD800 && unit <= 0xDBFF) {
+      // High surrogate: check if followed by low surrogate
+      if (utf16Offset + 1 < text.length) {
+        const nextUnit = text.charCodeAt(utf16Offset + 1)
+        if (nextUnit >= 0xDC00 && nextUnit <= 0xDFFF) {
+          throw new Error(
+            `Invalid UTF-16 offset: ${utf16Offset} points to interior of surrogate pair at ` +
+            `code units [${utf16Offset}, ${utf16Offset + 1}]`
+          )
+        }
+      }
+    }
+  }
+  
+  // Count code points up to this UTF-16 position
+  return Array.from(text.substring(0, utf16Offset)).length
+}
+
+/**
+ * Converts Unicode code-point offset to UTF-16 code-unit offset.
+ * Inverse of utf16ToCodePointOffset.
+ */
+export function codePointToUtf16Offset(text: string, codePointOffset: number): number {
+  if (!Number.isInteger(codePointOffset) || codePointOffset < 0) {
+    throw new Error(`Invalid code-point offset: ${codePointOffset}`)
+  }
+  
+  const codePoints = Array.from(text)
+  if (codePointOffset > codePoints.length) {
+    throw new Error(
+      `Code-point offset ${codePointOffset} exceeds text length ` +
+      `${codePoints.length} code points`
+    )
+  }
+  
+  // Convert code-point offset to UTF-16 offset
+  return codePoints.slice(0, codePointOffset).join('').length
+}
+
+/**
  * Validates that an offset is within valid code-point boundaries.
  * Returns false for negative, out-of-range, or surrogate-pair interior positions.
  */
@@ -122,6 +186,7 @@ export function isValidCodePointOffset(text: string, offset: number): boolean {
 
 /**
  * Validates segment boundaries are valid code points and don't exceed text length.
+ * Also validates UTF-16 equivalence for segment text extraction.
  */
 export function validateSegmentBoundaries(text: string, start: number, end: number): void {
   if (!isValidCodePointOffset(text, start) || !isValidCodePointOffset(text, end)) {
@@ -129,6 +194,12 @@ export function validateSegmentBoundaries(text: string, start: number, end: numb
   }
   if (start >= end) {
     throw new Error('Invalid segment boundaries: start must be less than end.')
+  }
+  
+  // Verify UTF-16 safety: slice should work correctly
+  const slice = codePointSlice(text, start, end)
+  if (codePointLength(slice) !== end - start) {
+    throw new Error('Segment boundaries resulted in invalid grapheme boundary.')
   }
 }
 
@@ -312,7 +383,7 @@ function deriveAttribution(
 }
 
 // ============================================================================
-// No-op detection
+// No-op detection (F02 fix: compare by label identity, confidence, explanation only)
 // ============================================================================
 
 function classificationEquals(a: SegmentClassification, b: SegmentClassification): boolean {
@@ -322,15 +393,16 @@ function classificationEquals(a: SegmentClassification, b: SegmentClassification
   if (a.boundary_uncertainty !== b.boundary_uncertainty) return false
   if (a.process_labels.length !== b.process_labels.length) return false
   
-  // Compare by label identity, confidence and explanation, order-independent
+  // Compare by label identity, confidence and explanation only (order-independent)
+  // Note: source field is caller-supplied and not yet derived; don't compare it here
   const aLabels = new Map(a.process_labels.map(l => [
     `${l.label}:${l.confidence}:${l.explanation}`,
-    l.source,
+    l.label,
   ]))
   
   for (const bLabel of b.process_labels) {
     const key = `${bLabel.label}:${bLabel.confidence}:${bLabel.explanation}`
-    if (!aLabels.has(key) || aLabels.get(key) !== bLabel.source) {
+    if (!aLabels.has(key)) {
       return false
     }
   }
