@@ -84,12 +84,39 @@ The local G1.1 browser scenario used the preloaded synthetic WP5 session and the
 - At a 390 px viewport, the G1.1 workbench had no horizontal document overflow after correcting a long session-select/heading layout issue; the desktop viewport also fit. Segment text uses wrapping styles, and long-segment cases are covered by automated Unicode/domain tests.
 - Preparation loaded successfully. The existing G1 workflow rendered and enabled generation only after synthetic text, consent, and segmentation acknowledgement; the generate action was not invoked.
 
-The 20 imported fixture sessions remain only in the local browser's IndexedDB as synthetic test data. No research data, schema, backend contract, or provider integration was changed.
+The imported fixture sessions and the additional 15,000-code-point reflection remain only in the local browser's IndexedDB as synthetic test data. No research data, schema, backend contract, or provider integration was changed.
+
+## Independent review correction round 2 (R10–R11)
+
+- Correction baseline: `cc5c1457dd582b7de6e9e05a213e941d7d2bb93b`
+- Correction implementation commit: `00ce42d5c0319f73f7b8bc196396309767669763`
+- Requirements remain [WP5 issue #24](https://github.com/nguyenhongquy/prebi-rating-ui/issues/24) and parent [M6 issue #14](https://github.com/nguyenhongquy/prebi-rating-ui/issues/14).
+- Changed implementation and test files: [`G11Workbench.tsx`](../src/G11Workbench.tsx), [`g11Workspace.ts`](../src/g11Workspace.ts), [`AnalyticsReviewPanel.tsx`](../src/AnalyticsReviewPanel.tsx), [`analyticsCorrectionDomain.ts`](../src/analyticsCorrectionDomain.ts), [`analyticsReviewDraft.ts`](../src/analyticsReviewDraft.ts), [`g11Workspace.test.mjs`](../tests/g11Workspace.test.mjs), [`analyticsCorrectionDomain.test.mjs`](../tests/analyticsCorrectionDomain.test.mjs), and [`analyticsReviewDraft.test.mjs`](../tests/analyticsReviewDraft.test.mjs).
+
+| Finding | Correction |
+| --- | --- |
+| R10 | Workspace refresh coordination now tracks intended selection separately from the last rendered selection. Explicit selection updates intent before awaiting persistence; generation-triggered background refreshes load that intended session, and obsolete completions cannot overwrite newer refreshes. Failed selection writes roll back to the prior persisted selection, falling back to persisted metadata if rollback itself fails. Drafts remain bound to their original session and base revision. A production-path workspace regression delays B's load, starts a newer background generation refresh, completes the refreshes in reverse order, and verifies B's snapshot remains selected. |
+| R11 | Grapheme calculation now creates code-point and boundary arrays once and maps Intl.Segmenter UTF-16 offsets with a single forward scan rather than repeatedly converting string prefixes. Segment cards memoize reusable split data; the same data is passed into draft creation and the editor. Boundary labels and exact previews are separately memoized, so classification-only draft edits do not regenerate them. No Unicode dependency or correction semantics changed. |
+
+### Correction-round verification
+
+- `npm test` — **293 passed, 0 failed**, including the retained WP3/WP4/WP5 suite and new deterministic selection-order and 15,000-code-point tests.
+- `npm run build` — **passed** (`tsc --noEmit`; Vite transformed 2,025 modules). The existing non-fatal large-chunk advisory remains.
+- `git diff --check` — passed.
+
+### Synthetic browser evidence
+
+- With a mocked HTTP 500 response holding a synthetic generation request for reflection `00000002-0000-4000-8000-000000000002`, the browser switched to the existing synthetic review reflection `90000000-0000-4000-8000-000000000002` while the request was active and opened a correction draft there. After releasing the mocked response, generation paused as expected; the selected session and its snapshot remained correct, and the draft remained open at the same revision. No real provider was contacted.
+- A one-shot IndexedDB metadata-write failure during an explicit reflection switch triggered rollback. The rendered selector and stored `selected_session_id` both returned to the original synthetic 15,000-code-point session.
+- The actual browser imported and generated analysis for a synthetic reflection containing **15,000 code points** using a mocked successful response. Opening the split editor rendered **14,998 internal grapheme-safe options in 279 ms**; the two exact previews contained 7,500 code points each and concatenated exactly to the source text.
+
+The browser's IndexedDB still contains the prior synthetic fixtures and the additional synthetic 15,000-code-point session. This verification used synthetic text and mocked responses only; no research data, schema, backend contract, or provider integration was changed.
 
 ## Deviations, limitations, and acceptance
 
 - No approved requirement was intentionally deferred or changed.
-- Browser verification was performed manually against the local synthetic app; it is evidence in addition to, not a replacement for, the automated suite. The extreme long-segment cases are automated; the responsive browser measurement used the seeded synthetic reflection.
+- Browser verification was performed manually against the local synthetic app; it is evidence in addition to, not a replacement for, the automated suite. The responsive layout measurement used the seeded synthetic reflection; the split-editor performance check used a separate 15,000-code-point synthetic reflection.
+- The 15,000-code-point editor still presents 14,998 native select options. It rendered in 279 ms in the verification browser, but lower-powered devices and assistive-technology navigation were not separately profiled.
 - The Vite chunk-size advisory remains unresolved and is not a WP5 acceptance failure.
 - Independent code review and explicit human acceptance remain required before WP5 can be accepted or closed.
 - **No real research data were used.** All test sessions and browser content were synthetic, and all generation responses were mocked.
