@@ -39,7 +39,7 @@ try {
   if (!serverReady) throw new Error('Vite did not become ready at 127.0.0.1:4179.', { cause: lastError })
 
   browser = await chromium.launch({ headless: true })
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } })
+  const context = await browser.newContext({ viewport: { width: 850, height: 1000 } })
   const page = await context.newPage()
   await page.addInitScript(() => {
     let sequence = 1

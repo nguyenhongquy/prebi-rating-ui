@@ -13,7 +13,7 @@ Feedback sind illustrativ und kein freigegebenes Forschungsprotokoll.
 ## Demo öffnen
 
 1. Im Frontend-Repository `npm run dev` ausführen.
-2. `http://127.0.0.1:5173/?workflow=lecturer` öffnen.
+2. `http://127.0.0.1:5174/?workflow=lecturer` öffnen.
 3. Den Hinweis **Synthetische Demo** lesen und **Demo-Fall öffnen** auswählen.
 
 Die Anwendung speichert genau einen Demo-Fall lokal im Browser. Browserdaten

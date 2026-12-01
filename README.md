@@ -109,9 +109,11 @@ routes.
 
 A German guide prototype for the synthetic lecturer demo is in
 [`docs/user-guide/`](./docs/user-guide/). It uses MyST/Jupyter Book 2 for a
-local website and Playwright to reproduce the screenshots. Its isolated setup,
-findings, and commands are documented there. It is not part of the production
-build or public deployment.
+local website and Playwright to reproduce the screenshots. Setup instructions
+are in the guide; the strategy and feasibility findings are in
+[`docs/design/user-guide-concept.md`](./docs/design/user-guide-concept.md) and
+[`docs/design/user-guide-poc-assessment.md`](./docs/design/user-guide-poc-assessment.md).
+It is not part of the production build or public deployment.
 
 Run `npm test` for domain/persistence tests and existing research regressions,
 and `npm run build` for type-checking and a production build. Browser checks

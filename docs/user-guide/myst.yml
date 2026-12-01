@@ -6,7 +6,6 @@ project:
   toc:
     - file: index.md
     - file: lecturer-demo.md
-    - file: assessment.md
 site:
   template: book-theme
   title: PReBi – Benutzerhandbuch (Prototyp)
