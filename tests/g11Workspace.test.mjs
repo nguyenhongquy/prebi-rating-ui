@@ -372,6 +372,23 @@ test('older save completion cannot report the newer applied snapshot as saved', 
   assert.equal((await workspace.load(session.session_id)).revision, 2)
 })
 
+test('workspace-wide persistence state includes a nonselected failed snapshot', async () => {
+  const workspace = await newWorkspace()
+  const sessions = await workspace.importBundle(contracts.createReflectionBundle([
+    { reflection_label: 'R001', prepared_text: 'Selected synthetic reflection.' },
+    { reflection_label: 'R002', prepared_text: 'Nonselected synthetic reflection.' },
+  ]), crypto.randomUUID())
+  const all = await workspace.list()
+  const selectedId = sessions.session.session_id
+  const nonselected = all.find(session => session.session_id !== selectedId)
+  const changed = { ...nonselected, revision: nonselected.revision + 1, updated_at: '2026-11-30T12:00:15.000Z' }
+  writeFailure = new Error('Synthetic nonselected quota failure')
+  await assert.rejects(workspace.save(changed), /Synthetic nonselected quota failure/)
+  assert.equal(workspace.persistenceState(selectedId), 'saved')
+  assert.equal(workspace.persistenceState(nonselected.session_id), 'failed')
+  assert.equal(workspace.workspacePersistenceState([selectedId]), 'failed')
+})
+
 test('ordinary flush does not silently retry a known failed write', async () => {
   const workspace = await newWorkspace()
   const { session } = await workspace.importBundle(bundle(13), crypto.randomUUID())

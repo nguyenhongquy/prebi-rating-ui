@@ -285,6 +285,250 @@ test('consent is rechecked after the pending barrier and before dispatch', async
   assert.equal((await workspace.load(sessions[0].session_id)).analytics_request.state, 'interrupted')
 })
 
+test('interrupted-outcome save failure recovers as an exact outcome and never dispatches that attempt', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic consent withdrawal.'])
+  const sessionId = sessions[0].session_id
+  let consent = true
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) }, () => consent)
+  const originalWrite = storage.writeSession
+  storage.writeSession = async (key, value) => {
+    await originalWrite(key, value)
+    if (key === `g1.1::session::${sessionId}` && value.analytics_request?.state === 'pending') {
+      consent = false
+      writeFailure = new Error('Synthetic interrupted-outcome quota failure')
+      failWriteWhen = (failedKey, failedValue) => failedKey === key && failedValue.analytics_request?.state === 'interrupted'
+    }
+  }
+  try {
+    await service.startIndividual(sessionId)
+    const interrupted = await workspace.load(sessionId)
+    assert.equal(calls, 0)
+    assert.equal(interrupted.analytics_request.state, 'interrupted')
+    assert.equal(workspace.persistenceState(sessionId), 'failed')
+    assert.equal(service.snapshot().paused, true)
+    await assert.rejects(service.resume(), /nicht gespeicherten Arbeitsstände/)
+    assert.equal(service.snapshot().paused, true)
+
+    writeFailure = undefined
+    await workspace.retry(sessionId)
+    assert.deepEqual(await workspace.load(sessionId), interrupted)
+    await service.resume()
+
+    const saved = await workspace.load(sessionId)
+    assert.equal(calls, 0)
+    assert.equal(saved.analytics_request.state, 'interrupted')
+    assert.equal(saved.analytics_request.attempt_id, interrupted.analytics_request.attempt_id)
+    assert.equal(saved.events.filter(event => event.type === 'analytics_requested').length, 1)
+    assert.equal(saved.events.filter(event => event.type === 'analytics_interrupted').length, 1)
+    assert.deepEqual(service.snapshot().completed, [sessionId])
+    assert.equal(service.snapshot().currentSessionId, null)
+  } finally {
+    storage.writeSession = originalWrite
+  }
+})
+
+test('consent withdrawal preserves waiting batch items until explicit authorized resume', async () => {
+  const { workspace, sessions } = await setupWorkspace([
+    'Synthetic batch one.',
+    'Synthetic batch two.',
+    'Synthetic batch three.',
+  ])
+  let consent = true
+  let finishFirst
+  const requestOrder = []
+  const service = coordinator(workspace, (id, text) => {
+    requestOrder.push(id)
+    if (requestOrder.length === 1) return new Promise(resolve => { finishFirst = () => resolve(generated(id, text)) })
+    return Promise.resolve(generated(id, text))
+  }, () => consent)
+  const starting = service.startBatch(sessions.map(item => item.session_id))
+  await waitFor(() => Boolean(finishFirst))
+  consent = false
+  finishFirst()
+  await starting
+
+  assert.deepEqual(requestOrder, [sessions[0].reflection_id])
+  assert.deepEqual(service.snapshot().completed, [sessions[0].session_id])
+  assert.equal(service.snapshot().paused, true)
+  assert.equal(service.snapshot().currentSessionId, null)
+  for (const item of sessions.slice(1)) {
+    assert.equal((await workspace.load(item.session_id)).analytics_request.state, 'idle')
+  }
+  await assert.rejects(service.resume(), /erneut Ihre Zustimmung/)
+  assert.equal(service.snapshot().paused, true)
+  assert.equal(requestOrder.length, 1)
+
+  consent = true
+  await service.resume()
+  assert.deepEqual(requestOrder, sessions.map(item => item.reflection_id))
+  assert.deepEqual(service.snapshot().completed, sessions.map(item => item.session_id))
+  assert.equal(service.snapshot().currentSessionId, null)
+  for (const item of sessions) assert.equal((await workspace.load(item.session_id)).analytics_request.state, 'succeeded')
+})
+
+test('workspace-wide failed persistence blocks generation before any selected request', async () => {
+  const { workspace, sessions } = await setupWorkspace()
+  const selected = sessions[0]
+  const nonselected = sessions[1]
+  const unsaved = { ...nonselected, revision: nonselected.revision + 1, updated_at: '2026-11-30T12:00:01.000Z' }
+  writeFailure = new Error('Synthetic nonselected save failure')
+  failWriteWhen = key => key === `g1.1::session::${nonselected.session_id}`
+  await assert.rejects(workspace.save(unsaved), /Synthetic nonselected save failure/)
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) })
+  await assert.rejects(service.startIndividual(selected.session_id), /Speichern Sie zuerst alle nicht gespeicherten Arbeitsstände/)
+  assert.equal(calls, 0)
+  assert.equal(workspace.persistenceState(nonselected.session_id), 'failed')
+  assert.equal(service.snapshot().queueSessionIds.length, 0)
+})
+
+test('persistence failure in a nonselected session pauses a batch without consuming waiters', async () => {
+  const { workspace, sessions } = await setupWorkspace([
+    'Synthetic batch one.',
+    'Synthetic batch two.',
+    'Synthetic batch three.',
+  ])
+  let finishFirst
+  const requestOrder = []
+  const service = coordinator(workspace, (id, text) => {
+    requestOrder.push(id)
+    if (requestOrder.length === 1) return new Promise(resolve => { finishFirst = () => resolve(generated(id, text)) })
+    return Promise.resolve(generated(id, text))
+  })
+  const starting = service.startBatch(sessions.map(item => item.session_id))
+  await waitFor(() => Boolean(finishFirst))
+
+  const nonselected = await workspace.load(sessions[2].session_id)
+  writeFailure = new Error('Synthetic nonselected batch write failure')
+  failWriteWhen = key => key === `g1.1::session::${nonselected.session_id}`
+  await assert.rejects(workspace.save({
+    ...nonselected,
+    revision: nonselected.revision + 1,
+    updated_at: '2026-11-30T12:00:02.000Z',
+  }), /Synthetic nonselected batch write failure/)
+  writeFailure = undefined
+  finishFirst()
+  await starting
+
+  assert.deepEqual(requestOrder, [sessions[0].reflection_id])
+  assert.deepEqual(service.snapshot().completed, [sessions[0].session_id])
+  assert.equal(service.snapshot().paused, true)
+  assert.equal(service.snapshot().currentSessionId, null)
+  assert.equal((await workspace.load(sessions[1].session_id)).analytics_request.state, 'idle')
+  assert.equal((await workspace.load(sessions[2].session_id)).analytics_request.state, 'idle')
+
+  await workspace.retry(nonselected.session_id)
+  await service.resume()
+  assert.deepEqual(requestOrder, sessions.map(item => item.reflection_id))
+  assert.deepEqual(service.snapshot().completed, sessions.map(item => item.session_id))
+})
+
+test('outcome-save recovery updates multi-item progress exactly once before continuing', async () => {
+  const { workspace, sessions } = await setupWorkspace()
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) })
+  writeFailure = new Error('Synthetic outcome-save failure')
+  failWriteWhen = (key, value) => key === `g1.1::session::${sessions[0].session_id}`
+    && value.analytics_request?.state === 'succeeded'
+  await service.startBatch(sessions.map(item => item.session_id))
+  const outcome = await workspace.load(sessions[0].session_id)
+  assert.equal(calls, 1)
+  assert.equal(service.snapshot().paused, true)
+  assert.deepEqual(service.snapshot().completed, [])
+  assert.equal(service.snapshot().currentSessionId, sessions[0].session_id)
+  await assert.rejects(service.resume(), /nicht gespeicherten Arbeitsstände/)
+  assert.equal(service.snapshot().paused, true)
+  assert.deepEqual(service.snapshot().completed, [])
+  assert.equal(calls, 1)
+
+  writeFailure = undefined
+  await workspace.retry(sessions[0].session_id)
+  assert.deepEqual(await workspace.load(sessions[0].session_id), outcome)
+  await service.resume()
+
+  assert.equal(calls, 2)
+  assert.deepEqual(service.snapshot().completed, sessions.map(item => item.session_id))
+  assert.equal(service.snapshot().queueSessionIds.length, 2)
+  assert.equal(service.snapshot().currentSessionId, null)
+  for (const item of sessions) {
+    assert.equal((await workspace.load(item.session_id)).events.filter(event => event.type === 'analytics_succeeded').length, 1)
+  }
+})
+
+test('concurrent queue starts are rejected while the first start is in progress', async () => {
+  const { workspace, sessions } = await setupWorkspace()
+  let resolveFirst
+  let calls = 0
+  const service = coordinator(workspace, (id, text) => {
+    calls++
+    return new Promise(resolve => { resolveFirst = () => resolve(generated(id, text)) })
+  })
+  const starting = service.startIndividual(sessions[0].session_id)
+  await assert.rejects(service.startBatch([sessions[1].session_id]), /läuft bereits/)
+  await waitFor(() => Boolean(resolveFirst))
+  resolveFirst()
+  await starting
+  assert.equal(calls, 1)
+  assert.deepEqual(service.snapshot().completed, [sessions[0].session_id])
+})
+
+test('stale attempt before dispatch is not sent or substituted into the active context', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic stale attempt.'])
+  const sessionId = sessions[0].session_id
+  const initial = await workspace.load(sessionId)
+  const originalWrite = storage.writeSession
+  storage.writeSession = async (key, value) => {
+    await originalWrite(key, value)
+    if (key === `g1.1::session::${sessionId}` && value.analytics_request?.state === 'pending') {
+      entries.set(key, structuredClone(contracts.beginAnalyticsRequest(initial, 'replacement-attempt')))
+    }
+  }
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) })
+  try {
+    await service.startIndividual(sessionId)
+  } finally {
+    storage.writeSession = originalWrite
+  }
+  const current = await workspace.load(sessionId)
+  assert.equal(calls, 0)
+  assert.equal(current.analytics_request.attempt_id, 'replacement-attempt')
+  assert.equal(current.analytics_request.state, 'pending')
+  assert.equal(service.snapshot().paused, true)
+})
+
+test('late result from a superseded attempt cannot overwrite the newer pending attempt', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic stale response.'])
+  const sessionId = sessions[0].session_id
+  let resolveGeneration
+  const service = coordinator(workspace, (id, text) => new Promise(resolve => {
+    resolveGeneration = () => resolve(generated(id, text))
+  }))
+  const starting = service.startIndividual(sessionId)
+  await waitFor(() => Boolean(resolveGeneration))
+  const firstPending = await workspace.load(sessionId)
+  const interrupted = contracts.finishAnalyticsRequest(
+    firstPending,
+    firstPending.analytics_request.attempt_id,
+    'interrupted',
+    '2026-11-30T12:00:03.000Z',
+    undefined,
+    'synthetic_superseded_attempt',
+  )
+  const replacement = contracts.beginAnalyticsRequest(interrupted, 'replacement-attempt')
+  await workspace.save(replacement)
+  resolveGeneration()
+  await starting
+
+  const current = await workspace.load(sessionId)
+  assert.equal(current.analytics_request.attempt_id, 'replacement-attempt')
+  assert.equal(current.analytics_request.state, 'pending')
+  assert.equal(current.analytics, null)
+  assert.equal(current.events.filter(event => event.type === 'analytics_succeeded').length, 0)
+  assert.equal(service.snapshot().paused, true)
+})
+
 test('workspace replacement is blocked during generation; stale outcomes cannot mutate after ownership release', async () => {
   const { workspace, sessions } = await setupWorkspace(['Synthetic stale response.'])
   let resolveGeneration

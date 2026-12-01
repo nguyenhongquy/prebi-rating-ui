@@ -136,13 +136,6 @@ export default function G11Workbench() {
     return () => { void workspace.current.releaseEditing() }
   }, [])
 
-  useEffect(() => {
-    if (saveState === 'saved') return
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [saveState])
-
   async function initialize() {
     setError('')
     try {
@@ -301,6 +294,13 @@ export default function G11Workbench() {
   const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions, metadata.last_exported_schema_version))
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
   const workspaceSaveState = workspace.current.workspacePersistenceState(sessions.map(item => item.session_id))
+  useEffect(() => {
+    if (workspaceSaveState === 'saved') return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [workspaceSaveState])
+
   const generationExclusions = Object.entries(generationProgress.exclusions).map(([id, reason]) => ({
     id,
     reflectionId: sessions.find(item => item.session_id === id)?.reflection_id ?? id,

@@ -6,6 +6,7 @@ import {
   G11Workspace,
   type PersistenceState,
 } from './g11Workspace'
+import { canonicalJson } from './ratingValidation'
 
 export type AnalyticsEligibility = { eligible: true } | { eligible: false; reason: string }
 
@@ -69,7 +70,11 @@ export class AnalyticsGenerationCoordinator {
   private dispatchPending = false
   private outcomePending = false
   private pendingSnapshot: ResearchSession | undefined
+  private outcomeSnapshot: ResearchSession | undefined
   private pauseRequested = false
+  private starting = false
+  private resuming = false
+  private blockedAttempt = false
   private nextIndex = 0
 
   constructor(
@@ -88,14 +93,35 @@ export class AnalyticsGenerationCoordinator {
     this.options.onChange?.(this.snapshot())
   }
 
+  private async workspacePersistenceState(): Promise<PersistenceState> {
+    const sessions = await this.workspace.listApplied()
+    return this.workspace.workspacePersistenceState(sessions.map(session => session.session_id))
+  }
+
+  private completePersistedOutcome(sessionId: string): void {
+    if (this.requestContext) this.workspace.finishAnalyticsRequestContext(this.requestContext)
+    this.requestContext = undefined
+    this.outcomePending = false
+    this.outcomeSnapshot = undefined
+    if (!this.progress.completed.includes(sessionId)) {
+      this.update({ completed: [...this.progress.completed, sessionId] })
+    }
+    this.nextIndex++
+    this.update({ currentSessionId: null })
+  }
+
   async eligibility(sessionId: string): Promise<AnalyticsEligibility> {
+    const workspaceState = await this.workspacePersistenceState()
+    if (workspaceState !== 'saved') {
+      return { eligible: false, reason: 'Der Arbeitsbereich enthält nicht gespeicherte Änderungen.' }
+    }
     const session = await this.workspace.load(sessionId)
     if (!session) return { eligible: false, reason: 'Die Sitzung ist nicht mehr vorhanden.' }
     return analyticsEligibility(
       session,
       this.options.hasConsent(),
       this.workspace.canEdit,
-      this.workspace.persistenceState(sessionId),
+      workspaceState,
     )
   }
 
@@ -118,58 +144,115 @@ export class AnalyticsGenerationCoordinator {
   }
 
   async resume(): Promise<void> {
-    if (!this.lease || !this.workspace.isGenerationLeaseCurrent(this.lease)) {
+    if (this.resuming) throw new Error('Die Analysewarteschlange wird bereits fortgesetzt.')
+    const lease = this.lease
+    if (!lease || !this.workspace.isGenerationLeaseCurrent(lease)) {
       throw new Error('Die unterbrochene Warteschlange gehört nicht mehr zum aktuellen Arbeitsbereich.')
     }
     if (this.progress.running) return
-    this.pauseRequested = false
-    this.update({ paused: false, message: '' })
-    if (this.outcomePending) {
-      const sessionId = this.requestContext?.sessionId
-      if (!sessionId || this.workspace.persistenceState(sessionId) !== 'saved') {
-        throw new Error('Speichern Sie zuerst den exakten Analyseausgang, bevor Sie die Warteschlange fortsetzen.')
+    this.resuming = true
+    try {
+      if (!this.workspace.canEdit) throw new Error('Der Arbeitsbereich ist schreibgeschützt.')
+      const workspaceSessions = await this.workspace.listApplied()
+      const workspaceSessionIds = workspaceSessions.map(session => session.session_id)
+      const workspaceState = this.workspace.workspacePersistenceState(workspaceSessionIds)
+      if (workspaceState !== 'saved') {
+        throw new Error('Speichern Sie zuerst alle nicht gespeicherten Arbeitsstände im Arbeitsbereich.')
       }
-      if (this.requestContext) this.workspace.finishAnalyticsRequestContext(this.requestContext)
-      this.requestContext = undefined
-      this.outcomePending = false
-      this.nextIndex++
+      if (this.outcomePending) {
+        const context = this.requestContext
+        const snapshot = this.outcomeSnapshot
+        const sessionId = context?.sessionId
+        const current = sessionId ? await this.workspace.load(sessionId) : undefined
+        if (!context || !snapshot || !sessionId || !current
+          || !this.workspace.isAnalyticsRequestContextCurrent(context)
+          || current.analytics_request?.attempt_id !== context.attemptId
+          || current.analytics_request.state !== snapshot.analytics_request?.state
+          || current.analytics_request.state === 'pending'
+          || canonicalJson(current) !== canonicalJson(snapshot)
+          || this.workspace.persistenceState(sessionId) !== 'saved'
+          || this.workspace.workspacePersistenceState(workspaceSessionIds) !== 'saved') {
+          throw new Error('Speichern Sie zuerst den exakten Analyseausgang, bevor Sie die Warteschlange fortsetzen.')
+        }
+        this.completePersistedOutcome(sessionId)
+      }
+      const hasPendingDispatch = this.dispatchPending
+      const hasRemainingItems = this.nextIndex < this.progress.queueSessionIds.length
+      if ((hasPendingDispatch || hasRemainingItems) && !this.options.hasConsent()) {
+        throw new Error('Erteilen Sie vor dem Fortsetzen erneut Ihre Zustimmung zur externen Verarbeitung.')
+      }
+      if (hasPendingDispatch) {
+        const context = this.requestContext
+        const snapshot = this.pendingSnapshot
+        const current = context ? await this.workspace.load(context.sessionId) : undefined
+        if (!context || !snapshot || !current
+          || !this.workspace.isAnalyticsRequestContextCurrent(context)
+          || current.analytics_request?.attempt_id !== context.attemptId
+          || current.analytics_request.state !== 'pending'
+          || snapshot.analytics_request?.attempt_id !== context.attemptId
+          || snapshot.analytics_request.state !== 'pending'
+          || this.workspace.persistenceState(context.sessionId) !== 'saved'
+          || this.workspace.workspacePersistenceState(workspaceSessionIds) !== 'saved') {
+          throw new Error('Der ausstehende Versuch konnte nicht sicher fortgesetzt werden. Prüfen Sie den gespeicherten Arbeitsstand.')
+        }
+      }
+      if (!this.workspace.isGenerationLeaseCurrent(lease)) {
+        throw new Error('Die unterbrochene Warteschlange gehört nicht mehr zum aktuellen Arbeitsbereich.')
+      }
+      this.pauseRequested = false
+      this.update({ paused: false, message: '' })
+      await this.runQueue()
+    } finally {
+      this.resuming = false
     }
-    await this.runQueue()
   }
 
   private async startQueue(sessionIds: string[]): Promise<void> {
-    if (this.lease || this.progress.running) throw new Error('Eine Analysewarteschlange läuft bereits.')
-    if (!this.workspace.canEdit) throw new Error('Der Arbeitsbereich ist schreibgeschützt.')
-    const uniqueIds = [...new Set(sessionIds)]
-    const selected = new Set(uniqueIds)
-    const ordered = orderResearchSessions(await this.workspace.list()).filter(session => selected.has(session.session_id))
-    const exclusions: Record<string, string> = {}
-    const eligible: string[] = []
-    for (const session of ordered) {
-      const state = await this.eligibility(session.session_id)
-      if (state.eligible) eligible.push(session.session_id)
-      else exclusions[session.session_id] = state.reason
+    if (this.starting || this.lease || this.progress.running) throw new Error('Eine Analysewarteschlange läuft bereits.')
+    this.starting = true
+    try {
+      if (!this.workspace.canEdit) throw new Error('Der Arbeitsbereich ist schreibgeschützt.')
+      const workspaceState = await this.workspacePersistenceState()
+      if (workspaceState !== 'saved') {
+        throw new Error('Speichern Sie zuerst alle nicht gespeicherten Arbeitsstände im Arbeitsbereich.')
+      }
+      const uniqueIds = [...new Set(sessionIds)]
+      const selected = new Set(uniqueIds)
+      const ordered = orderResearchSessions(await this.workspace.listApplied()).filter(session => selected.has(session.session_id))
+      const exclusions: Record<string, string> = {}
+      const eligible: string[] = []
+      for (const session of ordered) {
+        const state = await this.eligibility(session.session_id)
+        if (state.eligible) eligible.push(session.session_id)
+        else exclusions[session.session_id] = state.reason
+      }
+      for (const id of uniqueIds) {
+        if (!ordered.some(session => session.session_id === id)) exclusions[id] = 'Die Sitzung ist nicht mehr vorhanden.'
+      }
+      this.update({
+        ...initialProgress(),
+        queueSessionIds: eligible,
+        exclusions,
+        paused: false,
+        message: eligible.length ? '' : 'Keine ausgewählten Reflexionen sind derzeit generierungsfähig.',
+      })
+      if (!eligible.length) return
+      if (await this.workspacePersistenceState() !== 'saved') {
+        throw new Error('Der Arbeitsbereich enthält nicht gespeicherte Änderungen.')
+      }
+      this.lease = this.workspace.beginGenerationLease()
+      this.nextIndex = 0
+      this.pauseRequested = false
+      await this.runQueue()
+    } finally {
+      this.starting = false
     }
-    for (const id of uniqueIds) {
-      if (!ordered.some(session => session.session_id === id)) exclusions[id] = 'Die Sitzung ist nicht mehr vorhanden.'
-    }
-    this.update({
-      ...initialProgress(),
-      queueSessionIds: eligible,
-      exclusions,
-      paused: false,
-      message: eligible.length ? '' : 'Keine ausgewählten Reflexionen sind derzeit generierungsfähig.',
-    })
-    if (!eligible.length) return
-    this.lease = this.workspace.beginGenerationLease()
-    this.nextIndex = 0
-    this.pauseRequested = false
-    await this.runQueue()
   }
 
   private async runQueue(): Promise<void> {
     if (!this.lease || this.progress.running) return
     const lease = this.lease
+    this.blockedAttempt = false
     this.update({ running: true, paused: false })
     try {
       if (this.dispatchPending) {
@@ -177,27 +260,46 @@ export class AnalyticsGenerationCoordinator {
         const pending = this.pendingSnapshot ?? (context ? await this.workspace.load(context.sessionId) : undefined)
         if (!context || !pending || pending.analytics_request?.attempt_id !== context.attemptId
           || pending.analytics_request.state !== 'pending') {
-          this.pauseRequested = true
-          this.update({ paused: true, message: 'Der ungesendete Anfragezustand konnte nicht sicher wiederhergestellt werden.' })
+          this.blockedAttempt = true
+          this.pauseQueue('Der ungesendete Anfragezustand konnte nicht sicher wiederhergestellt werden.')
           return
         }
-        if (this.workspace.persistenceState(context.sessionId) !== 'saved') {
-          this.pauseRequested = true
-          this.update({ paused: true, message: 'Speichern Sie zuerst den ausstehenden Anfragezustand. Es wurde keine externe Anfrage gesendet.' })
+        if (!this.workspace.isAnalyticsRequestContextCurrent(context)) {
+          this.blockedAttempt = true
+          this.pauseQueue('Der Anfragekontext gehört nicht mehr zum aktuellen Arbeitsbereich.')
+          return
+        }
+        if (await this.workspacePersistenceState() !== 'saved') {
+          this.pauseQueue('Speichern Sie zuerst den ausstehenden Arbeitsbereich. Es wurde keine externe Anfrage gesendet.')
+          return
+        }
+        if (!this.options.hasConsent()) {
+          this.pauseQueue('Erteilen Sie vor dem Fortsetzen erneut Ihre Zustimmung zur externen Verarbeitung.')
           return
         }
         await this.dispatchPendingRequest(pending, context)
-        if (this.outcomePending) return
+        if (this.outcomePending || this.dispatchPending || this.blockedAttempt) return
         if (!this.workspace.isGenerationLeaseCurrent(lease)) return
-        if (this.progress.paused) {
-          this.nextIndex++
-          return
-        }
         this.nextIndex++
+        if (this.progress.paused) return
       }
       while (this.nextIndex < this.progress.queueSessionIds.length) {
         if (this.pauseRequested) {
-          this.update({ paused: true, message: 'Die Warteschlange wurde angehalten. Zum Fortsetzen ist eine ausdrückliche Aktion erforderlich.' })
+          this.pauseQueue('Die Warteschlange wurde angehalten. Zum Fortsetzen ist eine ausdrückliche Aktion erforderlich.')
+          return
+        }
+        if (!this.workspace.isGenerationLeaseCurrent(lease)) {
+          this.blockedAttempt = true
+          this.pauseQueue('Die Arbeitsbereichsberechtigung wurde geändert. Die wartenden Reflexionen wurden nicht übersprungen.')
+          return
+        }
+        if (!this.options.hasConsent()) {
+          this.pauseQueue('Die Zustimmung wurde widerrufen. Vor weiteren Anfragen ist eine ausdrückliche Fortsetzung erforderlich.')
+          return
+        }
+        const workspaceState = await this.workspacePersistenceState()
+        if (workspaceState !== 'saved') {
+          this.pauseQueue('Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Speichern Sie diese, bevor die Warteschlange fortgesetzt wird.')
           return
         }
         const sessionId = this.progress.queueSessionIds[this.nextIndex]
@@ -207,23 +309,37 @@ export class AnalyticsGenerationCoordinator {
           this.nextIndex++
           continue
         }
+        if (session.analytics_request?.state === 'pending') {
+          this.pauseQueue('Für eine wartende Reflexion ist bereits ein nicht abgeschlossener Versuch gespeichert. Die Warteschlange wurde nicht fortgesetzt.')
+          return
+        }
         const eligibility = analyticsEligibility(
           session,
           this.options.hasConsent(),
           this.workspace.canEdit && this.workspace.isGenerationLeaseCurrent(lease),
-          this.workspace.persistenceState(sessionId),
+          workspaceState,
         )
         if (!eligibility.eligible) {
-          this.update({ exclusions: { ...this.progress.exclusions, [sessionId]: eligibility.reason } })
-          this.nextIndex++
           if (!this.options.hasConsent()) {
-            this.update({ paused: true, message: 'Die Zustimmung wurde widerrufen. Vor weiteren Anfragen ist eine ausdrückliche Fortsetzung erforderlich.' })
+            this.pauseQueue('Die Zustimmung wurde widerrufen. Vor weiteren Anfragen ist eine ausdrückliche Fortsetzung erforderlich.')
             return
           }
+          if (!this.workspace.isGenerationLeaseCurrent(lease)) {
+            this.blockedAttempt = true
+            this.pauseQueue('Die Arbeitsbereichsberechtigung wurde geändert. Die wartenden Reflexionen wurden nicht übersprungen.')
+            return
+          }
+          if (await this.workspacePersistenceState() !== 'saved') {
+            this.pauseQueue('Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Speichern Sie diese, bevor die Warteschlange fortgesetzt wird.')
+            return
+          }
+          this.update({ exclusions: { ...this.progress.exclusions, [sessionId]: eligibility.reason } })
+          this.nextIndex++
           continue
         }
         await this.processSession(session, lease)
-        if (this.dispatchPending || this.outcomePending || !this.workspace.isGenerationLeaseCurrent(lease)) return
+        if (this.dispatchPending || this.outcomePending || this.blockedAttempt
+          || !this.workspace.isGenerationLeaseCurrent(lease)) return
         this.nextIndex++
         if (this.progress.paused) return
       }
@@ -233,6 +349,11 @@ export class AnalyticsGenerationCoordinator {
     } finally {
       if (this.progress.running) this.update({ running: false })
     }
+  }
+
+  private pauseQueue(message: string): void {
+    this.pauseRequested = true
+    this.update({ paused: true, message, currentSessionId: null })
   }
 
   private async processSession(session: ResearchSession, lease: GenerationLease): Promise<void> {
@@ -255,24 +376,73 @@ export class AnalyticsGenerationCoordinator {
 
   private async dispatchPendingRequest(pending: ResearchSession, context: AnalyticsRequestContext): Promise<void> {
     const sessionId = context.sessionId
+    const workspaceSessions = await this.workspace.listApplied()
+    const workspaceSessionIds = workspaceSessions.map(session => session.session_id)
+    const workspaceState = this.workspace.workspacePersistenceState(workspaceSessionIds)
+    if (workspaceState !== 'saved') {
+      this.pauseRequested = true
+      this.update({
+        paused: true,
+        message: 'Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Es wurde keine externe Anfrage gesendet.',
+        currentSessionId: sessionId,
+      })
+      return
+    }
     const session = await this.workspace.load(sessionId)
-    if (!session || !this.workspace.isAnalyticsRequestContextCurrent(context)) return
+    if (!session || !this.workspace.isAnalyticsRequestContextCurrent(context)) {
+      this.blockedAttempt = true
+      this.pauseQueue('Der Anfragekontext gehört nicht mehr zum aktuellen Arbeitsbereich.')
+      return
+    }
+    if (session.analytics_request?.attempt_id !== context.attemptId
+      || session.analytics_request.state !== 'pending'
+      || pending.analytics_request?.attempt_id !== context.attemptId
+      || pending.analytics_request.state !== 'pending'
+      || canonicalJson(session) !== canonicalJson(pending)) {
+      this.blockedAttempt = true
+      this.pauseQueue('Der gespeicherte Versuch stimmt nicht mit dem aktuellen Anfragekontext überein. Es wurde nichts gesendet.')
+      return
+    }
+    if (this.workspace.workspacePersistenceState(workspaceSessionIds) !== 'saved') {
+      this.pauseRequested = true
+      this.update({
+        paused: true,
+        message: 'Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Es wurde keine externe Anfrage gesendet.',
+        currentSessionId: sessionId,
+      })
+      return
+    }
     const dispatchEligibility = analyticsEligibility(
       session,
       this.options.hasConsent(),
       this.workspace.canEdit,
-      this.workspace.persistenceState(sessionId),
+      this.workspace.workspacePersistenceState(workspaceSessionIds),
       true,
     )
     if (!dispatchEligibility.eligible) {
-      const interrupted = finishAnalyticsRequest(pending, context.attemptId, 'interrupted', new Date().toISOString(), undefined, 'dispatch_guard_failed')
+      if (!this.workspace.isAnalyticsRequestContextCurrent(context)) {
+        this.blockedAttempt = true
+        this.pauseQueue('Die Arbeitsbereichsberechtigung wurde geändert. Es wurde nichts gesendet.')
+        return
+      }
+      const interrupted = finishAnalyticsRequest(session, context.attemptId, 'interrupted', new Date().toISOString(), undefined, 'dispatch_guard_failed')
+      this.dispatchPending = false
+      this.pendingSnapshot = undefined
+      this.outcomeSnapshot = interrupted
+      this.outcomePending = true
       try {
         await this.workspace.persistenceBarrier(interrupted)
         this.workspace.finishAnalyticsRequestContext(context)
         this.requestContext = undefined
-        this.dispatchPending = false
-        this.pendingSnapshot = undefined
-        this.update({ completed: [...this.progress.completed, sessionId], message: dispatchEligibility.reason })
+        this.outcomePending = false
+        this.outcomeSnapshot = undefined
+        this.pauseRequested = true
+        this.update({
+          completed: this.progress.completed.includes(sessionId) ? this.progress.completed : [...this.progress.completed, sessionId],
+          message: `${dispatchEligibility.reason} Die wartenden Reflexionen bleiben für eine ausdrückliche Fortsetzung in der Warteschlange.`,
+          currentSessionId: null,
+          paused: true,
+        })
       } catch (error) {
         this.pauseAfterPersistenceFailure(sessionId, error, 'Die nicht gesendete Anfrage konnte nicht als unterbrochen gespeichert werden.')
       }
@@ -286,7 +456,15 @@ export class AnalyticsGenerationCoordinator {
     let outcomeMessage = ''
     try {
       const result = await this.generate(session.reflection_id, session.prepared_text)
-      if (!this.workspace.isAnalyticsRequestContextCurrent(context)) return
+      const latest = await this.workspace.load(sessionId)
+      if (!latest || !this.workspace.isAnalyticsRequestContextCurrent(context)
+        || latest.analytics_request?.attempt_id !== context.attemptId
+        || latest.analytics_request.state !== 'pending'
+        || canonicalJson(latest) !== canonicalJson(session)) {
+        this.blockedAttempt = true
+        this.pauseQueue('Der Analyseausgang gehört nicht mehr zum aktuellen Versuch und wurde nicht angewendet.')
+        return
+      }
       const metadata = result.artifact.metadata as Record<string, unknown>
       const analytics = {
         original: result.artifact,
@@ -299,7 +477,7 @@ export class AnalyticsGenerationCoordinator {
         source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
         generation_backend_commit: result.generationBackendCommit,
       }
-      outcome = finishAnalyticsRequest(pending, context.attemptId, 'succeeded', new Date().toISOString(), analytics)
+      outcome = finishAnalyticsRequest(session, context.attemptId, 'succeeded', new Date().toISOString(), analytics)
       outcomeMessage = `Analyse für Reflexion ${session.reflection_label} gespeichert.`
     } catch (error) {
       if (!this.workspace.isAnalyticsRequestContextCurrent(context)) return
@@ -307,7 +485,7 @@ export class AnalyticsGenerationCoordinator {
         ? error
         : new AnalyticsApiError('unknown_error', 'pause', 'Ein unerwarteter Fehler hat die Warteschlange angehalten.')
       outcome = finishAnalyticsRequest(
-        pending,
+        session,
         context.attemptId,
         apiError.disposition === 'interrupted' ? 'interrupted' : 'failed',
         new Date().toISOString(),
@@ -318,18 +496,31 @@ export class AnalyticsGenerationCoordinator {
       outcomeMessage = apiError.message
     }
 
+    const latest = await this.workspace.load(sessionId)
+    if (!latest || !this.workspace.isAnalyticsRequestContextCurrent(context)
+      || latest.analytics_request?.attempt_id !== context.attemptId
+      || latest.analytics_request.state !== 'pending'
+      || canonicalJson(latest) !== canonicalJson(session)) {
+      this.blockedAttempt = true
+      this.pauseQueue('Der Analyseausgang gehört nicht mehr zum aktuellen Versuch und wurde nicht angewendet.')
+      return
+    }
+
     try {
       await this.workspace.persistenceBarrier(outcome)
     } catch (error) {
       this.outcomePending = true
+      this.outcomeSnapshot = outcome
       this.pauseAfterPersistenceFailure(sessionId, error, 'Das Ergebnis ist vollständig im Arbeitsspeicher, konnte aber nicht gespeichert werden. Die Warteschlange ist angehalten.')
       return
     }
     this.workspace.finishAnalyticsRequestContext(context)
     this.requestContext = undefined
     this.outcomePending = false
+    this.outcomeSnapshot = undefined
     this.update({
-      completed: [...this.progress.completed, sessionId],
+      completed: this.progress.completed.includes(sessionId) ? this.progress.completed : [...this.progress.completed, sessionId],
+      currentSessionId: pauseAfterOutcome ? null : this.progress.currentSessionId,
       message: outcomeMessage,
       ...(pauseAfterOutcome ? { paused: true } : {}),
     })

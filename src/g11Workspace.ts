@@ -101,7 +101,8 @@ export class G11Workspace {
   }
 
   workspacePersistenceState(sessionIds: string[]): PersistenceState {
-    const states = sessionIds.map(sessionId => this.persistenceState(sessionId))
+    const ids = new Set([...sessionIds, ...this.persistence.keys()])
+    const states = [...ids].map(sessionId => this.persistenceState(sessionId))
     if (states.includes('failed')) return 'failed'
     if (states.includes('saving')) return 'saving'
     if (states.includes('unsaved')) return 'unsaved'

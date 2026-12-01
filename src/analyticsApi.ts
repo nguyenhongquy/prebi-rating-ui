@@ -146,13 +146,24 @@ export async function generateAnalytics(
       )
     }
 
-    let responseBody: unknown
+    let responseText: string
     try {
-      responseBody = await response.json()
+      responseText = await response.text()
     } catch {
       if (timedOut) {
         throw new AnalyticsApiError('timeout', 'interrupted', 'Die Antwort wurde nicht rechtzeitig vollständig empfangen; ihr Ausgang ist ungewiss.')
       }
+      throw new AnalyticsApiError(
+        'response_body_transport_uncertain',
+        'interrupted',
+        'Der Antwortkörper wurde während der Übertragung unterbrochen; der Ausgang ist ungewiss. Es wurde nichts automatisch wiederholt.',
+      )
+    }
+
+    let responseBody: unknown
+    try {
+      responseBody = JSON.parse(responseText)
+    } catch {
       if (!response.ok) {
         throw new AnalyticsApiError('malformed_error_response', 'pause', 'Der Analysedienst lieferte eine ungültige Fehlerantwort.')
       }

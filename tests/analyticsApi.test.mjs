@@ -171,13 +171,38 @@ test('frontend timeout covers response-body consumption and records uncertain ou
     ok: true,
     status: 200,
     headers: new Headers({ 'Content-Type': 'application/json', ...commitHeader }),
-    json: () => new Promise((_resolve, reject) => {
+    text: () => new Promise((_resolve, reject) => {
       init.signal.addEventListener('abort', () => reject(new Error('body interrupted')), { once: true })
     }),
   })
   await assert.rejects(
     generateAnalytics('r-1', 'text', { fetcher, timeoutMs: 5 }),
     error => error.category === 'timeout' && error.disposition === 'interrupted',
+  )
+})
+
+test('response-body transport interruption is uncertain while malformed JSON is systemic', async () => {
+  const interruptedBody = async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'Content-Type': 'application/json', ...commitHeader }),
+    text: async () => { throw new TypeError('Synthetic response stream interruption') },
+  })
+  await assert.rejects(
+    generateAnalytics('r-1', 'text', { fetcher: interruptedBody }),
+    error => error.category === 'response_body_transport_uncertain' && error.disposition === 'interrupted',
+  )
+
+  await assert.rejects(
+    generateAnalytics('r-1', 'text', {
+      fetcher: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'Content-Type': 'application/json', ...commitHeader }),
+        text: async () => '{',
+      }),
+    }),
+    error => error.category === 'malformed_success' && error.disposition === 'pause',
   )
 })
 
