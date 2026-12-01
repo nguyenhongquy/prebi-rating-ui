@@ -1,0 +1,1271 @@
+{
+  "metadata": {
+    "backend_commit": "3ae646fc83242bbdc03c28679112d8751fff3ed6",
+    "python_version": "3.14.7",
+    "operation_timestamp": "2026-12-01T10:00:00Z",
+    "functions_executed": [
+      "prebi_g1.analytics_service.transition_to_working",
+      "prebi_g1.analytics_service.update_classification",
+      "prebi_g1.analytics_service.split_segment",
+      "prebi_g1.analytics_service.merge_segments"
+    ]
+  },
+  "test_cases": [
+    {
+      "name": "transition_to_working",
+      "function": "transition_to_working",
+      "input": {
+        "artifact": {
+          "document_id": "synthetic-wp3-reference",
+          "original_text": "This is a reflection text with multiple segments for testing purpose.",
+          "document_text": "This is a reflection text with multiple segments for testing purpose.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "This is a reflection text ",
+              "char_offset_start": 0,
+              "char_offset_end": 26,
+              "order": 0,
+              "edit_history": []
+            },
+            {
+              "scope": "in_scope",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear boundaries",
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Needs review"
+                }
+              ],
+              "segment_id": "s2",
+              "text": "with multiple segments ",
+              "char_offset_start": 26,
+              "char_offset_end": 49,
+              "order": 1,
+              "edit_history": []
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear classification",
+              "boundary_uncertainty": "Last segment boundary unclear",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "for testing purpose.",
+              "char_offset_start": 49,
+              "char_offset_end": 69,
+              "order": 2,
+              "edit_history": []
+            }
+          ],
+          "state": "original",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "synthetic-reference",
+            "analysis_timestamp": "2026-12-01T10:00:00Z"
+          },
+          "next_segment_number": 4
+        }
+      },
+      "parameters": {},
+      "output": {
+        "document_id": "synthetic-wp3-reference",
+        "original_text": "This is a reflection text with multiple segments for testing purpose.",
+        "document_text": "This is a reflection text with multiple segments for testing purpose.",
+        "segments": [
+          {
+            "scope": "in_scope",
+            "scope_confidence": "confirmed",
+            "scope_explanation": null,
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "SW",
+                "source": "llm",
+                "confidence": "confirmed",
+                "explanation": null
+              }
+            ],
+            "segment_id": "s1",
+            "text": "This is a reflection text ",
+            "char_offset_start": 0,
+            "char_offset_end": 26,
+            "order": 0,
+            "edit_history": []
+          },
+          {
+            "scope": "in_scope",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear boundaries",
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "UA",
+                "source": "llm",
+                "confidence": "uncertain",
+                "explanation": "Needs review"
+              }
+            ],
+            "segment_id": "s2",
+            "text": "with multiple segments ",
+            "char_offset_start": 26,
+            "char_offset_end": 49,
+            "order": 1,
+            "edit_history": []
+          },
+          {
+            "scope": "uncertain",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear classification",
+            "boundary_uncertainty": "Last segment boundary unclear",
+            "process_labels": [],
+            "segment_id": "s3",
+            "text": "for testing purpose.",
+            "char_offset_start": 49,
+            "char_offset_end": 69,
+            "order": 2,
+            "edit_history": []
+          }
+        ],
+        "state": "working",
+        "metadata": {
+          "schema_version": "1.0.0",
+          "codebook_version": "0.2.0",
+          "prompt_version": "1.1.0",
+          "model_identifier": "synthetic-reference",
+          "analysis_timestamp": "2026-12-01T10:00:00Z"
+        },
+        "next_segment_number": 4
+      }
+    },
+    {
+      "name": "noop_classification",
+      "function": "update_classification",
+      "input": {
+        "artifact": {
+          "document_id": "synthetic-wp3-reference",
+          "original_text": "This is a reflection text with multiple segments for testing purpose.",
+          "document_text": "This is a reflection text with multiple segments for testing purpose.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "This is a reflection text ",
+              "char_offset_start": 0,
+              "char_offset_end": 26,
+              "order": 0,
+              "edit_history": []
+            },
+            {
+              "scope": "in_scope",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear boundaries",
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Needs review"
+                }
+              ],
+              "segment_id": "s2",
+              "text": "with multiple segments ",
+              "char_offset_start": 26,
+              "char_offset_end": 49,
+              "order": 1,
+              "edit_history": []
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear classification",
+              "boundary_uncertainty": "Last segment boundary unclear",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "for testing purpose.",
+              "char_offset_start": 49,
+              "char_offset_end": 69,
+              "order": 2,
+              "edit_history": []
+            }
+          ],
+          "state": "working",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "synthetic-reference",
+            "analysis_timestamp": "2026-12-01T10:00:00Z"
+          },
+          "next_segment_number": 4
+        }
+      },
+      "parameters": {
+        "segment_id": "s1",
+        "classification": {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ]
+        },
+        "actor": "synthetic-wp3-test",
+        "rationale": "semantic no-op"
+      },
+      "output": {
+        "document_id": "synthetic-wp3-reference",
+        "original_text": "This is a reflection text with multiple segments for testing purpose.",
+        "document_text": "This is a reflection text with multiple segments for testing purpose.",
+        "segments": [
+          {
+            "scope": "in_scope",
+            "scope_confidence": "confirmed",
+            "scope_explanation": null,
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "SW",
+                "source": "llm",
+                "confidence": "confirmed",
+                "explanation": null
+              }
+            ],
+            "segment_id": "s1",
+            "text": "This is a reflection text ",
+            "char_offset_start": 0,
+            "char_offset_end": 26,
+            "order": 0,
+            "edit_history": [
+              {
+                "timestamp": "2026-12-01T10:00:00Z",
+                "actor": "synthetic-wp3-test",
+                "operation": "reclassified",
+                "before": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  }
+                ],
+                "after": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  }
+                ],
+                "rationale": "semantic no-op"
+              }
+            ]
+          },
+          {
+            "scope": "in_scope",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear boundaries",
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "UA",
+                "source": "llm",
+                "confidence": "uncertain",
+                "explanation": "Needs review"
+              }
+            ],
+            "segment_id": "s2",
+            "text": "with multiple segments ",
+            "char_offset_start": 26,
+            "char_offset_end": 49,
+            "order": 1,
+            "edit_history": []
+          },
+          {
+            "scope": "uncertain",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear classification",
+            "boundary_uncertainty": "Last segment boundary unclear",
+            "process_labels": [],
+            "segment_id": "s3",
+            "text": "for testing purpose.",
+            "char_offset_start": 49,
+            "char_offset_end": 69,
+            "order": 2,
+            "edit_history": []
+          }
+        ],
+        "state": "working",
+        "metadata": {
+          "schema_version": "1.0.0",
+          "codebook_version": "0.2.0",
+          "prompt_version": "1.1.0",
+          "model_identifier": "synthetic-reference",
+          "analysis_timestamp": "2026-12-01T10:00:00Z"
+        },
+        "next_segment_number": 4
+      }
+    },
+    {
+      "name": "label_addition",
+      "function": "update_classification",
+      "input": {
+        "artifact": {
+          "document_id": "synthetic-wp3-reference",
+          "original_text": "This is a reflection text with multiple segments for testing purpose.",
+          "document_text": "This is a reflection text with multiple segments for testing purpose.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "This is a reflection text ",
+              "char_offset_start": 0,
+              "char_offset_end": 26,
+              "order": 0,
+              "edit_history": []
+            },
+            {
+              "scope": "in_scope",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear boundaries",
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Needs review"
+                }
+              ],
+              "segment_id": "s2",
+              "text": "with multiple segments ",
+              "char_offset_start": 26,
+              "char_offset_end": 49,
+              "order": 1,
+              "edit_history": []
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear classification",
+              "boundary_uncertainty": "Last segment boundary unclear",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "for testing purpose.",
+              "char_offset_start": 49,
+              "char_offset_end": 69,
+              "order": 2,
+              "edit_history": []
+            }
+          ],
+          "state": "working",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "synthetic-reference",
+            "analysis_timestamp": "2026-12-01T10:00:00Z"
+          },
+          "next_segment_number": 4
+        }
+      },
+      "parameters": {
+        "segment_id": "s1",
+        "classification": {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            },
+            {
+              "label": "HA",
+              "source": "lecturer",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ]
+        },
+        "actor": "synthetic-wp3-test",
+        "rationale": "synthetic parity fixture"
+      },
+      "output": {
+        "document_id": "synthetic-wp3-reference",
+        "original_text": "This is a reflection text with multiple segments for testing purpose.",
+        "document_text": "This is a reflection text with multiple segments for testing purpose.",
+        "segments": [
+          {
+            "scope": "in_scope",
+            "scope_confidence": "confirmed",
+            "scope_explanation": null,
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "SW",
+                "source": "llm",
+                "confidence": "confirmed",
+                "explanation": null
+              },
+              {
+                "label": "HA",
+                "source": "lecturer",
+                "confidence": "confirmed",
+                "explanation": null
+              }
+            ],
+            "segment_id": "s1",
+            "text": "This is a reflection text ",
+            "char_offset_start": 0,
+            "char_offset_end": 26,
+            "order": 0,
+            "edit_history": [
+              {
+                "timestamp": "2026-12-01T10:00:00Z",
+                "actor": "synthetic-wp3-test",
+                "operation": "reclassified",
+                "before": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  }
+                ],
+                "after": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      },
+                      {
+                        "label": "HA",
+                        "source": "lecturer",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  }
+                ],
+                "rationale": "synthetic parity fixture"
+              }
+            ]
+          },
+          {
+            "scope": "in_scope",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear boundaries",
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "UA",
+                "source": "llm",
+                "confidence": "uncertain",
+                "explanation": "Needs review"
+              }
+            ],
+            "segment_id": "s2",
+            "text": "with multiple segments ",
+            "char_offset_start": 26,
+            "char_offset_end": 49,
+            "order": 1,
+            "edit_history": []
+          },
+          {
+            "scope": "uncertain",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear classification",
+            "boundary_uncertainty": "Last segment boundary unclear",
+            "process_labels": [],
+            "segment_id": "s3",
+            "text": "for testing purpose.",
+            "char_offset_start": 49,
+            "char_offset_end": 69,
+            "order": 2,
+            "edit_history": []
+          }
+        ],
+        "state": "working",
+        "metadata": {
+          "schema_version": "1.0.0",
+          "codebook_version": "0.2.0",
+          "prompt_version": "1.1.0",
+          "model_identifier": "synthetic-reference",
+          "analysis_timestamp": "2026-12-01T10:00:00Z"
+        },
+        "next_segment_number": 4
+      }
+    },
+    {
+      "name": "confidence_change",
+      "function": "update_classification",
+      "input": {
+        "artifact": {
+          "document_id": "synthetic-wp3-reference",
+          "original_text": "This is a reflection text with multiple segments for testing purpose.",
+          "document_text": "This is a reflection text with multiple segments for testing purpose.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "This is a reflection text ",
+              "char_offset_start": 0,
+              "char_offset_end": 26,
+              "order": 0,
+              "edit_history": []
+            },
+            {
+              "scope": "in_scope",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear boundaries",
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Needs review"
+                }
+              ],
+              "segment_id": "s2",
+              "text": "with multiple segments ",
+              "char_offset_start": 26,
+              "char_offset_end": 49,
+              "order": 1,
+              "edit_history": []
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear classification",
+              "boundary_uncertainty": "Last segment boundary unclear",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "for testing purpose.",
+              "char_offset_start": 49,
+              "char_offset_end": 69,
+              "order": 2,
+              "edit_history": []
+            }
+          ],
+          "state": "working",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "synthetic-reference",
+            "analysis_timestamp": "2026-12-01T10:00:00Z"
+          },
+          "next_segment_number": 4
+        }
+      },
+      "parameters": {
+        "segment_id": "s1",
+        "classification": {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "uncertain",
+              "explanation": "Synthetic confidence change"
+            }
+          ]
+        },
+        "actor": "synthetic-wp3-test",
+        "rationale": "synthetic parity fixture"
+      },
+      "output": {
+        "document_id": "synthetic-wp3-reference",
+        "original_text": "This is a reflection text with multiple segments for testing purpose.",
+        "document_text": "This is a reflection text with multiple segments for testing purpose.",
+        "segments": [
+          {
+            "scope": "in_scope",
+            "scope_confidence": "confirmed",
+            "scope_explanation": null,
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "SW",
+                "source": "llm",
+                "confidence": "uncertain",
+                "explanation": "Synthetic confidence change"
+              }
+            ],
+            "segment_id": "s1",
+            "text": "This is a reflection text ",
+            "char_offset_start": 0,
+            "char_offset_end": 26,
+            "order": 0,
+            "edit_history": [
+              {
+                "timestamp": "2026-12-01T10:00:00Z",
+                "actor": "synthetic-wp3-test",
+                "operation": "reclassified",
+                "before": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  }
+                ],
+                "after": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "uncertain",
+                        "explanation": "Synthetic confidence change"
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  }
+                ],
+                "rationale": "synthetic parity fixture"
+              }
+            ]
+          },
+          {
+            "scope": "in_scope",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear boundaries",
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "UA",
+                "source": "llm",
+                "confidence": "uncertain",
+                "explanation": "Needs review"
+              }
+            ],
+            "segment_id": "s2",
+            "text": "with multiple segments ",
+            "char_offset_start": 26,
+            "char_offset_end": 49,
+            "order": 1,
+            "edit_history": []
+          },
+          {
+            "scope": "uncertain",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear classification",
+            "boundary_uncertainty": "Last segment boundary unclear",
+            "process_labels": [],
+            "segment_id": "s3",
+            "text": "for testing purpose.",
+            "char_offset_start": 49,
+            "char_offset_end": 69,
+            "order": 2,
+            "edit_history": []
+          }
+        ],
+        "state": "working",
+        "metadata": {
+          "schema_version": "1.0.0",
+          "codebook_version": "0.2.0",
+          "prompt_version": "1.1.0",
+          "model_identifier": "synthetic-reference",
+          "analysis_timestamp": "2026-12-01T10:00:00Z"
+        },
+        "next_segment_number": 4
+      }
+    },
+    {
+      "name": "split_segment",
+      "function": "split_segment",
+      "input": {
+        "artifact": {
+          "document_id": "synthetic-wp3-reference",
+          "original_text": "This is a reflection text with multiple segments for testing purpose.",
+          "document_text": "This is a reflection text with multiple segments for testing purpose.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "This is a reflection text ",
+              "char_offset_start": 0,
+              "char_offset_end": 26,
+              "order": 0,
+              "edit_history": []
+            },
+            {
+              "scope": "in_scope",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear boundaries",
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Needs review"
+                }
+              ],
+              "segment_id": "s2",
+              "text": "with multiple segments ",
+              "char_offset_start": 26,
+              "char_offset_end": 49,
+              "order": 1,
+              "edit_history": []
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear classification",
+              "boundary_uncertainty": "Last segment boundary unclear",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "for testing purpose.",
+              "char_offset_start": 49,
+              "char_offset_end": 69,
+              "order": 2,
+              "edit_history": []
+            }
+          ],
+          "state": "working",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "synthetic-reference",
+            "analysis_timestamp": "2026-12-01T10:00:00Z"
+          },
+          "next_segment_number": 4
+        }
+      },
+      "parameters": {
+        "segment_id": "s1",
+        "position": 13,
+        "first": {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "lecturer",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ]
+        },
+        "second": {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": []
+        },
+        "actor": "synthetic-wp3-test",
+        "rationale": "synthetic parity fixture"
+      },
+      "output": {
+        "document_id": "synthetic-wp3-reference",
+        "original_text": "This is a reflection text with multiple segments for testing purpose.",
+        "document_text": "This is a reflection text with multiple segments for testing purpose.",
+        "segments": [
+          {
+            "scope": "in_scope",
+            "scope_confidence": "confirmed",
+            "scope_explanation": null,
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "SW",
+                "source": "lecturer",
+                "confidence": "confirmed",
+                "explanation": null
+              }
+            ],
+            "segment_id": "s1",
+            "text": "This is a ref",
+            "char_offset_start": 0,
+            "char_offset_end": 13,
+            "order": 0,
+            "edit_history": [
+              {
+                "timestamp": "2026-12-01T10:00:00Z",
+                "actor": "synthetic-wp3-test",
+                "operation": "split",
+                "before": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  }
+                ],
+                "after": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "lecturer",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a ref",
+                    "char_offset_start": 0,
+                    "char_offset_end": 13,
+                    "order": 0
+                  },
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [],
+                    "segment_id": "s4",
+                    "text": "lection text ",
+                    "char_offset_start": 13,
+                    "char_offset_end": 26,
+                    "order": 1
+                  }
+                ],
+                "rationale": "synthetic parity fixture"
+              }
+            ]
+          },
+          {
+            "scope": "in_scope",
+            "scope_confidence": "confirmed",
+            "scope_explanation": null,
+            "boundary_uncertainty": null,
+            "process_labels": [],
+            "segment_id": "s4",
+            "text": "lection text ",
+            "char_offset_start": 13,
+            "char_offset_end": 26,
+            "order": 1,
+            "edit_history": []
+          },
+          {
+            "scope": "in_scope",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear boundaries",
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "UA",
+                "source": "llm",
+                "confidence": "uncertain",
+                "explanation": "Needs review"
+              }
+            ],
+            "segment_id": "s2",
+            "text": "with multiple segments ",
+            "char_offset_start": 26,
+            "char_offset_end": 49,
+            "order": 2,
+            "edit_history": []
+          },
+          {
+            "scope": "uncertain",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear classification",
+            "boundary_uncertainty": "Last segment boundary unclear",
+            "process_labels": [],
+            "segment_id": "s3",
+            "text": "for testing purpose.",
+            "char_offset_start": 49,
+            "char_offset_end": 69,
+            "order": 3,
+            "edit_history": []
+          }
+        ],
+        "state": "working",
+        "metadata": {
+          "schema_version": "1.0.0",
+          "codebook_version": "0.2.0",
+          "prompt_version": "1.1.0",
+          "model_identifier": "synthetic-reference",
+          "analysis_timestamp": "2026-12-01T10:00:00Z"
+        },
+        "next_segment_number": 5
+      }
+    },
+    {
+      "name": "merge_segments",
+      "function": "merge_segments",
+      "input": {
+        "artifact": {
+          "document_id": "synthetic-wp3-reference",
+          "original_text": "This is a reflection text with multiple segments for testing purpose.",
+          "document_text": "This is a reflection text with multiple segments for testing purpose.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "SW",
+                  "source": "llm",
+                  "confidence": "confirmed",
+                  "explanation": null
+                }
+              ],
+              "segment_id": "s1",
+              "text": "This is a reflection text ",
+              "char_offset_start": 0,
+              "char_offset_end": 26,
+              "order": 0,
+              "edit_history": []
+            },
+            {
+              "scope": "in_scope",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear boundaries",
+              "boundary_uncertainty": null,
+              "process_labels": [
+                {
+                  "label": "UA",
+                  "source": "llm",
+                  "confidence": "uncertain",
+                  "explanation": "Needs review"
+                }
+              ],
+              "segment_id": "s2",
+              "text": "with multiple segments ",
+              "char_offset_start": 26,
+              "char_offset_end": 49,
+              "order": 1,
+              "edit_history": []
+            },
+            {
+              "scope": "uncertain",
+              "scope_confidence": "uncertain",
+              "scope_explanation": "Unclear classification",
+              "boundary_uncertainty": "Last segment boundary unclear",
+              "process_labels": [],
+              "segment_id": "s3",
+              "text": "for testing purpose.",
+              "char_offset_start": 49,
+              "char_offset_end": 69,
+              "order": 2,
+              "edit_history": []
+            }
+          ],
+          "state": "working",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "synthetic-reference",
+            "analysis_timestamp": "2026-12-01T10:00:00Z"
+          },
+          "next_segment_number": 4
+        }
+      },
+      "parameters": {
+        "first_id": "s1",
+        "second_id": "s2",
+        "classification": {
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "lecturer",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ]
+        },
+        "actor": "synthetic-wp3-test",
+        "rationale": "synthetic parity fixture"
+      },
+      "output": {
+        "document_id": "synthetic-wp3-reference",
+        "original_text": "This is a reflection text with multiple segments for testing purpose.",
+        "document_text": "This is a reflection text with multiple segments for testing purpose.",
+        "segments": [
+          {
+            "scope": "in_scope",
+            "scope_confidence": "confirmed",
+            "scope_explanation": null,
+            "boundary_uncertainty": null,
+            "process_labels": [
+              {
+                "label": "SW",
+                "source": "lecturer",
+                "confidence": "confirmed",
+                "explanation": null
+              }
+            ],
+            "segment_id": "s1",
+            "text": "This is a reflection text with multiple segments ",
+            "char_offset_start": 0,
+            "char_offset_end": 49,
+            "order": 0,
+            "edit_history": [
+              {
+                "timestamp": "2026-12-01T10:00:00Z",
+                "actor": "synthetic-wp3-test",
+                "operation": "merged",
+                "before": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "llm",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 26,
+                    "order": 0
+                  },
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "uncertain",
+                    "scope_explanation": "Unclear boundaries",
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "UA",
+                        "source": "llm",
+                        "confidence": "uncertain",
+                        "explanation": "Needs review"
+                      }
+                    ],
+                    "segment_id": "s2",
+                    "text": "with multiple segments ",
+                    "char_offset_start": 26,
+                    "char_offset_end": 49,
+                    "order": 1
+                  }
+                ],
+                "after": [
+                  {
+                    "scope": "in_scope",
+                    "scope_confidence": "confirmed",
+                    "scope_explanation": null,
+                    "boundary_uncertainty": null,
+                    "process_labels": [
+                      {
+                        "label": "SW",
+                        "source": "lecturer",
+                        "confidence": "confirmed",
+                        "explanation": null
+                      }
+                    ],
+                    "segment_id": "s1",
+                    "text": "This is a reflection text with multiple segments ",
+                    "char_offset_start": 0,
+                    "char_offset_end": 49,
+                    "order": 0
+                  }
+                ],
+                "rationale": "synthetic parity fixture"
+              }
+            ]
+          },
+          {
+            "scope": "uncertain",
+            "scope_confidence": "uncertain",
+            "scope_explanation": "Unclear classification",
+            "boundary_uncertainty": "Last segment boundary unclear",
+            "process_labels": [],
+            "segment_id": "s3",
+            "text": "for testing purpose.",
+            "char_offset_start": 49,
+            "char_offset_end": 69,
+            "order": 1,
+            "edit_history": []
+          }
+        ],
+        "state": "working",
+        "metadata": {
+          "schema_version": "1.0.0",
+          "codebook_version": "0.2.0",
+          "prompt_version": "1.1.0",
+          "model_identifier": "synthetic-reference",
+          "analysis_timestamp": "2026-12-01T10:00:00Z"
+        },
+        "next_segment_number": 4
+      }
+    }
+  ]
+}

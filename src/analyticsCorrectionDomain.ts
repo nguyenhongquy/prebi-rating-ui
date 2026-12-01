@@ -119,30 +119,15 @@ export function utf16ToCodePointOffset(text: string, utf16Offset: number): numbe
     throw new Error(`Invalid UTF-16 offset: ${utf16Offset} (text length ${text.length})`)
   }
   
-  // Check for surrogate-pair interior
+  // An offset is inside a surrogate pair only when it falls between its units.
   if (utf16Offset > 0 && utf16Offset < text.length) {
     const unit = text.charCodeAt(utf16Offset)
-    // High surrogate: 0xD800-0xDBFF, Low surrogate: 0xDC00-0xDFFF
-    if ((unit >= 0xDC00 && unit <= 0xDFFF)) {
-      // This is a low surrogate (after a high surrogate)
-      const prevUnit = text.charCodeAt(utf16Offset - 1)
-      if (prevUnit >= 0xD800 && prevUnit <= 0xDBFF) {
-        throw new Error(
-          `Invalid UTF-16 offset: ${utf16Offset} points to interior of surrogate pair at ` +
-          `code units [${utf16Offset - 1}, ${utf16Offset}]`
-        )
-      }
-    } else if (unit >= 0xD800 && unit <= 0xDBFF) {
-      // High surrogate: check if followed by low surrogate
-      if (utf16Offset + 1 < text.length) {
-        const nextUnit = text.charCodeAt(utf16Offset + 1)
-        if (nextUnit >= 0xDC00 && nextUnit <= 0xDFFF) {
-          throw new Error(
-            `Invalid UTF-16 offset: ${utf16Offset} points to interior of surrogate pair at ` +
-            `code units [${utf16Offset}, ${utf16Offset + 1}]`
-          )
-        }
-      }
+    const previousUnit = text.charCodeAt(utf16Offset - 1)
+    if (unit >= 0xDC00 && unit <= 0xDFFF && previousUnit >= 0xD800 && previousUnit <= 0xDBFF) {
+      throw new Error(
+        `Invalid UTF-16 offset: ${utf16Offset} points to interior of surrogate pair at ` +
+        `code units [${utf16Offset - 1}, ${utf16Offset}]`
+      )
     }
   }
   
@@ -169,6 +154,31 @@ export function codePointToUtf16Offset(text: string, codePointOffset: number): n
   
   // Convert code-point offset to UTF-16 offset
   return codePoints.slice(0, codePointOffset).join('').length
+}
+
+/**
+ * Returns grapheme-cluster boundaries as code-point offsets for UI use.
+ * Domain operations continue to accept code-point offsets and do not require
+ * split positions to be grapheme boundaries.
+ */
+export function graphemeBoundaries(text: string): number[] {
+  if (typeof Intl.Segmenter !== 'function') {
+    throw new Error('Grapheme segmentation requires Intl.Segmenter support.')
+  }
+
+  const boundaries = [0]
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  for (const segment of segmenter.segment(text)) {
+    if (segment.index === 0) continue
+    boundaries.push(utf16ToCodePointOffset(text, segment.index))
+  }
+  const end = codePointLength(text)
+  if (boundaries.at(-1) !== end) boundaries.push(end)
+  return boundaries
+}
+
+export function isGraphemeBoundary(text: string, codePointOffset: number): boolean {
+  return graphemeBoundaries(text).includes(codePointOffset)
 }
 
 /**
@@ -199,7 +209,7 @@ export function validateSegmentBoundaries(text: string, start: number, end: numb
   // Verify UTF-16 safety: slice should work correctly
   const slice = codePointSlice(text, start, end)
   if (codePointLength(slice) !== end - start) {
-    throw new Error('Segment boundaries resulted in invalid grapheme boundary.')
+    throw new Error('Segment boundaries did not preserve the requested code-point range.')
   }
 }
 
@@ -212,26 +222,36 @@ function requireThat(condition: unknown, message: string): asserts condition {
 }
 
 function validateProcessLabels(labels: ProcessLabel[]): void {
+  requireThat(Array.isArray(labels), 'Process labels must be an array.')
   requireThat(labels.length <= 3, 'At most 3 process labels are allowed.')
   
   const labelSet = new Set<ReflectionProcessLabel>()
   for (const label of labels) {
+    requireThat(['SW', 'UA', 'HA'].includes(label.label), 'Process label is unsupported.')
+    requireThat(label.source === undefined || ['llm', 'lecturer'].includes(label.source),
+      'Process label source is unsupported.')
+    requireThat(['confirmed', 'uncertain'].includes(label.confidence), 'Process label confidence is unsupported.')
+    validateExplanation(label.confidence === 'uncertain', label.explanation)
     requireThat(!labelSet.has(label.label), 'Process labels must be unique.')
     labelSet.add(label.label)
   }
 }
 
 function validateExplanation(uncertain: boolean, explanation: string | null): void {
+  const resolvedExplanation = explanation ?? null
   if (uncertain) {
-    requireThat(explanation !== null && explanation.trim().length > 0, 
+    requireThat(resolvedExplanation !== null && resolvedExplanation.trim().length > 0,
       'An uncertain decision requires a nonblank explanation.')
   } else {
-    requireThat(explanation === null, 
+    requireThat(resolvedExplanation === null,
       'A confirmed decision must not have an explanation.')
   }
 }
 
 function validateClassification(classification: SegmentClassification): void {
+  requireThat(typeof classification === 'object' && classification !== null, 'Classification must be an object.')
+  requireThat(['in_scope', 'out_of_scope', 'uncertain'].includes(classification.scope), 'Segment scope is unsupported.')
+  requireThat(['confirmed', 'uncertain'].includes(classification.scope_confidence), 'Scope confidence is unsupported.')
   validateProcessLabels(classification.process_labels)
   
   if (classification.scope === 'uncertain') {
@@ -244,10 +264,33 @@ function validateClassification(classification: SegmentClassification): void {
     classification.scope_explanation
   )
   
-  if (classification.boundary_uncertainty !== null) {
+  if (classification.boundary_uncertainty != null) {
     requireThat(classification.boundary_uncertainty.trim().length > 0,
       'Boundary uncertainty explanation must not be blank.')
   }
+}
+
+function validateSnapshot(snapshot: SegmentSnapshot): void {
+  requireThat(/^s[1-9]\d*$/.test(snapshot.segment_id), 'Edit history contains an invalid segment ID.')
+  requireThat(typeof snapshot.text === 'string' && snapshot.text.length > 0, 'Edit history snapshots require nonempty text.')
+  requireThat(Number.isInteger(snapshot.char_offset_start) && snapshot.char_offset_start >= 0,
+    'Edit history snapshot start offset is invalid.')
+  requireThat(Number.isInteger(snapshot.char_offset_end) && snapshot.char_offset_end > snapshot.char_offset_start,
+    'Edit history snapshot end offset is invalid.')
+  requireThat(Number.isInteger(snapshot.order) && snapshot.order >= 0, 'Edit history snapshot order is invalid.')
+  validateClassification(snapshot)
+}
+
+function resolveTimestamp(timestamp?: string): string {
+  const resolved = timestamp ?? new Date().toISOString()
+  requireThat(typeof resolved === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(resolved)
+    && !Number.isNaN(Date.parse(resolved)), 'Edit timestamp must be a valid UTC date-time.')
+  return resolved
+}
+
+function cloneAnalytics(analytics: ReflectionAnalytics): ReflectionAnalytics {
+  return JSON.parse(JSON.stringify(analytics)) as ReflectionAnalytics
 }
 
 // ============================================================================
@@ -263,9 +306,13 @@ export function createSegmentSnapshot(segment: SegmentAnalytics): SegmentSnapsho
     order: segment.order,
     scope: segment.scope,
     scope_confidence: segment.scope_confidence,
-    scope_explanation: segment.scope_explanation,
-    boundary_uncertainty: segment.boundary_uncertainty,
-    process_labels: segment.process_labels,
+    scope_explanation: segment.scope_explanation ?? null,
+    boundary_uncertainty: segment.boundary_uncertainty ?? null,
+    process_labels: segment.process_labels.map(label => ({
+      ...label,
+      source: label.source ?? 'llm',
+      explanation: label.explanation ?? null,
+    })),
   }
 }
 
@@ -286,9 +333,13 @@ function createSegmentAnalytics(
     order,
     scope: classification.scope,
     scope_confidence: classification.scope_confidence,
-    scope_explanation: classification.scope_explanation,
-    boundary_uncertainty: classification.boundary_uncertainty,
-    process_labels: classification.process_labels,
+    scope_explanation: classification.scope_explanation ?? null,
+    boundary_uncertainty: classification.boundary_uncertainty ?? null,
+    process_labels: classification.process_labels.map(label => ({
+      ...label,
+      source: label.source ?? 'llm',
+      explanation: label.explanation ?? null,
+    })),
     edit_history,
   }
 }
@@ -378,7 +429,7 @@ function deriveAttribution(
     }
     
     // Unchanged, preserve source
-    return { ...afterLabel, source: beforeLabel.source }
+    return { ...afterLabel, source: beforeLabel.source ?? 'llm' }
   })
 }
 
@@ -419,11 +470,13 @@ function classificationEquals(a: SegmentClassification, b: SegmentClassification
  * Does not mutate input.
  */
 export function transitionToWorking(original: ReflectionAnalytics): ReflectionAnalytics {
-  const copy = JSON.parse(JSON.stringify(original)) as ReflectionAnalytics
+  validateAnalytics(original)
+  const copy = cloneAnalytics(original)
   if (copy.state !== 'original') {
     throw new Error('Only original analytics can transition to working state.')
   }
   copy.state = 'working'
+  validateAnalytics(copy)
   return copy
 }
 
@@ -438,13 +491,15 @@ export function updateClassification(
   working: ReflectionAnalytics,
   segmentId: string,
   classification: SegmentClassification,
-  options: { actor: string; rationale?: string | null },
+  options: { actor: string; rationale?: string | null; timestamp?: string },
 ): ReflectionAnalytics {
   if (working.state !== 'working') {
     throw new Error('Only working analytics can be edited.')
   }
+  validateAnalytics(working)
   
   validateClassification(classification)
+  requireThat(typeof options.actor === 'string' && options.actor.trim().length > 0, 'Edit actor must not be blank.')
   
   const index = findSegmentIndex(working, segmentId)
   const before = working.segments[index]
@@ -479,7 +534,7 @@ export function updateClassification(
   const updated = rebuiltAnalytics(working, segments)
   
   const edit: SegmentEdit = {
-    timestamp: new Date().toISOString(),
+    timestamp: resolveTimestamp(options.timestamp),
     actor: options.actor,
     operation: 'reclassified',
     before: [createSegmentSnapshot(before)],
@@ -487,7 +542,9 @@ export function updateClassification(
     rationale: options.rationale ?? null,
   }
   
-  return recordEdit(updated, index, edit)
+  const result = recordEdit(updated, index, edit)
+  validateAnalytics(result)
+  return cloneAnalytics(result)
 }
 
 /**
@@ -505,11 +562,13 @@ export function splitSegment(
   position: number,
   firstClassification: SegmentClassification,
   secondClassification: SegmentClassification,
-  options: { actor: string; rationale?: string | null },
+  options: { actor: string; rationale?: string | null; timestamp?: string },
 ): ReflectionAnalytics {
   if (working.state !== 'working') {
     throw new Error('Only working analytics can be edited.')
   }
+  validateAnalytics(working)
+  requireThat(typeof options.actor === 'string' && options.actor.trim().length > 0, 'Edit actor must not be blank.')
   
   validateClassification(firstClassification)
   validateClassification(secondClassification)
@@ -579,7 +638,7 @@ export function splitSegment(
   })
   
   const edit: SegmentEdit = {
-    timestamp: new Date().toISOString(),
+    timestamp: resolveTimestamp(options.timestamp),
     actor: options.actor,
     operation: 'split',
     before: [createSegmentSnapshot(before)],
@@ -587,7 +646,9 @@ export function splitSegment(
     rationale: options.rationale ?? null,
   }
   
-  return recordEdit(updated, index, edit)
+  const result = recordEdit(updated, index, edit)
+  validateAnalytics(result)
+  return cloneAnalytics(result)
 }
 
 /**
@@ -606,11 +667,13 @@ export function mergeSegments(
   firstId: string,
   secondId: string,
   classification: SegmentClassification,
-  options: { actor: string; rationale?: string | null },
+  options: { actor: string; rationale?: string | null; timestamp?: string },
 ): ReflectionAnalytics {
   if (working.state !== 'working') {
     throw new Error('Only working analytics can be edited.')
   }
+  validateAnalytics(working)
+  requireThat(typeof options.actor === 'string' && options.actor.trim().length > 0, 'Edit actor must not be blank.')
   
   validateClassification(classification)
   
@@ -654,7 +717,7 @@ export function mergeSegments(
   const updated = rebuiltAnalytics(working, segments)
   
   const edit: SegmentEdit = {
-    timestamp: new Date().toISOString(),
+    timestamp: resolveTimestamp(options.timestamp),
     actor: options.actor,
     operation: 'merged',
     before: [createSegmentSnapshot(first), createSegmentSnapshot(second)],
@@ -662,7 +725,9 @@ export function mergeSegments(
     rationale: options.rationale ?? null,
   }
   
-  return recordEdit(updated, firstIndex, edit)
+  const result = recordEdit(updated, firstIndex, edit)
+  validateAnalytics(result)
+  return cloneAnalytics(result)
 }
 
 /**
@@ -681,6 +746,14 @@ export function validateAnalytics(analytics: ReflectionAnalytics): void {
     throw new Error(`Invalid analytics artifact: ${errors.map((e: any) => `${e.schemaPath} ${e.message}`).join('; ')}`)
   }
   
+  requireThat(analytics.segments.length > 0, 'Analytics must contain at least one segment.')
+  if (analytics.state === 'original') {
+    requireThat(analytics.document_text === analytics.original_text,
+      'Original analytics document_text must match original_text.')
+    requireThat(analytics.segments.every(segment => segment.edit_history.length === 0),
+      'Original analytics cannot contain edit history.')
+  }
+
   // Verify exact text reconstruction
   const reconstructed = analytics.segments.map(s => s.text).join('')
   if (reconstructed !== analytics.document_text) {
@@ -698,7 +771,14 @@ export function validateAnalytics(analytics: ReflectionAnalytics): void {
   
   // Verify offsets are contiguous and match text length
   let expectedOffset = 0
+  const segmentIds = new Set<string>()
+  let highWaterMark = 0
   for (const segment of analytics.segments) {
+    requireThat(!segmentIds.has(segment.segment_id), 'Segment IDs must be unique.')
+    segmentIds.add(segment.segment_id)
+    requireThat(/^s[1-9]\d*$/.test(segment.segment_id), 'Segment ID is invalid.')
+    highWaterMark = Math.max(highWaterMark, Number(segment.segment_id.slice(1)))
+    validateClassification(segment)
     if (segment.char_offset_start !== expectedOffset) {
       throw new Error(`Segment offset mismatch: expected start ${expectedOffset}, got ${segment.char_offset_start}`)
     }
@@ -706,9 +786,20 @@ export function validateAnalytics(analytics: ReflectionAnalytics): void {
     if (segment.char_offset_end !== expectedOffset + segmentLength) {
       throw new Error(`Segment offset mismatch: expected end ${expectedOffset + segmentLength}, got ${segment.char_offset_end}`)
     }
+    for (const edit of segment.edit_history) {
+      requireThat(edit.actor.trim().length > 0, 'Edit history actor must not be blank.')
+      requireThat(!Number.isNaN(Date.parse(edit.timestamp)), 'Edit history timestamp is invalid.')
+      requireThat(edit.before.length > 0 && edit.after.length > 0, 'Edit history requires before and after snapshots.')
+      for (const snapshot of [...edit.before, ...edit.after]) {
+        validateSnapshot(snapshot)
+        highWaterMark = Math.max(highWaterMark, Number(snapshot.segment_id.slice(1)))
+      }
+    }
     expectedOffset += segmentLength
   }
   
+  requireThat(Number.isInteger(analytics.next_segment_number) && analytics.next_segment_number > highWaterMark,
+    'next_segment_number must exceed all active and retired segment IDs.')
   if (expectedOffset !== codePointLength(analytics.document_text)) {
     throw new Error(`Total offset mismatch: expected ${codePointLength(analytics.document_text)}, got ${expectedOffset}`)
   }

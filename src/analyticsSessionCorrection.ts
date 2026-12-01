@@ -49,6 +49,9 @@ export class AnalyticsCorrrectionError extends Error {
  * - Historically incompatible artifacts
  */
 export function validateCorrectionEligibility(session: ResearchSession): void {
+  // Validate the authoritative source contract before applying even a semantic no-op.
+  parseResearchSession(session)
+
   if (session.stage !== 'analytics_review') {
     throw new AnalyticsCorrrectionError(
       `Session stage must be 'analytics_review', got '${session.stage}'.`
@@ -121,16 +124,9 @@ export function validateCorrectionEligibility(session: ResearchSession): void {
       }
       
       // Reviewed artifact must be in 'working' state for corrections
-      if (reviewed.state === 'confirmed') {
+      if (reviewed.state !== 'working') {
         throw new AnalyticsCorrrectionError(
-          'Reviewed artifact is confirmed and cannot be corrected.'
-        )
-      }
-      
-      if (reviewed.state === 'original') {
-        throw new AnalyticsCorrrectionError(
-          'Reviewed artifact is in original state; corrections cannot be applied to ' +
-          'historically incompatible artifacts.'
+          `Reviewed artifact must be in working state, got '${reviewed.state}'.`
         )
       }
       
@@ -189,10 +185,12 @@ export function applyClassificationCorrection(
   validateCorrectionEligibility(session)
   
   const working = getOrInitializeWorkingAnalytics(session.analytics)
+  const timestamp = options?.timestamp ?? new Date().toISOString()
   
   const corrected = updateClassification(working, segmentId, classification, {
     actor: context.actor,
     rationale: context.rationale ?? undefined,
+    timestamp,
   })
   
   validateAnalytics(corrected)
@@ -203,8 +201,6 @@ export function applyClassificationCorrection(
   }
   
   // Substantive change: increment revision and update timestamp
-  const timestamp = options?.timestamp ?? new Date().toISOString()
-  
   const updated = {
     ...session,
     revision: session.revision + 1,
@@ -241,6 +237,7 @@ export function applySplitCorrection(
   validateCorrectionEligibility(session)
   
   const working = getOrInitializeWorkingAnalytics(session.analytics)
+  const timestamp = options?.timestamp ?? new Date().toISOString()
   
   const corrected = splitSegment(
     working,
@@ -251,6 +248,7 @@ export function applySplitCorrection(
     {
       actor: context.actor,
       rationale: context.rationale ?? undefined,
+      timestamp,
     }
   )
   
@@ -262,8 +260,6 @@ export function applySplitCorrection(
   }
   
   // Substantive change
-  const timestamp = options?.timestamp ?? new Date().toISOString()
-  
   const updated = {
     ...session,
     revision: session.revision + 1,
@@ -299,6 +295,7 @@ export function applyMergeCorrection(
   validateCorrectionEligibility(session)
   
   const working = getOrInitializeWorkingAnalytics(session.analytics)
+  const timestamp = options?.timestamp ?? new Date().toISOString()
   
   const corrected = mergeSegments(
     working,
@@ -308,6 +305,7 @@ export function applyMergeCorrection(
     {
       actor: context.actor,
       rationale: context.rationale ?? undefined,
+      timestamp,
     }
   )
   
@@ -319,8 +317,6 @@ export function applyMergeCorrection(
   }
   
   // Substantive change
-  const timestamp = options?.timestamp ?? new Date().toISOString()
-  
   const updated = {
     ...session,
     revision: session.revision + 1,
