@@ -46,12 +46,50 @@ The workbench was exercised at a fresh local origin (`127.0.0.1:5176`) with synt
 - Draft navigation protection and a native before-unload confirmation when navigating with an unapplied draft.
 - Existing preparation and G1 workflows.
 
-The temporary test draft was discarded, the local test server was stopped, and the temporary synthetic bundle was removed. Browser generation responses were mocked; no real-provider request was made.
+The prior test draft was discarded and its local server was stopped. Browser generation responses were mocked; no real-provider request was made.
+
+## Independent review correction round 1 (R01–R09)
+
+- Correction baseline: `fdef2f875911a00d80631d529e7277da202c5957`
+- Correction implementation commit: `a3e5db66e7968e583f7eb560980bfd9e96000b6f`
+- Requirements remain [WP5 issue #24](https://github.com/nguyenhongquy/prebi-rating-ui/issues/24) and parent [M6 issue #14](https://github.com/nguyenhongquy/prebi-rating-ui/issues/14).
+- Changed implementation and test files: [`AnalyticsReviewPanel.tsx`](../src/AnalyticsReviewPanel.tsx), [`G11Workbench.css`](../src/G11Workbench.css), [`G11Workbench.tsx`](../src/G11Workbench.tsx), [`analyticsCorrectionDomain.ts`](../src/analyticsCorrectionDomain.ts), [`analyticsReviewDraft.ts`](../src/analyticsReviewDraft.ts), [`g11Workspace.ts`](../src/g11Workspace.ts), [`analyticsReviewDraft.test.mjs`](../tests/analyticsReviewDraft.test.mjs), and [`g11Workspace.test.mjs`](../tests/g11Workspace.test.mjs).
+
+| Finding | Correction |
+| --- | --- |
+| R01 | Removed rationale from the transient correction draft and editor. Historical rationales remain visible from authoritative history events. |
+| R02 | Merge drafts now detect differences in scope, confidence, scope and label explanations, boundary uncertainty, label membership, and label confidence. Conflicts start unresolved, must be resolved individually, and do not silently union labels. |
+| R03 | Emergency export bypasses the draft-exit dialog, exports latest applied snapshots, and leaves the transient draft unchanged and excluded. A workspace production-path regression and a browser failure/export scenario cover a failed nonselected snapshot while a draft is open. |
+| R04 | Splitting is unavailable with no internal grapheme boundary or without `Intl.Segmenter`; draft validation rejects both endpoints. Boundary choices now use short contextual labels while exact split previews remain separate. Tests cover CRLF, repeated whitespace, combining marks, surrogate pairs, multi-code-point emoji, and long segments. |
+| R05 | Before/after history snapshots display full classifications, explanations, boundary uncertainty, affected identities, historical rationale, and deduplicated lineage. |
+| R06 | Removing labels or changing confidence now emits a visible status message when an existing explanation is cleared. Existing domain constraints and semantic no-op behavior remain authoritative. |
+| R07 | Merge UI displays each source text with preserved whitespace and an exact concatenated preview derived from stored segment text. |
+| R08 | Correction application now holds a workspace operation guard across asynchronous reads, revalidates ownership, selection, persistence, active-request context, and latest revision immediately before applying, and blocks duplicate Apply actions. Deterministic production-path tests cover ownership loss during a delayed read, duplicate Apply, and conflicting selection/import. |
+| R09 | Refreshes use a latest-request guard plus a selection version, preventing obsolete asynchronous completions from replacing the current selection. A deliberately reversed completion-order test covers the production guard. |
+
+### Correction-round verification
+
+- `npm test` — **291 passed, 0 failed** (includes existing WP3/WP4 regressions and WP5 correction regressions).
+- `npm run build` — **passed** (`tsc --noEmit`; Vite transformed 2,025 modules). The existing non-fatal advisory for generated chunks over 500 kB remains.
+- `git diff --check` — passed.
+
+### Synthetic browser evidence
+
+The local G1.1 browser scenario used the preloaded synthetic WP5 session and the repository's synthetic 20-reflection bundle. No real-provider call was made.
+
+- A controlled, one-shot `IDBObjectStore.prototype.put` failure targeted one session write. Before explicit retry, IndexedDB retained revision 7 while the latest applied revision 8 remained available in memory. The explicit exact-save retry persisted revision 8 and its corrected scope; no generation request was sent.
+- A mocked HTTP 503 response was used for a synthetic batch item. While that request was active, the browser selected a different reflection and opened a correction draft. A one-shot failure on the batch outcome write produced a workspace-wide failed state for the nonselected reflection. Emergency export completed while the draft remained open and unchanged. After the exact outcome save retry, explicit queue resume completed 1/1 with **zero additional dispatches**.
+- Keyboard checks activated classification, split, and merge actions and Apply with Enter; split-boundary selection used keyboard type-ahead. Tab/Shift+Tab remained within the draft-exit dialog, and closing it restored focus to the initiating export button.
+- Explanation-removal notices were verified for confidence changes and label removal. Exact merge preview matched the concatenated source texts.
+- At a 390 px viewport, the G1.1 workbench had no horizontal document overflow after correcting a long session-select/heading layout issue; the desktop viewport also fit. Segment text uses wrapping styles, and long-segment cases are covered by automated Unicode/domain tests.
+- Preparation loaded successfully. The existing G1 workflow rendered and enabled generation only after synthetic text, consent, and segmentation acknowledgement; the generate action was not invoked.
+
+The 20 imported fixture sessions remain only in the local browser's IndexedDB as synthetic test data. No research data, schema, backend contract, or provider integration was changed.
 
 ## Deviations, limitations, and acceptance
 
 - No approved requirement was intentionally deferred or changed.
-- Browser verification was performed manually against the local synthetic app; it is evidence in addition to, not a replacement for, the automated suite.
+- Browser verification was performed manually against the local synthetic app; it is evidence in addition to, not a replacement for, the automated suite. The extreme long-segment cases are automated; the responsive browser measurement used the seeded synthetic reflection.
 - The Vite chunk-size advisory remains unresolved and is not a WP5 acceptance failure.
 - Independent code review and explicit human acceptance remain required before WP5 can be accepted or closed.
 - **No real research data were used.** All test sessions and browser content were synthetic, and all generation responses were mocked.
