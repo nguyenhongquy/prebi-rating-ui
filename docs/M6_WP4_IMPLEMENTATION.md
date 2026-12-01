@@ -84,9 +84,26 @@ Additional automated tests explicitly cover concurrent queue starts and stale at
 - Existing G1 and preparation workflows rendered their expected headings, and navigation generated no `/api/` requests. No provider-backed action was submitted.
 - All browser generation responses came from a local synthetic mock backend. No real-provider smoke test or real research data were used.
 
+## Independent review correction round 2 (R09–R11)
+
+Correction code and tests are committed as `126b7d5a3cae152f33527810081681fbc5a56550`. The R01–R08 implementation and regression tests remain intact.
+
+| Finding | Correction and verification |
+| --- | --- |
+| **R09 — Older save completion** | Save preparation now retains the highest applied revision when an older save finishes or its storage read fails. A successful write clears an applied snapshot only when it matches the durable snapshot; an older write leaves newer revisions available and persistence unsaved. Production-path tests delay revision N, schedule N+1 through the autosaver, finish N first, and verify `load()`, `listApplied()`, emergency export, then final persistence of N+1. A separate delayed read failure confirms that a newer applied snapshot also survives asynchronous save preparation. |
+| **R10 — Failed autosave flush** | The autosaver tracks failed snapshots and in-flight writes. Ordinary flush joins an active write, flushes only never-attempted scheduled snapshots, and does not retry a known failed snapshot. The production-path test verifies one failed write attempt, no additional attempt from ordinary flush, availability of the failed snapshot in emergency export, and exact persistence after explicit retry. |
+| **R11 — Generation and workspace operation exclusion** | Import and restore acquire a workspace-operation token synchronously and release it in `finally`; generation acquires its lease before asynchronous eligibility checks. Either operation therefore blocks the other for its full execution. Deterministic tests suspend import and restore after entry, attempt generation concurrently, and verify no overlap; successful and failing import/restore cases verify guard cleanup. Session selection remains permitted during generation and is covered while a request is active. |
+
+### Correction round 2 verification
+
+- `npm test` — **277 tests passed, 0 failed**, retaining the R01–R08 regressions.
+- `npm run build` — **passed** (`tsc --noEmit` and production Vite build). Vite emitted the same large-chunk advisory for the 520.92 kB minified main JavaScript bundle.
+- `git diff --check` — passed.
+- All added persistence and concurrency cases use synthetic sessions and the production workspace, autosaver, and generation coordinator. No research schemas, backend contracts, or approved requirements were changed.
+
 ## Deviations, limitations, and data handling
 
 - No real research data, real provider credentials, or real-provider smoke tests were used. Browser verification used synthetic reflections and mocked analytics responses only.
 - No research schemas, backend contracts, issue requirements, or issue states were changed.
-- The repository had untracked files beneath `docs/user-guide/`; they were left untouched and excluded from both commits.
+- The repository had untracked files beneath `docs/user-guide/`; they were left untouched and excluded from all commits in this implementation.
 - Passing tests are implementation evidence, not WP4 acceptance. Independent review and explicit human acceptance remain required.
