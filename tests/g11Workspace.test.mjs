@@ -11,6 +11,9 @@ const entries = new Map()
 let writeFailure = null
 let replaceFailure = null
 let held = false
+let gatedReadKey = null
+let readGate = null
+let onReadStart = null
 let writeGate = null
 let onWriteStart = null
 let onWriteComplete = null
@@ -18,7 +21,14 @@ let writeAttemptCount = 0
 const workspaces = new Set()
 
 const storage = {
-  async readSession(key) { return structuredClone(entries.get(key)) },
+  async readSession(key) {
+    if (key === gatedReadKey && readGate) {
+      onReadStart?.()
+      onReadStart = null
+      await readGate
+    }
+    return structuredClone(entries.get(key))
+  },
   async writeSession(key, value) {
     writeAttemptCount++
     onWriteStart?.()
@@ -56,9 +66,9 @@ require.cache[compiledLocalModule] = {
     replaceSessions: storage.replaceSessions,
   },
 }
-const { G11Workspace, createAutosaver, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
+const { G11Workspace, createAutosaver, createLatestRequestGuard, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
-const { applyAnalyticsReviewDraft, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
+const { applyAnalyticsReviewDraft, applyCorrectionDraftToWorkspace, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
 const locks = {
   async request(_name, _options, callback) {
     if (held) return callback(null)
@@ -72,6 +82,9 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { lo
 afterEach(async () => {
   await Promise.all([...workspaces].map(workspace => workspace.releaseEditing()))
   workspaces.clear()
+  gatedReadKey = null
+  readGate = null
+  onReadStart = null
   writeGate = null
   onWriteStart = null
   onWriteComplete = null
@@ -82,10 +95,56 @@ function bundle(index) {
   return contracts.createReflectionBundle([{ reflection_label: `R${String(index + 1).padStart(3, '0')}`, prepared_text: `Reflexion ${index}` }])
 }
 
+function completedAnalytics(session, attemptId = 'wp5-guarded-apply-attempt') {
+  const timestamp = '2026-12-01T10:00:00.000Z'
+  const text = session.prepared_text
+  const analytics = {
+    original: {
+      document_id: session.reflection_id,
+      original_text: text,
+      document_text: text,
+      segments: [{
+        segment_id: 's1',
+        text,
+        char_offset_start: 0,
+        char_offset_end: Array.from(text).length,
+        order: 0,
+        scope: 'in_scope',
+        scope_confidence: 'confirmed',
+        scope_explanation: null,
+        boundary_uncertainty: null,
+        process_labels: [{ label: 'SW', source: 'llm', confidence: 'confirmed', explanation: null }],
+        edit_history: [],
+      }],
+      state: 'original',
+      metadata: {
+        schema_version: '1.0.0',
+        codebook_version: '0.2.0',
+        prompt_version: '1.1.0',
+        model_identifier: 'synthetic-wp5-test',
+        analysis_timestamp: timestamp,
+      },
+      next_segment_number: 2,
+    },
+    reviewed: null,
+    confirmed_at: null,
+    locked_at: null,
+    source_schema_version: '1.0.0',
+    source_model_version: 'synthetic-wp5-test',
+    source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+    generation_backend_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
+  }
+  const pending = contracts.beginAnalyticsRequest(session, attemptId, timestamp)
+  return contracts.finishAnalyticsRequest(pending, attemptId, 'succeeded', timestamp, analytics)
+}
+
 async function newWorkspace(id = 'L03') {
   entries.clear()
   writeFailure = null
   replaceFailure = null
+  gatedReadKey = null
+  readGate = null
+  onReadStart = null
   writeGate = null
   writeAttemptCount = 0
   const workspace = new G11Workspace(storage)
@@ -220,7 +279,6 @@ test('WP5 applied corrections autosave, reload, and export without persisting th
   )
   const draft = createClassificationDraft(generated, 's1')
   draft.classification.scope = 'out_of_scope'
-  draft.rationale = 'Synthetic persistence integration test.'
   const corrected = applyAnalyticsReviewDraft(generated, draft, 'synthetic-wp5-reviewer', timestamp)
   const autosaver = createAutosaver(workspace, 50)
   autosaver.schedule(corrected)
@@ -241,6 +299,129 @@ test('WP5 applied corrections autosave, reload, and export without persisting th
   assert.equal(await reloaded.acquireEditing(), true)
   assert.deepEqual(await reloaded.load(session.session_id), corrected)
   await reloaded.releaseEditing()
+})
+
+test('WP5 apply rejects ownership loss while loading the latest applied snapshot', async () => {
+  const workspace = await newWorkspace()
+  const { session: imported } = await workspace.importBundle(bundle(30), crypto.randomUUID())
+  const reviewable = completedAnalytics(imported)
+  const key = `g1.1::session::${reviewable.session_id}`
+  entries.set(key, structuredClone(reviewable))
+  const draft = createClassificationDraft(reviewable, 's1')
+  draft.classification.scope = 'out_of_scope'
+
+  let releaseRead
+  let readStarted
+  const started = new Promise(resolve => { readStarted = resolve })
+  readGate = new Promise(resolve => { releaseRead = resolve })
+  gatedReadKey = key
+  onReadStart = () => readStarted()
+  let applied = 0
+  const applying = applyCorrectionDraftToWorkspace(workspace, draft, 'synthetic-wp5-reviewer', () => true, () => { applied++ })
+
+  await started
+  await workspace.releaseEditing()
+  releaseRead()
+  await assert.rejects(applying, /während des Anwendens geändert/)
+  assert.equal(applied, 0)
+  assert.equal(entries.get(key).revision, reviewable.revision)
+})
+
+test('WP5 emergency export preserves an active draft and includes a nonselected failed snapshot', async () => {
+  const workspace = await newWorkspace()
+  const { session: selected } = await workspace.importBundle(bundle(33), crypto.randomUUID())
+  const { session: nonselected } = await workspace.importBundle(bundle(34), crypto.randomUUID())
+  await workspace.select(selected.session_id)
+
+  const applied = completedAnalytics(selected, 'wp5-emergency-export-attempt')
+  const selectedKey = `g1.1::session::${selected.session_id}`
+  entries.set(selectedKey, structuredClone(applied))
+  workspace.markUnsaved(applied.session_id, applied)
+  const draft = createClassificationDraft(applied, 's1')
+  draft.classification.scope = 'out_of_scope'
+  const originalDraft = structuredClone(draft)
+  const failedSnapshot = { ...nonselected, revision: nonselected.revision + 1, updated_at: '2026-12-01T10:01:00.000Z' }
+
+  writeFailure = new Error('QuotaExceededError')
+  await assert.rejects(workspace.save(failedSnapshot), /QuotaExceededError/)
+  assert.equal(workspace.persistenceState(nonselected.session_id), 'failed')
+  const exported = parseWorkspaceExport(await workspace.exportWorkspace([], true))
+
+  assert.deepEqual(draft, originalDraft)
+  assert.equal(exported.sessions.find(item => item.session_id === selected.session_id).analytics.reviewed, null)
+  assert.equal(exported.sessions.find(item => item.session_id === nonselected.session_id).revision, failedSnapshot.revision)
+  assert.equal(Object.hasOwn(exported.sessions.find(item => item.session_id === selected.session_id), 'correctionDraft'), false)
+
+  writeFailure = null
+  await workspace.retry(nonselected.session_id)
+  await workspace.save(applied)
+})
+
+test('WP5 apply serializes duplicate actions and excludes selection or replacement during load', async () => {
+  const workspace = await newWorkspace()
+  const { session: imported } = await workspace.importBundle(bundle(31), crypto.randomUUID())
+  const reviewable = completedAnalytics(imported)
+  const key = `g1.1::session::${reviewable.session_id}`
+  entries.set(key, structuredClone(reviewable))
+  const draft = createClassificationDraft(reviewable, 's1')
+  draft.classification.scope = 'out_of_scope'
+
+  let releaseRead
+  let readStarted
+  const started = new Promise(resolve => { readStarted = resolve })
+  readGate = new Promise(resolve => { releaseRead = resolve })
+  gatedReadKey = key
+  onReadStart = () => readStarted()
+  const autosaver = createAutosaver(workspace, 50)
+  const applying = applyCorrectionDraftToWorkspace(
+    workspace,
+    draft,
+    'synthetic-wp5-reviewer',
+    () => true,
+    snapshot => autosaver.schedule(snapshot),
+  )
+
+  await started
+  await assert.rejects(
+    applyCorrectionDraftToWorkspace(workspace, draft, 'synthetic-wp5-reviewer', () => true, () => {}),
+    /anderer Arbeitsbereichsvorgang/,
+  )
+  await assert.rejects(workspace.select(null), /anderer Arbeitsbereichsvorgang/)
+  await assert.rejects(workspace.importBundle(bundle(32), crypto.randomUUID()), /anderer Arbeitsbereichsvorgang/)
+  releaseRead()
+  const updated = await applying
+  await autosaver.flush()
+
+  assert.equal(updated.revision, reviewable.revision + 1)
+  assert.equal((await workspace.load(reviewable.session_id)).analytics.reviewed.segments[0].scope, 'out_of_scope')
+  assert.equal((await workspace.load(reviewable.session_id)).analytics.reviewed.segments[0].edit_history.length, 1)
+})
+
+test('WP5 latest-request guard ignores older refreshes that complete last', async () => {
+  const guard = createLatestRequestGuard()
+  let selected = 'initial'
+  let resolveOlder
+  let resolveNewer
+  const olderResult = new Promise(resolve => { resolveOlder = resolve })
+  const newerResult = new Promise(resolve => { resolveNewer = resolve })
+  const olderIsCurrent = guard.begin()
+  const olderRefresh = olderResult.then(value => {
+    if (olderIsCurrent()) selected = value
+  })
+  const newerIsCurrent = guard.begin()
+  const newerRefresh = newerResult.then(value => {
+    if (newerIsCurrent()) selected = value
+  })
+
+  resolveNewer('new selection')
+  await newerRefresh
+  resolveOlder('stale selection')
+  await olderRefresh
+  assert.equal(selected, 'new selection')
+
+  const invalidated = guard.begin()
+  guard.invalidate()
+  assert.equal(invalidated(), false)
 })
 
 test('backup status includes every session, including new and non-selected sessions', () => {

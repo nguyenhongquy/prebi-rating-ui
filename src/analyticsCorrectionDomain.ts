@@ -107,6 +107,10 @@ export function codePointSlice(text: string, start: number, end: number): string
   return arr.slice(start, end).join('')
 }
 
+export function supportsGraphemeSegmentation(): boolean {
+  return typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+}
+
 /**
  * Converts UTF-16 code-unit offset to Unicode code-point offset.
  * JavaScript strings are UTF-16 sequences; this converts between UTF-16 positions
@@ -162,7 +166,7 @@ export function codePointToUtf16Offset(text: string, codePointOffset: number): n
  * split positions to be grapheme boundaries.
  */
 export function graphemeBoundaries(text: string): number[] {
-  if (typeof Intl.Segmenter !== 'function') {
+  if (!supportsGraphemeSegmentation()) {
     throw new Error('Grapheme segmentation requires Intl.Segmenter support.')
   }
 

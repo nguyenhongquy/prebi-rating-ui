@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
-import { createAutosaver, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { createAutosaver, createLatestRequestGuard, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
 import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly } from './researchContracts'
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
-import { applyAnalyticsReviewDraft, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
+import { applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
 import './G11Workbench.css'
 
 type DraftDestination =
@@ -54,6 +54,12 @@ export default function G11Workbench() {
   const [batchSelection, setBatchSelection] = useState<string[]>([])
   const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
   const selectedId = useRef<string | null>(null)
+  const selectionVersion = useRef(0)
+  const refreshGuard = useRef(createLatestRequestGuard())
+  const correctionDraftRef = useRef<AnalyticsReviewDraft | null>(null)
+  const applyingCorrection = useRef(false)
+  const draftDialogReturnFocus = useRef<HTMLElement | null>(null)
+  const draftDialogWasOpen = useRef(false)
   const workspace = useRef(new G11Workspace(undefined, (id, state) => {
     statuses.current.set(id, state)
     setPersistenceBySession(Object.fromEntries(statuses.current))
@@ -66,12 +72,16 @@ export default function G11Workbench() {
     onChange: setGenerationProgress,
   }))
   const [metadata, setMetadata] = useState<Awaited<ReturnType<G11Workspace['metadata']>>>()
+  const metadataRef = useRef(metadata)
+  metadataRef.current = metadata
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [session, setSession] = useState<ResearchSession | null>(null)
   const [reviewView, setReviewView] = useState<AnalyticsReviewView>('original')
   const [correctionDraft, setCorrectionDraft] = useState<AnalyticsReviewDraft | null>(null)
+  correctionDraftRef.current = correctionDraft
   const [pendingDraftDestination, setPendingDraftDestination] = useState<DraftDestination | null>(null)
   const [resolvingDraftDestination, setResolvingDraftDestination] = useState(false)
+  const [applyingCorrectionState, setApplyingCorrectionState] = useState(false)
   const [lecturerId, setLecturerId] = useState('')
   const [saveState, setSaveState] = useState<PersistenceState>('saved')
   const [writable, setWritable] = useState(false)
@@ -83,11 +93,21 @@ export default function G11Workbench() {
   const stayWithDraftButton = useRef<HTMLButtonElement>(null)
 
   async function refresh(selected?: string | null) {
+    const isCurrent = refreshGuard.current.begin()
+    const currentSelectionVersion = selectionVersion.current
     const meta = await workspace.current.metadata()
-    setMetadata(meta)
-    if (!meta) return
-    setLecturerId(meta.lecturer_id)
-    const summaries = (await workspace.current.listApplied()).map(({ session_id, reflection_id, stage, revision, analytics_request }) => ({
+    if (!isCurrent() || currentSelectionVersion !== selectionVersion.current) return
+    if (!meta) {
+      setMetadata(undefined)
+      setSessions([])
+      setSession(null)
+      selectedId.current = null
+      setSaveState('saved')
+      return
+    }
+    const applied = await workspace.current.listApplied()
+    if (!isCurrent() || currentSelectionVersion !== selectionVersion.current) return
+    const summaries = applied.map(({ session_id, reflection_id, stage, revision, analytics_request }) => ({
       session_id,
       reflection_id,
       stage,
@@ -95,10 +115,14 @@ export default function G11Workbench() {
       analyticsRequestState: analytics_request?.state ?? 'idle',
       persistenceState: workspace.current.persistenceState(session_id),
     }))
-    setSessions(summaries)
     const id = selected === undefined ? selectedId.current ?? meta.selected_session_id : selected
+    const selectedSession = id ? await workspace.current.load(id) ?? null : null
+    if (!isCurrent() || currentSelectionVersion !== selectionVersion.current) return
+    setMetadata(meta)
+    setLecturerId(meta.lecturer_id)
+    setSessions(summaries)
     selectedId.current = id
-    setSession(id ? await workspace.current.load(id) ?? null : null)
+    setSession(selectedSession)
     setSaveState(id ? workspace.current.persistenceState(id) : 'saved')
   }
 
@@ -119,7 +143,14 @@ export default function G11Workbench() {
   }, [session?.session_id])
 
   useEffect(() => {
-    if (pendingDraftDestination) stayWithDraftButton.current?.focus()
+    if (pendingDraftDestination) {
+      stayWithDraftButton.current?.focus()
+      draftDialogWasOpen.current = true
+    } else if (draftDialogWasOpen.current) {
+      draftDialogReturnFocus.current?.focus()
+      draftDialogReturnFocus.current = null
+      draftDialogWasOpen.current = false
+    }
   }, [pendingDraftDestination])
 
   async function takeLock() {
@@ -184,6 +215,8 @@ export default function G11Workbench() {
   }
 
   async function selectSession(id: string) {
+    selectionVersion.current++
+    refreshGuard.current.invalidate()
     setBusy(true)
     try {
       await autosaver.current.flush()
@@ -195,7 +228,14 @@ export default function G11Workbench() {
   }
 
   function requestDestination(destination: DraftDestination) {
+    if (destination.kind === 'emergency-export') {
+      void performDestination(destination).catch(caught => setError(message(caught)))
+      return
+    }
     if (correctionDraft) {
+      if (!pendingDraftDestination && document.activeElement instanceof HTMLElement) {
+        draftDialogReturnFocus.current = document.activeElement
+      }
       setPendingDraftDestination(destination)
       return
     }
@@ -237,26 +277,36 @@ export default function G11Workbench() {
   }
 
   async function applyCorrectionDraft() {
-    const draft = correctionDraft
-    if (!draft || !metadata) throw new Error('Es liegt kein anwendbarer Korrekturentwurf vor.')
-    if (!workspace.current.canEdit) throw new Error('Der Arbeitsbereich ist nicht mehr im Besitz dieses Fensters.')
-    if (selectedId.current !== draft.sessionId) throw new Error('Die ausgewählte Sitzung stimmt nicht mehr mit dem Entwurf überein.')
-    if (workspace.current.generationActive && generationProgress.currentSessionId === draft.sessionId) {
-      throw new Error('Die aktive Analyse muss abgeschlossen sein, bevor diese Sitzung korrigiert werden kann.')
+    if (applyingCorrection.current) throw new Error('Die Korrektur wird bereits angewendet.')
+    const draft = correctionDraftRef.current
+    const currentMetadata = metadataRef.current
+    if (!draft || !currentMetadata) throw new Error('Es liegt kein anwendbarer Korrekturentwurf vor.')
+    applyingCorrection.current = true
+    setApplyingCorrectionState(true)
+    try {
+      const updated = await applyCorrectionDraftToWorkspace(
+        workspace.current,
+        draft,
+        currentMetadata.lecturer_id,
+        () => correctionDraftRef.current === draft
+          && selectedId.current === draft.sessionId
+          && metadataRef.current?.lecturer_id === currentMetadata.lecturer_id
+          && !workspace.current.isAnalyticsRequestActive(draft.sessionId),
+        snapshot => autosaver.current.schedule(snapshot),
+      )
+      if (correctionDraftRef.current === draft) {
+        correctionDraftRef.current = null
+        setCorrectionDraft(null)
+      }
+      setReviewView('working')
+      await refresh(draft.sessionId)
+      setNotice(updated.revision === draft.baseRevision
+        ? 'Die Klassifikation ist unverändert. Es wurde keine neue Korrektur gespeichert.'
+        : 'Korrektur angewendet. Der Arbeitsstand wird lokal gespeichert; Entwürfe werden nicht exportiert.')
+    } finally {
+      applyingCorrection.current = false
+      setApplyingCorrectionState(false)
     }
-    if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
-      throw new Error('Korrekturen sind gesperrt, bis alle bekannten Arbeitsstände gespeichert sind.')
-    }
-    const latest = await workspace.current.load(draft.sessionId)
-    if (!latest) throw new Error('Die Sitzung ist nicht mehr im Arbeitsbereich vorhanden.')
-    const updated = applyAnalyticsReviewDraft(latest, draft, metadata.lecturer_id)
-    if (updated !== latest) autosaver.current.schedule(updated)
-    setCorrectionDraft(null)
-    setReviewView('working')
-    await refresh(draft.sessionId)
-    setNotice(updated === latest
-      ? 'Die Klassifikation ist unverändert. Es wurde keine neue Korrektur gespeichert.'
-      : 'Korrektur angewendet. Der Arbeitsstand wird lokal gespeichert; Entwürfe werden nicht exportiert.')
   }
 
   async function applyCurrentCorrection() {
@@ -565,7 +615,7 @@ export default function G11Workbench() {
           draft={correctionDraft}
           writable={writable}
           persistenceReady={workspaceSaveState === 'saved'}
-          busy={busy || resolvingDraftDestination}
+          busy={busy || resolvingDraftDestination || applyingCorrectionState}
           onViewChange={requestReviewView}
           onDraftChange={setCorrectionDraft}
           onError={caught => setError(message(caught))}

@@ -3,6 +3,8 @@ import {
   codePointLength,
   graphemeBoundaries,
   isGraphemeBoundary,
+  supportsGraphemeSegmentation,
+  type ReflectionProcessLabel,
   type ReflectionAnalytics,
   type SegmentAnalytics,
   type SegmentClassification,
@@ -14,13 +16,39 @@ import {
   applySplitCorrection,
   validateCorrectionEligibility,
 } from './analyticsSessionCorrection'
+import type { G11Workspace } from './g11Workspace'
 import type { ResearchSession } from './researchContracts'
 
 type DraftContext = {
   sessionId: string
   baseRevision: number
-  rationale: string
 }
+
+export type MergeConflictField =
+  | 'scope'
+  | 'scope_confidence'
+  | 'scope_explanation'
+  | 'boundary_uncertainty'
+  | `label_${ReflectionProcessLabel}_membership`
+  | `label_${ReflectionProcessLabel}_confidence`
+  | `label_${ReflectionProcessLabel}_explanation`
+
+export type MergeConflict = {
+  field: MergeConflictField
+  label: string
+  firstValue: string
+  secondValue: string
+  choice: 'first' | 'second' | null
+}
+
+type MergeWorkspace = Pick<G11Workspace,
+  | 'canEdit'
+  | 'beginCorrectionApplyOperation'
+  | 'listApplied'
+  | 'load'
+  | 'markUnsaved'
+  | 'workspacePersistenceState'
+>
 
 export type AnalyticsReviewDraft =
   | (DraftContext & {
@@ -39,8 +67,10 @@ export type AnalyticsReviewDraft =
     kind: 'merge'
     firstId: string
     secondId: string
+    firstClassification: SegmentClassification
+    secondClassification: SegmentClassification
     classification: SegmentClassification
-    conflictReviewed: boolean
+    conflicts: MergeConflict[]
   })
 
 export type AnalyticsReviewView = 'original' | 'working'
@@ -80,7 +110,6 @@ function context(session: ResearchSession): DraftContext {
   return {
     sessionId: session.session_id,
     baseRevision: session.revision,
-    rationale: '',
   }
 }
 
@@ -97,6 +126,8 @@ export function createClassificationDraft(session: ResearchSession, segmentId: s
 export function createSplitDraft(session: ResearchSession, segmentId: string): AnalyticsReviewDraft {
   const analytics = editableAnalytics(session)
   const segment = segmentById(analytics, segmentId)
+  const availability = splitAvailability(segment.text)
+  if (!availability.available) throw new Error(availability.reason)
   const choices = graphemeBoundaries(segment.text).filter(position =>
     position > 0 && position < codePointLength(segment.text))
   const midpoint = codePointLength(segment.text) / 2
@@ -115,6 +146,17 @@ export function createSplitDraft(session: ResearchSession, segmentId: string): A
   }
 }
 
+export function splitAvailability(text: string): { available: boolean; reason: string } {
+  if (!supportsGraphemeSegmentation()) {
+    return { available: false, reason: 'Segmentieren ist deaktiviert, weil Intl.Segmenter nicht verfügbar ist.' }
+  }
+  const boundaries = graphemeBoundaries(text)
+  if (!boundaries.some(position => position > 0 && position < codePointLength(text))) {
+    return { available: false, reason: 'Segmentieren ist nicht möglich, weil es keine interne grapheme-sichere Teilungsstelle gibt.' }
+  }
+  return { available: true, reason: '' }
+}
+
 export function createMergeDraft(
   session: ResearchSession,
   firstId: string,
@@ -125,14 +167,126 @@ export function createMergeDraft(
   if (firstIndex < 0 || analytics.segments[firstIndex + 1]?.segment_id !== secondId) {
     throw new Error('Nur unmittelbar benachbarte Segmente in Leserichtung können zusammengeführt werden.')
   }
+  const firstClassification = copyClassification(analytics.segments[firstIndex])
+  const secondClassification = copyClassification(analytics.segments[firstIndex + 1])
+  const conflicts = mergeConflicts(firstClassification, secondClassification)
+  const matchingLabels = firstClassification.process_labels.filter(firstLabel =>
+    secondClassification.process_labels.some(secondLabel => secondLabel.label === firstLabel.label))
   return {
     ...context(session),
     kind: 'merge',
     firstId,
     secondId,
-    classification: copyClassification(analytics.segments[firstIndex]),
-    conflictReviewed: false,
+    firstClassification,
+    secondClassification,
+    classification: {
+      scope: firstClassification.scope,
+      scope_confidence: firstClassification.scope_confidence,
+      scope_explanation: firstClassification.scope_explanation,
+      boundary_uncertainty: firstClassification.boundary_uncertainty,
+      process_labels: structuredClone(matchingLabels),
+    },
+    conflicts,
   }
+}
+
+function displayNullable(value: string | null): string {
+  return value ?? 'Keine Angabe'
+}
+
+function mergeConflicts(
+  first: SegmentClassification,
+  second: SegmentClassification,
+): MergeConflict[] {
+  const conflicts: MergeConflict[] = []
+  const add = (field: MergeConflictField, label: string, firstRaw: unknown, secondRaw: unknown, firstValue: string, secondValue: string) => {
+    if (canonicalJson(firstRaw) !== canonicalJson(secondRaw)) {
+      conflicts.push({ field, label, firstValue, secondValue, choice: null })
+    }
+  }
+  add('scope', 'Geltungsbereich', first.scope, second.scope, first.scope, second.scope)
+  add('scope_confidence', 'Sicherheit des Geltungsbereichs', first.scope_confidence, second.scope_confidence, first.scope_confidence, second.scope_confidence)
+  add('scope_explanation', 'Begründung des Geltungsbereichs', first.scope_explanation, second.scope_explanation, displayNullable(first.scope_explanation), displayNullable(second.scope_explanation))
+  add('boundary_uncertainty', 'Grenzunsicherheit', first.boundary_uncertainty, second.boundary_uncertainty, displayNullable(first.boundary_uncertainty), displayNullable(second.boundary_uncertainty))
+
+  const labels = new Set([
+    ...first.process_labels.map(item => item.label),
+    ...second.process_labels.map(item => item.label),
+  ])
+  for (const label of labels) {
+    const firstLabel = first.process_labels.find(item => item.label === label)
+    const secondLabel = second.process_labels.find(item => item.label === label)
+    if (Boolean(firstLabel) !== Boolean(secondLabel)) {
+      add(
+        `label_${label}_membership`,
+        `Prozesslabel ${label}`,
+        Boolean(firstLabel),
+        Boolean(secondLabel),
+        firstLabel ? 'Enthalten' : 'Nicht enthalten',
+        secondLabel ? 'Enthalten' : 'Nicht enthalten',
+      )
+      continue
+    }
+    if (!firstLabel || !secondLabel) continue
+    add(
+      `label_${label}_confidence`,
+      `Sicherheit von ${label}`,
+      firstLabel.confidence,
+      secondLabel.confidence,
+      firstLabel.confidence,
+      secondLabel.confidence,
+    )
+    add(
+      `label_${label}_explanation`,
+      `Begründung von ${label}`,
+      firstLabel.explanation,
+      secondLabel.explanation,
+      displayNullable(firstLabel.explanation),
+      displayNullable(secondLabel.explanation),
+    )
+  }
+  return conflicts
+}
+
+function selectedClassification(draft: Extract<AnalyticsReviewDraft, { kind: 'merge' }>, choice: 'first' | 'second') {
+  return choice === 'first' ? draft.firstClassification : draft.secondClassification
+}
+
+export function resolveMergeConflict(
+  draft: Extract<AnalyticsReviewDraft, { kind: 'merge' }>,
+  field: MergeConflictField,
+  choice: 'first' | 'second' | null,
+): Extract<AnalyticsReviewDraft, { kind: 'merge' }> {
+  const conflict = draft.conflicts.find(item => item.field === field)
+  if (!conflict) throw new Error('Der Klassifikationskonflikt ist nicht mehr vorhanden.')
+  const conflicts = draft.conflicts.map(item => item.field === field ? { ...item, choice } : item)
+  if (choice === null) return { ...draft, conflicts }
+
+  const source = selectedClassification(draft, choice)
+  const classification = structuredClone(draft.classification)
+  if (field === 'scope') classification.scope = source.scope
+  else if (field === 'scope_confidence') classification.scope_confidence = source.scope_confidence
+  else if (field === 'scope_explanation') classification.scope_explanation = source.scope_explanation
+  else if (field === 'boundary_uncertainty') classification.boundary_uncertainty = source.boundary_uncertainty
+  else {
+    const [, label, attribute] = field.match(/^label_(SW|UA|HA)_(membership|confidence|explanation)$/) ?? []
+    if (!label || !attribute) throw new Error('Das Konfliktfeld ist ungültig.')
+    const processLabel = label as ReflectionProcessLabel
+    const sourceLabel = source.process_labels.find(item => item.label === processLabel)
+    if (attribute === 'membership') {
+      classification.process_labels = classification.process_labels.filter(item => item.label !== processLabel)
+      if (sourceLabel) classification.process_labels.push(structuredClone(sourceLabel))
+    } else {
+      if (!sourceLabel) throw new Error('Das ausgewählte Segment enthält dieses Prozesslabel nicht.')
+      classification.process_labels = classification.process_labels.map(item => item.label !== processLabel
+        ? item
+        : {
+          ...item,
+          [attribute === 'confidence' ? 'confidence' : 'explanation']: sourceLabel[attribute as 'confidence' | 'explanation'],
+        })
+    }
+  }
+  return { ...draft, conflicts, classification }
 }
 
 export function applyAnalyticsReviewDraft(
@@ -148,7 +302,7 @@ export function applyAnalyticsReviewDraft(
     throw new Error('Die Sitzung wurde seit Beginn des Entwurfs geändert. Verwerfen Sie den Entwurf und prüfen Sie die aktuelle Arbeitsversion.')
   }
   validateCorrectionEligibility(session)
-  const context = { actor, rationale: draft.rationale.trim() || null }
+  const context = { actor, rationale: null }
   const options = timestamp ? { timestamp } : undefined
 
   if (draft.kind === 'classification') {
@@ -157,7 +311,10 @@ export function applyAnalyticsReviewDraft(
   if (draft.kind === 'split') {
     const analytics = editableAnalytics(session)
     const source = segmentById(analytics, draft.segmentId)
-    if (draft.position === null || !isGraphemeBoundary(source.text, draft.position)) {
+    if (draft.position === null
+      || draft.position <= 0
+      || draft.position >= codePointLength(source.text)
+      || !isGraphemeBoundary(source.text, draft.position)) {
       throw new Error('Wählen Sie eine gültige grapheme-sichere Teilungsstelle.')
     }
     return applySplitCorrection(
@@ -170,8 +327,9 @@ export function applyAnalyticsReviewDraft(
       options,
     )
   }
-  if (!draft.conflictReviewed) {
-    throw new Error('Prüfen und bestätigen Sie die gemeinsame Klassifikation beider Segmente.')
+  const unresolved = draft.conflicts.filter(conflict => conflict.choice === null)
+  if (unresolved.length) {
+    throw new Error(`Lösen Sie zuerst alle Klassifikationskonflikte: ${unresolved.map(conflict => conflict.label).join(', ')}.`)
   }
   return applyMergeCorrection(
     session,
@@ -181,6 +339,45 @@ export function applyAnalyticsReviewDraft(
     context,
     options,
   )
+}
+
+export async function applyCorrectionDraftToWorkspace(
+  workspace: MergeWorkspace,
+  draft: AnalyticsReviewDraft,
+  actor: string,
+  isContextCurrent: () => boolean,
+  onApplied: (session: ResearchSession) => void,
+): Promise<ResearchSession> {
+  const operation = workspace.beginCorrectionApplyOperation()
+  const assertCurrent = () => {
+    if (!operation.isCurrent() || !workspace.canEdit || !isContextCurrent()) {
+      throw new Error('Der Arbeitsbereich oder Korrekturentwurf wurde während des Anwendens geändert.')
+    }
+  }
+  try {
+    assertCurrent()
+    const sessions = await workspace.listApplied()
+    assertCurrent()
+    const sessionIds = sessions.map(session => session.session_id)
+    if (workspace.workspacePersistenceState(sessionIds) !== 'saved') {
+      throw new Error('Korrekturen sind gesperrt, bis alle bekannten Arbeitsstände gespeichert sind.')
+    }
+    const latest = await workspace.load(draft.sessionId)
+    if (!latest) throw new Error('Die Sitzung ist nicht mehr im Arbeitsbereich vorhanden.')
+    assertCurrent()
+    if (workspace.workspacePersistenceState(sessionIds) !== 'saved') {
+      throw new Error('Korrekturen sind gesperrt, bis alle bekannten Arbeitsstände gespeichert sind.')
+    }
+    const updated = applyAnalyticsReviewDraft(latest, draft, actor)
+    assertCurrent()
+    if (updated !== latest) {
+      workspace.markUnsaved(updated.session_id, updated)
+      onApplied(updated)
+    }
+    return updated
+  } finally {
+    operation.release()
+  }
 }
 
 function eventKey(event: SegmentEdit): string {

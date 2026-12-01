@@ -1,7 +1,10 @@
 .g11-workspace { max-width: 900px; margin: 0 auto; padding: 2rem; }
+.g11-workspace h1 { min-width: 0; overflow-wrap: anywhere; }
 .g11-workspace section { margin: 1.5rem 0; padding: 1rem; border: 1px solid #d5dbe2; border-radius: .5rem; }
-.g11-workspace label { display: grid; gap: .4rem; margin: .75rem 0; }
+.g11-workspace label { display: grid; gap: .4rem; margin: .75rem 0; min-width: 0; }
 .g11-workspace input, .g11-workspace select, .g11-workspace textarea { max-width: 100%; padding: .6rem; font: inherit; }
+.g11-workspace input, .g11-workspace select, .g11-workspace textarea { min-width: 0; }
+.g11-workspace select, .g11-workspace textarea { width: 100%; box-sizing: border-box; }
 .g11-workspace textarea { min-height: 7rem; }
 .g11-workspace button { margin: .35rem; padding: .55rem .8rem; }
 .g11-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
@@ -13,6 +16,7 @@
 .g11-consent { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: .6rem !important; }
 .g11-generation-progress { margin-top: 1rem; padding: .8rem; border-left: .25rem solid #486b8b; background: #f3f6f8; }
 .analytics-review { background: #fbfcfd; }
+.analytics-review, .analytics-segments, .analytics-segment, .analytics-inline-draft, .analytics-draft-editor { min-width: 0; }
 .analytics-review-views, .analytics-correction-actions, .analytics-draft-actions, .g11-draft-dialog-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .analytics-review-views button[aria-pressed="true"] { border-color: #244b6b; outline: 2px solid #244b6b; outline-offset: 1px; }
 .analytics-metadata { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem 1rem; }
@@ -27,18 +31,20 @@
 .analytics-classification-summary { margin: .65rem 0; padding: .5rem .75rem; border-left: .2rem solid #9aabba; background: #f5f7f9; }
 .analytics-classification-summary h5 { margin: .1rem 0 .4rem; }
 .analytics-classification-summary p { margin: .25rem 0; }
-.analytics-classification-editor, .analytics-label-list, .analytics-split-picker { display: grid; gap: .35rem; margin: .8rem 0; padding: .8rem; border: 1px solid #c8d1da; border-radius: .35rem; }
+.analytics-classification-editor, .analytics-label-list, .analytics-split-picker { display: grid; gap: .35rem; margin: .8rem 0; padding: .8rem; border: 1px solid #c8d1da; border-radius: .35rem; min-width: 0; }
 .analytics-process-label { padding: .45rem 0; border-top: 1px solid #d5dbe2; }
 .analytics-label-choice { display: flex !important; align-items: center; grid-template-columns: auto 1fr; gap: .5rem !important; }
 .analytics-label-choice input { width: 1.1rem; min-height: 1.1rem; }
-.analytics-merge-acknowledgement { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: .5rem !important; }
-.analytics-merge-acknowledgement input { width: 1.1rem; min-height: 1.1rem; }
 .analytics-inline-draft { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid #c8d1da; }
 .analytics-draft { border-left: .25rem solid #8a6413; background: #fff9e8; }
 .analytics-draft-actions { position: sticky; bottom: 0; padding: .6rem; background: #fff; border-top: 1px solid #c8d1da; }
 .analytics-split-preview, .analytics-merge-sources, .analytics-history-snapshots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
 .analytics-split-preview section, .analytics-merge-sources .analytics-classification-summary, .analytics-history-snapshot { margin: .25rem 0; padding: .65rem; border: 1px solid #d5dbe2; border-radius: .35rem; }
-.analytics-split-preview pre, .analytics-history-snapshot pre { max-height: 12rem; overflow: auto; }
+.analytics-split-preview pre, .analytics-history-snapshot pre, .analytics-merge-sources pre, .analytics-merge-preview pre, .analytics-merge-conflict-values pre { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.analytics-merge-preview, .analytics-merge-conflicts { min-width: 0; }
+.analytics-merge-conflict-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem; }
+.analytics-merge-conflict-values > div { min-width: 0; padding: .5rem; background: #f5f7f9; }
+.analytics-merge-conflict-values pre { margin: .35rem 0 0; }
 .analytics-history { margin: .75rem 0; }
 .analytics-history > ol { padding-left: 1.5rem; }
 .analytics-history > ol > li { margin: .75rem 0; padding: .65rem; background: #f6f8fa; }

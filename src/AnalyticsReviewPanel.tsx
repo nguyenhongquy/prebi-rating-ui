@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react'
+import { useId, useMemo, useState } from 'react'
 import {
   codePointLength,
   codePointSlice,
@@ -16,7 +16,9 @@ import {
   createClassificationDraft,
   createMergeDraft,
   createSplitDraft,
+  resolveMergeConflict,
   resolveSegmentHistory,
+  splitAvailability,
   type AnalyticsReviewDraft,
   type AnalyticsReviewView,
 } from './analyticsReviewDraft'
@@ -78,6 +80,10 @@ function ClassificationEditor({ value, onChange, title }: {
   title: string
 }) {
   const id = useId()
+  const [explanationNotices, setExplanationNotices] = useState<string[]>([])
+  const noteExplanationRemoval = (notice: string) => {
+    if (notice) setExplanationNotices(current => current.includes(notice) ? current : [...current, notice])
+  }
   function setScope(scope: SegmentClassification['scope']) {
     const scopeConfidence = scope === 'uncertain' ? 'uncertain' : value.scope_confidence
     onChange({
@@ -88,6 +94,9 @@ function ClassificationEditor({ value, onChange, title }: {
     })
   }
   function setScopeConfidence(scope_confidence: SegmentClassification['scope_confidence']) {
+    if (scope_confidence === 'confirmed' && value.scope_confidence === 'uncertain' && value.scope_explanation) {
+      noteExplanationRemoval(`Die bisherige Begründung „${value.scope_explanation}“ wurde beim Wechsel zur bestätigten Sicherheit aus dem Entwurf entfernt.`)
+    }
     onChange({
       ...value,
       scope_confidence,
@@ -139,9 +148,14 @@ function ClassificationEditor({ value, onChange, title }: {
               type="checkbox"
               checked={Boolean(selected)}
               disabled={!selected && !canAdd}
-              onChange={event => onChange(updateLabel(value, label, event.target.checked
-                ? { source: 'lecturer', confidence: 'confirmed', explanation: null }
-                : null))}
+              onChange={event => {
+                if (!event.target.checked && selected?.explanation) {
+                  noteExplanationRemoval(`Die bisherige Begründung von ${label} „${selected.explanation}“ wurde beim Entfernen aus dem Entwurf entfernt.`)
+                }
+                onChange(updateLabel(value, label, event.target.checked
+                  ? { source: 'lecturer', confidence: 'confirmed', explanation: null }
+                  : null))
+              }}
             />
             <span>{label}</span>
           </label>
@@ -150,10 +164,15 @@ function ClassificationEditor({ value, onChange, title }: {
             <select
               id={`${id}-label-${label}-confidence`}
               value={selected.confidence}
-              onChange={event => onChange(updateLabel(value, label, {
-                confidence: event.target.value as ProcessLabel['confidence'],
-                explanation: event.target.value === 'uncertain' ? selected.explanation ?? '' : null,
-              }))}
+              onChange={event => {
+                if (event.target.value === 'confirmed' && selected.confidence === 'uncertain' && selected.explanation) {
+                  noteExplanationRemoval(`Die bisherige Begründung von ${label} „${selected.explanation}“ wurde beim Wechsel zur bestätigten Sicherheit aus dem Entwurf entfernt.`)
+                }
+                onChange(updateLabel(value, label, {
+                  confidence: event.target.value as ProcessLabel['confidence'],
+                  explanation: event.target.value === 'uncertain' ? selected.explanation ?? '' : null,
+                }))
+              }}
             >
               <option value="confirmed">Bestätigt</option>
               <option value="uncertain">Unsicher</option>
@@ -170,6 +189,7 @@ function ClassificationEditor({ value, onChange, title }: {
         </div>
       })}
     </fieldset>
+    {explanationNotices.map(notice => <p role="status" aria-live="polite" key={notice}>{notice}</p>)}
   </fieldset>
 }
 
@@ -177,7 +197,7 @@ function Snapshot({ title, snapshot }: { title: string; snapshot: SegmentSnapsho
   return <div className="analytics-history-snapshot">
     <h5>{title} · {snapshot.segment_id}</h5>
     <pre>{snapshot.text}</pre>
-    <p>{classificationText(snapshot)}</p>
+    <ClassificationSummary title="Klassifikation" classification={snapshot} />
   </div>
 }
 
@@ -204,8 +224,6 @@ function DraftEditor({ draft, analytics, onChange }: {
   analytics: ReflectionAnalytics
   onChange: (draft: AnalyticsReviewDraft) => void
 }) {
-  const mergeReviewId = useId()
-  const setRationale = (rationale: string) => onChange({ ...draft, rationale })
   return <div className="analytics-draft-editor">
     {draft.kind === 'classification' && <ClassificationEditor
       title={`Klassifikation für ${draft.segmentId}`}
@@ -231,7 +249,7 @@ function DraftEditor({ draft, analytics, onChange }: {
                 onChange={event => onChange({ ...draft, position: Number(event.target.value) })}
               >
                 {boundaries.map(position => <option value={position} key={position}>
-                  Nach {position}: „{codePointSlice(source!.text, 0, position)} | {codePointSlice(source!.text, position, codePointLength(source!.text))}“
+                  {boundaryOptionLabel(source!.text, position)}
                 </option>)}
               </select>
             </label>
@@ -256,32 +274,68 @@ function DraftEditor({ draft, analytics, onChange }: {
     {draft.kind === 'merge' && (() => {
       const first = analytics.segments.find(item => item.segment_id === draft.firstId)
       const second = analytics.segments.find(item => item.segment_id === draft.secondId)
+      const unresolved = draft.conflicts.some(conflict => conflict.choice === null)
       return <>
         <div className="analytics-merge-sources">
-          {first && <ClassificationSummary title={`${first.segment_id} · ${first.text}`} classification={first} />}
-          {second && <ClassificationSummary title={`${second.segment_id} · ${second.text}`} classification={second} />}
+          {first && <section>
+            <h5>Quellsegment {first.segment_id}</h5>
+            <pre>{first.text}</pre>
+            <ClassificationSummary title="Ausgangsklassifikation" classification={first} />
+          </section>}
+          {second && <section>
+            <h5>Quellsegment {second.segment_id}</h5>
+            <pre>{second.text}</pre>
+            <ClassificationSummary title="Ausgangsklassifikation" classification={second} />
+          </section>}
         </div>
-        <p>Prüfen und bearbeiten Sie die vollständige Klassifikation des zusammengeführten Segments. Die linke Klassifikation ist nur ein Ausgangswert.</p>
-        <ClassificationEditor
-          title="Gemeinsame Klassifikation"
-          value={draft.classification}
-          onChange={classification => onChange({ ...draft, classification })}
-        />
-        <label className="analytics-merge-acknowledgement" htmlFor={mergeReviewId}>
-          <input
-            id={mergeReviewId}
-            type="checkbox"
-            checked={draft.conflictReviewed}
-            onChange={event => onChange({ ...draft, conflictReviewed: event.target.checked })}
-          />
-          Ich habe beide Ausgangsklassifikationen geprüft und die gemeinsame Klassifikation ausdrücklich festgelegt.
-        </label>
+        {first && second && <section className="analytics-merge-preview">
+          <h4>Exakte Verkettung</h4>
+          <pre>{first.text + second.text}</pre>
+        </section>}
+        {draft.conflicts.length > 0 && <fieldset className="analytics-merge-conflicts">
+          <legend>Klassifikationskonflikte ausdrücklich lösen</legend>
+          {draft.conflicts.map(conflict => <section key={conflict.field}>
+            <h5>{conflict.label}</h5>
+            <div className="analytics-merge-conflict-values">
+              <div><strong>{draft.firstId}</strong><pre>{conflict.firstValue}</pre></div>
+              <div><strong>{draft.secondId}</strong><pre>{conflict.secondValue}</pre></div>
+            </div>
+            <label htmlFor={`merge-${conflict.field}`}>Übernehmen für {conflict.label}
+              <select
+                id={`merge-${conflict.field}`}
+                value={conflict.choice ?? ''}
+                onChange={event => onChange(resolveMergeConflict(
+                  draft,
+                  conflict.field,
+                  event.target.value === 'first' || event.target.value === 'second' ? event.target.value : null,
+                ))}
+              >
+                <option value="">Konflikt ungelöst</option>
+                <option value="first">Wert aus {draft.firstId}</option>
+                <option value="second">Wert aus {draft.secondId}</option>
+              </select>
+            </label>
+          </section>)}
+        </fieldset>}
+        {unresolved
+          ? <p role="status">Die gemeinsame Klassifikation wird erst nach Auflösung aller Konflikte bearbeitbar.</p>
+          : <ClassificationEditor
+            title="Gemeinsame Klassifikation"
+            value={draft.classification}
+            onChange={classification => onChange({ ...draft, classification })}
+          />}
       </>
     })()}
-    <label>Begründung (optional)
-      <textarea value={draft.rationale} onChange={event => setRationale(event.target.value)} />
-    </label>
   </div>
+}
+
+function boundaryOptionLabel(text: string, position: number): string {
+  const length = codePointLength(text)
+  const start = Math.max(0, position - 8)
+  const end = Math.min(length, position + 8)
+  const before = codePointSlice(text, start, position).replace(/\s+/g, ' ')
+  const after = codePointSlice(text, position, end).replace(/\s+/g, ' ')
+  return `Offset ${position}: ${start > 0 ? '…' : ''}${before}│${after}${end < length ? '…' : ''}`
 }
 
 function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, onStartDraft, onDraftChange }: {
@@ -300,6 +354,7 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, on
     || (draft.kind !== 'merge' && draft.segmentId === segment.segment_id)
   )
   const next = analytics.segments[index + 1]
+  const splitState = useMemo(() => splitAvailability(segment.text), [segment.text])
   return <article className="analytics-segment">
     <header>
       <h4>Segment {segment.segment_id} · {index + 1}</h4>
@@ -317,7 +372,7 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, on
       >Klassifikation bearbeiten</button>
       <button
         type="button"
-        disabled={busy || Boolean(draft)}
+        disabled={busy || Boolean(draft) || !splitState.available}
         onClick={() => onStartDraft('split', segment.segment_id)}
       >Segment teilen</button>
       {next && <button
@@ -326,6 +381,7 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, on
         onClick={() => onStartDraft('merge', segment.segment_id, next.segment_id)}
       >Mit nächstem Segment zusammenführen</button>}
     </div>}
+    {view === 'working' && canEdit && !splitState.available && <p role="status">{splitState.reason}</p>}
     {draftForSegment && draft && <div className="analytics-inline-draft">
       <h5>{draft.kind === 'classification' ? 'Klassifikation bearbeiten' : draft.kind === 'split' ? 'Segment teilen' : 'Segmente zusammenführen'}</h5>
       <DraftEditor draft={draft} analytics={analytics} onChange={onDraftChange} />
@@ -438,7 +494,8 @@ export default function AnalyticsReviewPanel({
         {activeDraft && <div className="analytics-draft-actions">
           <button
             type="button"
-            disabled={!canEdit || busy || draftIsStale || (activeDraft.kind === 'merge' && !activeDraft.conflictReviewed)}
+            disabled={!canEdit || busy || draftIsStale
+              || (activeDraft.kind === 'merge' && activeDraft.conflicts.some(conflict => conflict.choice === null))}
             onClick={onApply}
           >Korrektur anwenden</button>
           <button type="button" disabled={busy} onClick={() => onDraftChange(null)}>Entwurf verwerfen</button>

@@ -83,6 +83,7 @@ test('WP5 classification draft applies through guarded production transition and
   const session = sessionWith()
   const original = structuredClone(session.analytics.original)
   const draft = review.createClassificationDraft(session, 's1')
+  assert.equal(Object.hasOwn(draft, 'rationale'), false)
   draft.classification.scope = 'out_of_scope'
   draft.classification.process_labels.push({ label: 'UA', source: 'lecturer', confidence: 'confirmed', explanation: null })
 
@@ -93,6 +94,7 @@ test('WP5 classification draft applies through guarded production transition and
   assert.equal(updated.analytics.reviewed.segments[0].scope, 'out_of_scope')
   assert.deepEqual(updated.analytics.reviewed.segments[0].process_labels.map(item => item.source), ['llm', 'lecturer'])
   assert.equal(updated.analytics.reviewed.segments[0].edit_history[0].actor, actor)
+  assert.equal(updated.analytics.reviewed.segments[0].edit_history[0].rationale, null)
   assert.deepEqual(session.analytics.original, original)
   assert.equal(Object.hasOwn(updated, 'correctionDraft'), false)
 })
@@ -109,6 +111,14 @@ test('WP5 split drafts use grapheme boundaries and reject an interior combining-
   const session = sessionWith(artifact('e\u0301x'))
   const draft = review.createSplitDraft(session, 's1')
   assert.equal(draft.position, 2)
+  assert.throws(() => {
+    draft.position = 0
+    review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
+  }, /Teilungsstelle/)
+  assert.throws(() => {
+    draft.position = 3
+    review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
+  }, /Teilungsstelle/)
   draft.position = 1
   assert.throws(() => review.applyAnalyticsReviewDraft(session, draft, actor, timestamp), /grapheme-safe|grapheme-sichere/i)
   draft.position = 2
@@ -117,6 +127,48 @@ test('WP5 split drafts use grapheme boundaries and reject an interior combining-
   assert.deepEqual(updated.analytics.reviewed.segments.map(item => item.text), ['e\u0301', 'x'])
   assert.equal(updated.analytics.reviewed.segments.map(item => item.text).join(''), session.prepared_text)
   assert.equal(updated.analytics.reviewed.segments[1].process_labels[0].source, 'lecturer')
+})
+
+test('WP5 splitting preserves CRLF, repeated whitespace, combining marks, emoji, and long segment text', () => {
+  const text = 'A\r\n  e\u0301 😀 👨‍👩‍👧‍👦Z'
+  const session = sessionWith(artifact(text))
+  const draft = review.createSplitDraft(session, 's1')
+  const boundaries = require(process.env.PREBI_ANALYTICS_CORRECTION_DOMAIN_MODULE).graphemeBoundaries(text)
+  const codePoints = Array.from(text)
+  assert.ok(boundaries.every(position => position >= 0 && position <= codePoints.length))
+  assert.equal(boundaries.includes(codePoints.indexOf('\n')), false)
+  assert.equal(boundaries.includes(codePoints.indexOf('\u0301')), false)
+  assert.equal(boundaries.includes(codePoints.indexOf('‍')), false)
+  for (const boundary of boundaries.slice(1, -1)) {
+    assert.equal(
+      codePoints.slice(0, boundary).join('') + codePoints.slice(boundary).join(''),
+      text,
+    )
+  }
+  assert.ok(boundaries.includes(draft.position))
+  const updated = review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
+  assert.equal(updated.analytics.reviewed.segments.map(item => item.text).join(''), text)
+
+  const longText = 'long segment with whitespace '.repeat(400)
+  const longSession = sessionWith(artifact(longText))
+  assert.ok(review.createSplitDraft(longSession, 's1').position)
+})
+
+test('WP5 split availability explains missing boundaries and unavailable Intl.Segmenter', () => {
+  assert.deepEqual(review.splitAvailability('😀'), {
+    available: false,
+    reason: 'Segmentieren ist nicht möglich, weil es keine interne grapheme-sichere Teilungsstelle gibt.',
+  })
+  const originalSegmenter = Intl.Segmenter
+  Object.defineProperty(Intl, 'Segmenter', { configurable: true, value: undefined })
+  try {
+    const unavailable = review.splitAvailability('Multiple graphemes')
+    assert.equal(unavailable.available, false)
+    assert.match(unavailable.reason, /Intl\.Segmenter/)
+    assert.throws(() => review.createSplitDraft(sessionWith(), 's1'), /Intl\.Segmenter/)
+  } finally {
+    Object.defineProperty(Intl, 'Segmenter', { configurable: true, value: originalSegmenter })
+  }
 })
 
 test('WP5 merge draft rejects nonadjacent pairs and resolves history across retired identities once', () => {
@@ -142,18 +194,76 @@ test('WP5 merge draft rejects nonadjacent pairs and resolves history across reti
   )
 
   draft = review.createMergeDraft(session, 's1', 's2')
-  draft.classification.scope = 'uncertain'
-  draft.classification.scope_confidence = 'uncertain'
-  draft.classification.scope_explanation = 'synthetic merge conflict resolution'
-  assert.throws(() => review.applyAnalyticsReviewDraft(session, draft, actor), /Prüfen und bestätigen/)
-  draft.conflictReviewed = true
+  assert.throws(() => review.applyAnalyticsReviewDraft(session, draft, actor), /Klassifikationskonflikte/)
+  draft = review.resolveMergeConflict(draft, 'scope', 'second')
   session = review.applyAnalyticsReviewDraft(session, draft, actor, '2026-12-01T10:03:00.000Z')
   assert.deepEqual(session.analytics.reviewed.segments.map(item => item.segment_id), ['s1'])
-  assert.equal(session.analytics.reviewed.segments[0].scope_explanation, 'synthetic merge conflict resolution')
+  assert.equal(session.analytics.reviewed.segments[0].scope, 'in_scope')
   assert.deepEqual(
     review.resolveSegmentHistory(session.analytics.reviewed, 's1').map(item => item.operation),
     ['reclassified', 'split', 'reclassified', 'merged'],
   )
+})
+
+test('WP5 merge requires explicit field-by-field resolution and never silently unions labels', () => {
+  const session = sessionWith(artifact('AB'))
+  const first = session.analytics.original.segments[0]
+  const second = structuredClone(first)
+  first.text = 'A'
+  first.char_offset_end = 1
+  first.scope = 'in_scope'
+  first.scope_confidence = 'confirmed'
+  first.scope_explanation = null
+  first.boundary_uncertainty = null
+  first.process_labels = [{ label: 'SW', source: 'llm', confidence: 'confirmed', explanation: null }]
+  second.segment_id = 's2'
+  second.text = 'B'
+  second.char_offset_start = 1
+  second.char_offset_end = 2
+  second.order = 1
+  second.scope = 'out_of_scope'
+  second.scope_confidence = 'uncertain'
+  second.scope_explanation = 'synthetic scope ambiguity'
+  second.boundary_uncertainty = 'synthetic boundary uncertainty'
+  second.process_labels = [
+    { label: 'SW', source: 'llm', confidence: 'uncertain', explanation: 'synthetic label ambiguity' },
+    { label: 'UA', source: 'llm', confidence: 'confirmed', explanation: null },
+  ]
+  session.analytics.original.segments.push(second)
+  session.analytics.original.next_segment_number = 3
+
+  let draft = review.createMergeDraft(session, 's1', 's2')
+  assert.deepEqual(draft.conflicts.map(conflict => conflict.field).sort(), [
+    'boundary_uncertainty',
+    'label_SW_confidence',
+    'label_SW_explanation',
+    'label_UA_membership',
+    'scope',
+    'scope_confidence',
+    'scope_explanation',
+  ])
+  assert.ok(draft.conflicts.every(conflict => conflict.choice === null))
+  assert.deepEqual(draft.classification.process_labels.map(item => item.label), ['SW'])
+  assert.throws(
+    () => review.applyAnalyticsReviewDraft(session, draft, actor, timestamp),
+    /Klassifikationskonflikte/,
+  )
+
+  for (const conflict of draft.conflicts) {
+    draft = review.resolveMergeConflict(draft, conflict.field, 'second')
+  }
+  const merged = review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
+  const result = merged.analytics.reviewed.segments[0]
+  assert.equal(result.scope, 'out_of_scope')
+  assert.equal(result.scope_confidence, 'uncertain')
+  assert.equal(result.scope_explanation, 'synthetic scope ambiguity')
+  assert.equal(result.boundary_uncertainty, 'synthetic boundary uncertainty')
+  assert.deepEqual(result.process_labels.map(item => [item.label, item.confidence, item.explanation, item.source]), [
+    ['SW', 'uncertain', 'synthetic label ambiguity', 'lecturer'],
+    ['UA', 'confirmed', null, 'lecturer'],
+  ])
+  assert.equal(result.edit_history.at(-1).operation, 'merged')
+  assert.deepEqual(result.edit_history.at(-1).before.map(item => item.segment_id), ['s1', 's2'])
 })
 
 test('WP5 semantic no-op does not increment the session revision', () => {

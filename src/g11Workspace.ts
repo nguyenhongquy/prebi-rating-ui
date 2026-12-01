@@ -42,6 +42,19 @@ export type AnalyticsRequestContext = GenerationLease & {
   attemptId: string
 }
 
+export function createLatestRequestGuard() {
+  let generation = 0
+  return {
+    begin() {
+      const current = ++generation
+      return () => current === generation
+    },
+    invalidate() {
+      generation++
+    },
+  }
+}
+
 function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
@@ -130,13 +143,27 @@ export class G11Workspace {
   }
 
   private beginWorkspaceOperation(): () => void {
+    return this.claimWorkspaceOperation().release
+  }
+
+  beginCorrectionApplyOperation(): { isCurrent: () => boolean; release: () => void } {
+    return this.claimWorkspaceOperation(true)
+  }
+
+  private claimWorkspaceOperation(allowGeneration = false): { isCurrent: () => boolean; release: () => void } {
     this.assertWritable()
-    requireThat(!this.generationLease, 'Während einer Analysewarteschlange kann der Arbeitsbereich nicht geändert werden.')
+    requireThat(allowGeneration || !this.generationLease, 'Während einer Analysewarteschlange kann der Arbeitsbereich nicht geändert werden.')
     requireThat(!this.workspaceOperation, 'Ein anderer Arbeitsbereichsvorgang läuft bereits.')
     const operation = Symbol('workspace-operation')
+    const ownership = this.ownership
     this.workspaceOperation = operation
-    return () => {
-      if (this.workspaceOperation === operation) this.workspaceOperation = undefined
+    return {
+      isCurrent: () => this.writable && !this.closing
+        && this.ownership === ownership
+        && this.workspaceOperation === operation,
+      release: () => {
+        if (this.workspaceOperation === operation) this.workspaceOperation = undefined
+      },
     }
   }
 
@@ -183,6 +210,10 @@ export class G11Workspace {
       && this.activeRequest?.token === context.token
       && this.activeRequest.sessionId === context.sessionId
       && this.activeRequest.attemptId === context.attemptId
+  }
+
+  isAnalyticsRequestActive(sessionId: string): boolean {
+    return this.activeRequest?.sessionId === sessionId
   }
 
   finishAnalyticsRequestContext(context: AnalyticsRequestContext): void {
@@ -300,12 +331,18 @@ export class G11Workspace {
   }
 
   async select(sessionId: string | null): Promise<void> {
-    this.assertWritable()
-    requireThat(!this.workspaceOperation, 'Während eines Arbeitsbereichsvorgangs kann die Sitzungsauswahl nicht geändert werden.')
-    const metadata = await this.metadata()
-    requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
-    if (sessionId !== null) requireThat((await this.load(sessionId)) !== undefined, 'Die ausgewählte Sitzung ist nicht vorhanden.')
-    await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: sessionId })
+    const operation = this.claimWorkspaceOperation(true)
+    try {
+      const metadata = await this.metadata()
+      requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
+      requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
+      if (sessionId !== null) requireThat((await this.load(sessionId)) !== undefined, 'Die ausgewählte Sitzung ist nicht vorhanden.')
+      requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
+      await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: sessionId })
+      requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
+    } finally {
+      operation.release()
+    }
   }
 
   async list(): Promise<ResearchSession[]> {
