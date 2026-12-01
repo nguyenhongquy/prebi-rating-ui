@@ -20,7 +20,7 @@ try {
   if (reviewCompilation.status !== 0) throw new Error('Could not compile review contract for tests.')
   const reviewModulePath = join(temporaryDirectory, 'reviewContract.cjs')
   renameSync(join(temporaryDirectory, 'reviewContract.js'), reviewModulePath)
-  const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', 'src/researchContracts.ts', 'src/preparationDraft.ts', 'src/preparationPersistence.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--resolveJsonModule', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--lib', 'ES2024,DOM', '--types', 'node', '--rootDir', 'src', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
+  const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', 'src/researchContracts.ts', 'src/preparationDraft.ts', 'src/preparationPersistence.ts', 'src/analyticsCorrectionDomain.ts', 'src/analyticsSessionCorrection.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--resolveJsonModule', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--lib', 'ES2024,DOM', '--types', 'node', '--rootDir', 'src', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
   const result = spawnSync(process.execPath, ['--test', 'tests/ratingValidation.test.mjs', 'tests/reviewContract.test.mjs', 'tests/expertSession.test.mjs', 'tests/reviewSession.test.mjs', 'tests/pairwiseEvaluation.test.mjs', 'tests/lecturerSession.test.mjs', 'tests/lecturerPersistence.test.mjs', 'tests/lecturerApi.test.mjs', 'tests/g1Api.test.mjs', 'tests/researchContracts.test.mjs', 'tests/g11Workspace.test.mjs', 'tests/preparation.test.mjs'], {
     cwd: projectRoot,
@@ -39,6 +39,8 @@ try {
       PREBI_RESEARCH_CONTRACTS_MODULE: join(temporaryDirectory, 'researchContracts.js'),
       PREBI_PREPARATION_DRAFT_MODULE: join(temporaryDirectory, 'preparationDraft.js'),
       PREBI_PREPARATION_PERSISTENCE_MODULE: join(temporaryDirectory, 'preparationPersistence.js'),
+      PREBI_ANALYTICS_CORRECTION_DOMAIN_MODULE: join(temporaryDirectory, 'analyticsCorrectionDomain.js'),
+      PREBI_ANALYTICS_SESSION_CORRECTION_MODULE: join(temporaryDirectory, 'analyticsSessionCorrection.js'),
     },
   })
   process.exitCode = result.status ?? 1

@@ -270,7 +270,7 @@ function questionnaireVersionValid(id: unknown, version: unknown): boolean {
     || ((id === 'feedback_baseline' || id === 'feedback_final') && version === '1.0.0')
 }
 
-function getReflectionAnalyticsValidator(): ValidateFunction<Record<string, unknown>> {
+export function getReflectionAnalyticsValidator(): ValidateFunction<Record<string, unknown>> {
   if (!reflectionAnalyticsValidator) reflectionAnalyticsValidator = ajv.compile(reflectionAnalyticsSchema) as ValidateFunction<Record<string, unknown>>
   return reflectionAnalyticsValidator!
 }
