@@ -10,9 +10,21 @@ const workspaces = new Set()
 let writeFailure
 let failWriteWhen
 let held = false
+let gatedReadKey
+let readGate
+let onReadStart
+let replaceGate
+let onReplaceStart
 
 const storage = {
-  async readSession(key) { return structuredClone(entries.get(key)) },
+  async readSession(key) {
+    if (key === gatedReadKey && readGate) {
+      onReadStart?.()
+      onReadStart = undefined
+      await readGate
+    }
+    return structuredClone(entries.get(key))
+  },
   async writeSession(key, value) {
     if (failWriteWhen?.(key, value)) {
       failWriteWhen = undefined
@@ -27,6 +39,9 @@ const storage = {
     return [...entries].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value: structuredClone(value) }))
   },
   async replaceSessions(prefix, replacements) {
+    onReplaceStart?.()
+    onReplaceStart = undefined
+    if (replaceGate) await replaceGate
     const next = new Map([...entries].filter(([key]) => !key.startsWith(prefix)))
     for (const entry of replacements) next.set(entry.key, structuredClone(entry.value))
     entries.clear()
@@ -66,6 +81,11 @@ afterEach(async () => {
   entries.clear()
   writeFailure = undefined
   failWriteWhen = undefined
+  gatedReadKey = undefined
+  readGate = undefined
+  onReadStart = undefined
+  replaceGate = undefined
+  onReplaceStart = undefined
 })
 
 function artifact(documentId, text) {
@@ -530,7 +550,7 @@ test('late result from a superseded attempt cannot overwrite the newer pending a
 })
 
 test('workspace replacement is blocked during generation; stale outcomes cannot mutate after ownership release', async () => {
-  const { workspace, sessions } = await setupWorkspace(['Synthetic stale response.'])
+  const { workspace, sessions } = await setupWorkspace(['Synthetic stale response.', 'Synthetic selection target.'])
   let resolveGeneration
   let calls = 0
   const service = coordinator(workspace, (id, text) => {
@@ -539,6 +559,8 @@ test('workspace replacement is blocked during generation; stale outcomes cannot 
   })
   const starting = service.startIndividual(sessions[0].session_id)
   await waitFor(() => Boolean(resolveGeneration))
+  await workspace.select(sessions[1].session_id)
+  assert.equal((await workspace.metadata()).selected_session_id, sessions[1].session_id)
   await assert.rejects(workspace.importBundle(
     contracts.createReflectionBundle([{ reflection_label: 'R001', prepared_text: 'Other.' }]),
     crypto.randomUUID(),
@@ -557,4 +579,62 @@ test('workspace replacement is blocked during generation; stale outcomes cannot 
   assert.deepEqual(await restored.recover(), [ (await restored.load(sessions[0].session_id)).analytics_request.attempt_id ])
   assert.equal((await restored.load(sessions[0].session_id)).analytics_request.state, 'interrupted')
   assert.equal(calls, 1)
+})
+
+test('generation cannot overlap an import, and the guard releases after import completes', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic import exclusion.'])
+  let releaseRead
+  let signalReadStart
+  const importReadStarted = new Promise(resolve => { signalReadStart = resolve })
+  readGate = new Promise(resolve => { releaseRead = resolve })
+  gatedReadKey = 'g1.1::workspace'
+  onReadStart = signalReadStart
+  const importing = workspace.importBundle(
+    contracts.createReflectionBundle([{ reflection_label: 'R001', prepared_text: 'Synthetic imported reflection.' }]),
+    crypto.randomUUID(),
+  )
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) })
+  try {
+    await importReadStarted
+    await assert.rejects(service.startIndividual(sessions[0].session_id), /Arbeitsbereichsvorgang/)
+    assert.equal(workspace.generationActive, false)
+    assert.equal(calls, 0)
+  } finally {
+    gatedReadKey = undefined
+    readGate = undefined
+    releaseRead()
+  }
+  await importing
+  await service.startIndividual(sessions[0].session_id)
+  assert.equal(calls, 1)
+  assert.equal(workspace.generationActive, false)
+})
+
+test('generation cannot overlap an in-progress restore and restore releases its guard', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic restore exclusion.'])
+  const exported = await workspace.exportWorkspace()
+  const replacement = { ...exported, lecturer_id: 'replacement-lecturer', sessions: [] }
+  let releaseReplace
+  let signalReplaceStart
+  const replaceStarted = new Promise(resolve => { signalReplaceStart = resolve })
+  replaceGate = new Promise(resolve => { releaseReplace = resolve })
+  onReplaceStart = signalReplaceStart
+  const restoring = workspace.restore(replacement, true)
+  let calls = 0
+  const service = coordinator(workspace, async (id, text) => { calls++; return generated(id, text) })
+  try {
+    await replaceStarted
+    await assert.rejects(service.startIndividual(sessions[0].session_id), /Arbeitsbereichsvorgang/)
+    assert.equal(workspace.generationActive, false)
+    assert.equal(calls, 0)
+  } finally {
+    replaceGate = undefined
+    releaseReplace()
+  }
+  assert.equal(await restoring, 'restored')
+  const lease = workspace.beginGenerationLease()
+  workspace.finishGenerationLease(lease)
+  assert.equal(workspace.generationActive, false)
+  assert.equal(calls, 0)
 })

@@ -13,16 +13,21 @@ let replaceFailure = null
 let held = false
 let writeGate = null
 let onWriteStart = null
+let onWriteComplete = null
+let writeAttemptCount = 0
 const workspaces = new Set()
 
 const storage = {
   async readSession(key) { return structuredClone(entries.get(key)) },
   async writeSession(key, value) {
+    writeAttemptCount++
     onWriteStart?.()
     onWriteStart = null
     if (writeFailure) throw writeFailure
     if (writeGate) await writeGate
     entries.set(key, structuredClone(value))
+    onWriteComplete?.()
+    onWriteComplete = null
   },
   async writeSessionsAtomically(replacements) {
     if (writeFailure) throw writeFailure
@@ -68,6 +73,8 @@ afterEach(async () => {
   workspaces.clear()
   writeGate = null
   onWriteStart = null
+  onWriteComplete = null
+  writeAttemptCount = 0
 })
 
 function bundle(index) {
@@ -79,11 +86,20 @@ async function newWorkspace(id = 'L03') {
   writeFailure = null
   replaceFailure = null
   writeGate = null
+  writeAttemptCount = 0
   const workspace = new G11Workspace(storage)
   workspaces.add(workspace)
   assert.equal(await workspace.acquireEditing(), true)
   await workspace.initialize(id)
   return workspace
+}
+
+async function waitFor(predicate) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (await predicate()) return
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  throw new Error('Timed out waiting for synthetic asynchronous operation.')
 }
 
 test('persists 20 independent M3 sessions and duplicate bundle imports preserve them', async () => {
@@ -372,6 +388,86 @@ test('older save completion cannot report the newer applied snapshot as saved', 
   assert.equal((await workspace.load(session.session_id)).revision, 2)
 })
 
+test('older autosave completion retains a newer scheduled snapshot through emergency export', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(14), crypto.randomUUID())
+  const autosaver = createAutosaver(workspace, 60_000)
+  const first = { ...session, revision: 1, updated_at: '2026-11-30T12:00:20.000Z' }
+  const second = { ...first, revision: 2, updated_at: '2026-11-30T12:00:21.000Z' }
+  const initialAttempts = writeAttemptCount
+  let releaseFirst
+  let markFirstWriteStarted
+  let markFirstWriteComplete
+  const firstWriteStarted = new Promise(resolve => { markFirstWriteStarted = resolve })
+  const firstWriteComplete = new Promise(resolve => { markFirstWriteComplete = resolve })
+  onWriteStart = markFirstWriteStarted
+  onWriteComplete = markFirstWriteComplete
+  writeGate = new Promise(resolve => { releaseFirst = resolve })
+
+  const savingFirst = workspace.save(first)
+  await firstWriteStarted
+  autosaver.schedule(second)
+  releaseFirst()
+  await savingFirst
+  await firstWriteComplete
+  await waitFor(() => workspace.persistenceState(session.session_id) === 'unsaved')
+
+  assert.equal(writeAttemptCount - initialAttempts, 1)
+  assert.equal((await workspace.load(session.session_id)).revision, 2)
+  assert.equal((await workspace.listApplied()).find(item => item.session_id === session.session_id).revision, 2)
+  const emergency = await workspace.exportWorkspace([], true)
+  assert.equal(emergency.sessions.find(item => item.session_id === session.session_id).revision, 2)
+
+  await autosaver.flush()
+  writeGate = null
+  assert.equal(writeAttemptCount - initialAttempts, 2)
+  assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 2)
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
+})
+
+test('a failed asynchronous save preparation cannot replace a newer applied snapshot', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(15), crypto.randomUUID())
+  const autosaver = createAutosaver(workspace, 60_000)
+  const first = { ...session, revision: 1, updated_at: '2026-11-30T12:00:22.000Z' }
+  const second = { ...first, revision: 2, updated_at: '2026-11-30T12:00:23.000Z' }
+  const key = `g1.1::session::${session.session_id}`
+  const originalRead = storage.readSession
+  let releaseRead
+  let markReadStarted
+  let blockRead = true
+  const readStarted = new Promise(resolve => { markReadStarted = resolve })
+  const readGate = new Promise(resolve => { releaseRead = resolve })
+  storage.readSession = async requestedKey => {
+    if (requestedKey === key && blockRead) {
+      blockRead = false
+      markReadStarted()
+      await readGate
+      throw new Error('Synthetic save preparation failure')
+    }
+    return originalRead(requestedKey)
+  }
+  try {
+    const savingFirst = workspace.save(first)
+    await readStarted
+    autosaver.schedule(second)
+    releaseRead()
+    await assert.rejects(savingFirst, /Synthetic save preparation failure/)
+    assert.equal((await workspace.load(session.session_id)).revision, 2)
+    assert.equal((await workspace.listApplied()).find(item => item.session_id === session.session_id).revision, 2)
+    const emergency = await workspace.exportWorkspace([], true)
+    assert.equal(emergency.sessions.find(item => item.session_id === session.session_id).revision, 2)
+
+    await autosaver.retry(session.session_id)
+    assert.equal((await storage.readSession(key)).revision, 2)
+    assert.equal((await workspace.load(session.session_id)).revision, 2)
+    assert.equal(workspace.persistenceState(session.session_id), 'saved')
+  } finally {
+    releaseRead()
+    storage.readSession = originalRead
+  }
+})
+
 test('workspace-wide persistence state includes a nonselected failed snapshot', async () => {
   const workspace = await newWorkspace()
   const sessions = await workspace.importBundle(contracts.createReflectionBundle([
@@ -403,6 +499,31 @@ test('ordinary flush does not silently retry a known failed write', async () => 
   assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 0)
   await autosaver.retry(session.session_id)
   assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 1)
+})
+
+test('autosaver flush leaves failed snapshots for explicit retry and preserves emergency export', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(16), crypto.randomUUID())
+  const autosaver = createAutosaver(workspace, 5)
+  const changed = { ...session, revision: 1, updated_at: '2026-11-30T12:00:24.000Z' }
+  const initialAttempts = writeAttemptCount
+  autosaver.schedule(changed)
+  writeFailure = new Error('Synthetic autosave quota failure')
+  await waitFor(() => workspace.persistenceState(session.session_id) === 'failed')
+  writeFailure = null
+  assert.equal(writeAttemptCount - initialAttempts, 1)
+
+  await assert.rejects(autosaver.flush(), /Speichern fehlgeschlagen|ausdrückliche Speicherwiederholung/)
+  assert.equal(writeAttemptCount - initialAttempts, 1)
+  assert.equal((await workspace.load(session.session_id)).revision, 1)
+  assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 0)
+  const emergency = await workspace.exportWorkspace([], true)
+  assert.equal(emergency.sessions.find(item => item.session_id === session.session_id).revision, 1)
+
+  await autosaver.retry(session.session_id)
+  assert.equal(writeAttemptCount - initialAttempts, 2)
+  assert.equal((await storage.readSession(`g1.1::session::${session.session_id}`)).revision, 1)
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
 })
 
 test('emergency export includes non-selected unsaved snapshots and rejects equal-revision content conflicts', async () => {

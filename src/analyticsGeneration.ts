@@ -210,8 +210,12 @@ export class AnalyticsGenerationCoordinator {
   private async startQueue(sessionIds: string[]): Promise<void> {
     if (this.starting || this.lease || this.progress.running) throw new Error('Eine Analysewarteschlange läuft bereits.')
     this.starting = true
+    let lease: GenerationLease | undefined
+    let enteredRunQueue = false
     try {
       if (!this.workspace.canEdit) throw new Error('Der Arbeitsbereich ist schreibgeschützt.')
+      lease = this.workspace.beginGenerationLease()
+      this.lease = lease
       const workspaceState = await this.workspacePersistenceState()
       if (workspaceState !== 'saved') {
         throw new Error('Speichern Sie zuerst alle nicht gespeicherten Arbeitsstände im Arbeitsbereich.')
@@ -236,14 +240,24 @@ export class AnalyticsGenerationCoordinator {
         paused: false,
         message: eligible.length ? '' : 'Keine ausgewählten Reflexionen sind derzeit generierungsfähig.',
       })
-      if (!eligible.length) return
+      if (!eligible.length) {
+        this.workspace.finishGenerationLease(lease)
+        this.lease = undefined
+        return
+      }
       if (await this.workspacePersistenceState() !== 'saved') {
         throw new Error('Der Arbeitsbereich enthält nicht gespeicherte Änderungen.')
       }
-      this.lease = this.workspace.beginGenerationLease()
       this.nextIndex = 0
       this.pauseRequested = false
+      enteredRunQueue = true
       await this.runQueue()
+    } catch (error) {
+      if (lease && this.lease === lease && !enteredRunQueue) {
+        this.workspace.finishGenerationLease(lease)
+        this.lease = undefined
+      }
+      throw error
     } finally {
       this.starting = false
     }
