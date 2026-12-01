@@ -1,6 +1,6 @@
 # M6 WP7 Synthetic Verification — Stages A–C
 
-**Status:** Interim evidence for independent review. WP7/M6 remain pending independent review and human acceptance. Stage D was not run and is **not ready** while V15 remains blocked.
+**Status:** Stage A–C verification is complete. V01–V15 have evidence within the authorized synthetic scope; WP7/M6 remain pending independent review and human acceptance. Stage D was not run and still requires separate explicit authorization.
 
 ## Scope and safety
 
@@ -12,7 +12,7 @@ Only generated synthetic reflections, a synthetic pairwise example, and mocked g
 
 | Component | Revision and state |
 |---|---|
-| Frontend source under test | `52870690977f0df8d46fcaf320aa1f74200b9f67` on `copilot/g11-implement-multi-session-persistence`. The report-only delivery baseline before this round was `8c00cadd99eefb85ccb86bdaaf4420d5fc26fb2f`; no frontend application source changed during this round. |
+| Frontend source under test | `52870690977f0df8d46fcaf320aa1f74200b9f67` on `copilot/g11-implement-multi-session-persistence`. The report baseline before the previous completion round was `8c00cadd99eefb85ccb86bdaaf4420d5fc26fb2f`; commit `017fc371cc35ddb2a6ac6c79064a91435fe2bf04` added the report updates and V13 restoration regression. The focused V15 browser check ran from that commit. No frontend application source changed in either verification round. |
 | Backend pinned baseline | `3ae646fc83242bbdc03c28679112d8751fff3ed6` (`m3-public-pilot` WP2 revision). |
 | Corrected backend under test | `5318316482c4861be4746ce28545746cc21eda65`; reachable from `origin/m3-public-pilot`. The observed remote branch head is `4e4a3a32786b2b5a64ec8229acc28942fdc981e5`, which contains the correction. |
 | Report | This report is a frontend documentation deliverable. The pre-existing untracked `docs/user-guide/` directory was left untouched. |
@@ -39,7 +39,7 @@ Status definitions: **Passed** means executed evidence supports the check; **Blo
 | V12 — Historical migration and rollback | **Passed** | Production-path tests in `tests/g11Workspace.test.mjs` cover atomic historical migration, migration before recovery, invalid historical data leaving storage unchanged, transaction rollback, and releasing the workspace lock during pending migration. Source inspection of `migrateResearchSession` in `src/researchContracts.ts` confirms migration spreads the validated historical session and changes only schema version, bundle position and provenance field; existing working artifacts and histories are retained. Full frontend suite passed. |
 | V13 — Export and fresh-workspace restore | **Passed** | Exported the actual seven-session workspace (schema 1.1.0; 32,774 bytes). A separate origin had zero IndexedDB keys before initialization and zero session keys after creating only the empty workspace shell. Restored through the production UI and compared stable serialized session objects: 7/7 exact matches, including revisions, artifacts, provenance, histories, evaluations and terminal decisions. The new production-workspace regression also injects a failed autosave, emergency-exports the latest applied snapshot, restores that exact artifact into an empty workspace, and compares every restored session with the export. |
 | V14 — Accessibility and responsive layout | **Passed** | The added actual-browser check verified keyboard-only reflection selection, original/working review switching, native classification type-ahead, split, merge and final confirmation. Escape closed both the correction-destination and final-decision dialogs and restored focus to their respective initiating controls. At 390, 680 and 1,440 CSS px there was no horizontal overflow; the 15,000-code-point segment wrapped and its selector remained responsive. These are focused checks, not a claim of comprehensive accessibility conformance. |
-| V15 — Existing workflow compatibility | **Blocked** | Actual browser smoke scenarios covered preparation/PDF selection and bundles, G1 generation, the lecturer demo, and expert pairwise workflow. Synthetic tests cover lecturer API opt-in, mocked requests, persistence and recovery. The distinct feedback-review route was not browser-tested; contract/session tests do not establish its rendered route and interaction compatibility, so V15 remains blocked rather than being marked Passed. |
+| V15 — Existing workflow compatibility | **Passed** | Existing browser scenarios covered preparation/PDF selection and bundles, G1 generation, the lecturer demo, and expert pairwise workflow. The focused browser check below exercised the documented `?workflow=review` route with the repository's synthetic bundle, an edit/annotation/approval, local persistence across navigation, resume, and navigation back to the prior workflow. Lecturer API mode remains covered by synthetic mocked tests rather than a live-provider browser run. |
 
 ### Stage A — Commands and outcomes
 
@@ -81,14 +81,24 @@ Status definitions: **Passed** means executed evidence supports the check; **Blo
 
 ## Limitations and remaining blockers
 
-1. **V15 remains blocked** until the distinct feedback-review route receives an actual synthetic browser check or independent review explicitly accepts that limitation. `reviewSession.test.mjs` and `reviewContract.test.mjs` exercise its session/contract logic, but do not establish rendered route, navigation or interaction compatibility.
-2. Lecturer API mode was not exercised end-to-end in a browser. `lecturerApi.test.mjs` and `lecturerPersistence.test.mjs` use synthetic/mocked APIs to cover opt-in, request validation, persistence and recovery; this is sufficient for those isolated API behaviors under the no-real-provider restriction, but not an integrated route smoke test. The browser lecturer demo is the non-API mode and explicitly states it uses no provider.
-3. V14 focused keyboard, dialog-focus, responsive and long-segment checks now pass; they do not establish comprehensive accessibility conformance.
-4. No Stage D real-provider smoke test was executed. WP7/M6 remain pending independent review and human acceptance.
+1. Lecturer API mode was not exercised end-to-end in a browser. `lecturerApi.test.mjs` and `lecturerPersistence.test.mjs` cover opt-in, request validation, persistence and recovery with synthetic/mocked APIs; no real provider was invoked.
+2. V14 focused keyboard, dialog-focus, responsive and long-segment checks pass; they do not establish comprehensive accessibility conformance.
+3. No Stage D real-provider smoke test was executed. WP7/M6 remain pending independent review and human acceptance.
 
 ## Round 2 completion evidence (R01–R04)
 
 The criterion-level review identified that emergency-export inclusion and fresh-workspace restoration had been tested separately, but that exact artifact round-trip had not. Added `tests/g11Workspace.test.mjs` — **“emergency export restores the latest applied snapshot into a fresh workspace”** — using a synthetic completed outcome, injected autosave failure, actual `G11Workspace.exportWorkspace()` and `restore()`, and full-session equality after restoration. The targeted test passed in the full `npm test` run (**310 passed, 0 failed**); `npm run build` also passed. The only build warning remains the existing large-chunk warning noted above.
+
+### V15 — Feedback-review browser compatibility
+
+**Result: Passed.** On 2026-12-01, opened the documented `http://127.0.0.1:4174/?workflow=review` route in the VS Code-integrated Chromium browser (150.0.7871.250 / Electron 43.8.9). The application was served from loopback only.
+
+- Entered the synthetic reviewer code `WP7-V15-SYNTHETIC-20261201` and used **Synthetisches Beispiel öffnen**. The app loaded `public/examples/synthetic-review-bundle.json`, bundle `synthetic-lecturer-review-001`, with packets `synthetic-review-01` and `synthetic-review-02`. The first packet rendered its three synthetic reflection segments, generated strengths/development feedback/suggestion, evidence links, and review controls.
+- Marked “Stärken 1” as **Passt**, edited its text to “Synthetische Überarbeitung: unterschiedliche Lösungswege werden anhand konkreter Beobachtungen benannt.”, and used **Speichern & weiter**. The draft selected **Mit Änderungen verwenden**; the app approved the first packet, displayed “Prüfentscheidung übernommen. Es wurde kein Feedback versendet.”, advanced to packet 2, and showed **Lokal gespeichert**.
+- Navigated away using **Dozierende** to `?workflow=preparation`, then used browser Back. The review route presented **Feedbackprüfung fortsetzen** with 2/2 cases seen. After **Fortsetzen**, packet 2 was selected; returning to packet 1 showed the edited text, pressed “Passt” state, and “Freigegeben: Mit Änderungen verwenden”. Persistence status returned to **Lokal gespeichert**.
+- This was a real browser route and local IndexedDB/session-resume check using synthetic data. The review flow only fetched its bundled static fixture; it made no analytics, lecturer API, or provider request. No implementation defect was observed.
+
+The route is directly selected by the application's documented `workflow=review` query parameter. Header navigation away and browser-history return both worked; no new navigation feature or code change was needed.
 
 ### R01 — V14 keyboard and focus verification
 
@@ -124,7 +134,7 @@ This browser evidence complements `tests/g11Workspace.test.mjs` — **“exclusi
 
 ### R04 — V01–V15 criterion-level traceability
 
-Each row below accounts for every mandatory checklist item in that V group. A group is Passed only where the listed checks have evidence; V15 remains Blocked because the feedback-review route is not covered end-to-end.
+Each row below accounts for every mandatory checklist item in that V group. V15 is now supported by the focused browser evidence above; its remaining lecturer API limitation is stated separately and no real provider was used.
 
 | Check | Status | Mandatory subcriteria and concrete evidence |
 |---|---|---|
@@ -142,7 +152,11 @@ Each row below accounts for every mandatory checklist item in that V group. A gr
 | V12 | **Passed** | `g11Workspace.test.mjs` production-path historical fixtures cover 1.0.0 migration, exclusive ownership, atomic rollback, original storage preservation, blocked editing after failure, IDs/revisions/timestamps/artifacts/evaluations/events, terminal protection, null new fields, separate interrupted recovery, incompatible working artifacts and backup reminder. `historical restore is migrated before comparing and never invents positions` covers historical exports. Source inspection of `migrateResearchSession` confirms preservation of validated historical artifacts and histories. |
 | V13 | **Passed** | Actual seven-session export and restore into a separate initially empty origin, with 7/7 stable session comparisons, are detailed above. `g11Workspace.test.mjs` covers identical/new/conflicting/equal-revision restore, historical normalization, emergency-export conflict checks and pending recovery. The new `emergency export restores the latest applied snapshot into a fresh workspace` production-path test covers the emergency artifact round-trip after injected autosave failure; browser comparison includes membership/order, exact text, revisions, provenance, histories, evaluations and terminal decisions. |
 | V14 | **Passed** | R01 above records actual keyboard-only reflection selection, original/working review, classification native-select type-ahead, split, merge and final completion; both correction and decision dialogs restored focus on Escape. Actual browser labels/status text and source `role=status`/`aria-live` checks cover non-color status/uncertainty; viewport, long text, wrapping and near-limit selector observations are specified above. No broader conformance claim is made. |
-| V15 | **Blocked** | Browser evidence covers G1 pairwise, expert pairwise, lecturer demo, preparation/PDF/bundles and G1.1 persistence/export/recovery. `lecturerApi.test.mjs` plus `lecturerPersistence.test.mjs` provide synthetic mocked API-mode evidence for opt-in, validation, persistence and recovery, but not browser integration. The separate feedback-review route has only contract/session tests and no executed browser route scenario; this mandatory compatibility evidence remains unverified. |
+| V15 | **Passed** | Existing browser evidence covers G1 pairwise, expert pairwise, lecturer demo, preparation/PDF/bundles and G1.1 persistence/export/recovery. The feedback-review route was opened with the synthetic fixture; review annotation, text edit, approval, transition to the next packet, local save, navigation away/back, resume and persisted edit/approval were verified in the browser above. `lecturerApi.test.mjs` and `lecturerPersistence.test.mjs` provide synthetic mocked API-mode coverage; live-provider integration was intentionally not attempted. |
+
+## Stage A–C completion and Stage D readiness
+
+Stage A–C are complete within the approved synthetic-only restrictions. V01–V15 have Passed evidence; there are no remaining Stage A–C verification blockers. Stage D is **ready for consideration for separate explicit human authorization**, subject to independent review and human acceptance of WP7/M6. This is a readiness assessment only: Stage D has not been authorized or executed.
 
 ## Stage D proposal — not authorized or executed
 
