@@ -1,0 +1,13 @@
+{
+  "name": "prebi-user-guide-prototype",
+  "private": true,
+  "scripts": {
+    "build": "myst build --html",
+    "start": "myst start",
+    "screenshots": "node scripts/capture-screenshots.mjs"
+  },
+  "devDependencies": {
+    "mystmd": "1.14.0",
+    "playwright": "1.65.1"
+  }
+}

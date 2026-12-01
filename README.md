@@ -105,6 +105,14 @@ The 20-session synthetic bundle is at
 This route does not change existing G1, lecturer, review, or expert-evaluation
 routes.
 
+## User guide proof of concept (local only)
+
+A German guide prototype for the synthetic lecturer demo is in
+[`docs/user-guide/`](./docs/user-guide/). It uses MyST/Jupyter Book 2 for a
+local website and Playwright to reproduce the screenshots. Its isolated setup,
+findings, and commands are documented there. It is not part of the production
+build or public deployment.
+
 Run `npm test` for domain/persistence tests and existing research regressions,
 and `npm run build` for type-checking and a production build. Browser checks
 were performed using the VS Code browser tools; no browser test runner was added.
