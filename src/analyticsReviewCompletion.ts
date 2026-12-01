@@ -102,7 +102,8 @@ export async function completeAnalyticsReview(
     assertCurrent()
     await autosaver.flush()
     const applied = await workspace.listApplied()
-    requireThat(workspace.workspacePersistenceState(applied.map(session => session.session_id)) === 'saved',
+    const workspaceSessionIds = applied.map(session => session.session_id)
+    requireThat(workspace.workspacePersistenceState(workspaceSessionIds) === 'saved',
       'All workspace snapshots must be saved before review completion.')
     assertCurrent()
 
@@ -132,6 +133,8 @@ export async function completeAnalyticsReview(
     'The latest applied session changed before completion could be applied.')
     requireThat(!workspace.isAnalyticsRequestActive(request.sessionId), 'An analytics request became active during completion.')
     assertCurrent()
+    requireThat(workspace.workspacePersistenceState(workspaceSessionIds) === 'saved',
+      'All workspace snapshots must remain saved before review completion is applied.')
 
     workspace.markUnsaved(request.sessionId, completed)
     await workspace.persistenceBarrier(completed)

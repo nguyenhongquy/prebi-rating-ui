@@ -7,6 +7,7 @@ import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-revie
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
 import { applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
 import { completeAnalyticsReview, type AnalyticsReviewDecision, type AnalyticsReviewEvaluationInput } from './analyticsReviewCompletion'
+import { createAnalyticsReviewEvaluationSummary } from './analyticsReviewPresentation'
 import './G11Workbench.css'
 
 type DraftDestination =
@@ -911,7 +912,7 @@ export default function G11Workbench() {
             <div className="g11-finalization-actions">
               <button
                 type="button"
-                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(pendingFinalization)}
                 onClick={event => {
                   finalizationDialogReturnFocus.current = event.currentTarget
                   void requestDestination({ kind: 'finalize', decision: 'confirm' })
@@ -919,7 +920,7 @@ export default function G11Workbench() {
               >Analytik bestätigen</button>
               <button
                 type="button"
-                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(pendingFinalization)}
                 onClick={event => {
                   finalizationDialogReturnFocus.current = event.currentTarget
                   void requestDestination({ kind: 'finalize', decision: 'reject' })
@@ -1076,25 +1077,19 @@ function hasEvaluationDraftContent(draft: AnalyticsReviewEvaluationInput): boole
 }
 
 function EvaluationSummary({ evaluation, index }: { evaluation: Evaluation; index: number }) {
-  const responses = evaluation.responses
+  const summary = createAnalyticsReviewEvaluationSummary(evaluation)
   const status = evaluation.status === 'submitted'
     ? 'Eingereicht'
     : evaluation.status === 'skipped' ? 'Übersprungen' : 'Entwurf'
   return <section className="g11-evaluation-summary">
     <h4>Eintrag {index + 1} · {status} · Version {evaluation.questionnaire_version}</h4>
-    {evaluation.status === 'skipped'
-      ? <p>Es wurden keine Bewertung oder kein nichtleerer Kommentar abgegeben.</p>
-      : evaluation.status === 'submitted' && <>
-        {reviewScaleQuestions.map(question => {
-          const value = responses?.[question.id]
-          const scaleLabel = typeof value === 'number' ? question.scale.labels[String(value)] : null
-          return <p key={question.id}>
-            {question.label} {typeof value === 'number' ? `${value} · ${scaleLabel}` : 'Keine Angabe'}
-          </p>
-        })}
-        <p>Kommentar:</p>
-        <pre>{responses?.comment ?? 'Kein Kommentar'}</pre>
-      </>}
+    {evaluation.status === 'skipped' && <p>Es wurden keine Bewertung oder kein nichtleerer Kommentar abgegeben.</p>}
+    {summary.scaleItems.map((item, questionIndex) => <p key={`${questionIndex}-${item.label}`}>
+      {item.label} {item.value}
+    </p>)}
+    <p>{summary.commentLabel}</p>
+    <pre>{summary.comment ?? 'Kein Kommentar'}</pre>
+    <p>Erfasst: <time dateTime={summary.timestamp}>{new Date(summary.timestamp).toLocaleString('de-DE')}</time></p>
     <p>Bezieht sich auf Analytik Revision 0.</p>
   </section>
 }
