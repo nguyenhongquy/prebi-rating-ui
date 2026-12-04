@@ -38,7 +38,7 @@ require.cache[compiledLocalModule] = {
 }
 
 const { PREPARATION_PREFIX, PreparationStore } = require(process.env.PREBI_PREPARATION_PERSISTENCE_MODULE)
-const { canConfirmReview, confirmReviewAndFindNext, findNextReview, retryReviewSave, reviewProgress, reviewStatus, unresolvedReviewErrors } = require(`${process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.slice(0, process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.lastIndexOf('/') + 1)}preparationReview.js`)
+const { canAutoExtract, canConfirmReview, confirmReviewAndFindNext, extractionFailureKind, findNextReview, retryReviewSave, reviewProgress, reviewStatus, unresolvedReviewErrors } = require(`${process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.slice(0, process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.lastIndexOf('/') + 1)}preparationReview.js`)
 const { G11Workspace } = require(process.env.PREBI_G11_WORKSPACE_MODULE)
 const locks = {
   async request(_name, _options, callback) {
@@ -389,6 +389,79 @@ test('effective page selection changes invalidate confirmation until matching re
   assert.equal(draft.documents[0].pseudonymized, false)
   draft = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
   assert.equal(domain.confirmPreparedText(draft, added.document.reflection_id).documents[0].confirmed, true)
+})
+
+test('one-page inherited selection requires explicit correction and preserves unrelated failures', () => {
+  let draft = domain.setBatchPageSelection(domain.createPreparationDraft(), { mode: 'skip_first' })
+  const added = addDocument(draft)
+  draft = domain.recordPageSelectionFailure(added.draft, added.document.reflection_id, 1)
+  assert.match(domain.pageSelectionError(draft, draft.documents[0]), /nur eine Seite/)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'invalid-selection')
+  assert.equal(canAutoExtract(draft, draft.documents[0]), false)
+  assert.equal(draft.documents[0].prepared_text, '')
+  assert.equal(draft.documents[0].page_selection_override, null)
+  const excessiveRange = domain.setDocumentPageSelection(draft, added.document.reflection_id, { mode: 'range', start: 1, end: 2 })
+  assert.match(domain.pageSelectionError(excessiveRange, excessiveRange.documents[0]), /nur Seite 1/)
+  draft = domain.setDocumentPageSelection(draft, added.document.reflection_id, { mode: 'all' })
+  assert.equal(domain.pageSelectionError(draft, draft.documents[0]), null)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'not-extracted')
+  assert.equal(canAutoExtract(draft, draft.documents[0]), true)
+  assert.match(domain.preparationFinalizationError(draft), /R001/)
+  draft = domain.recordExtraction(draft, added.document.reflection_id, 1, [1], 'Unicode α')
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'outstanding')
+  assert.equal(draft.documents[0].confirmed, false)
+  draft = domain.setBatchPageSelection(draft, { mode: 'range', start: 2, end: 3 })
+  assert.equal(domain.pageSelectionError(draft, draft.documents[0]), null)
+  draft = domain.setDocumentPageSelection(draft, added.document.reflection_id, null)
+  assert.match(domain.pageSelectionError(draft, draft.documents[0]), /nur eine Seite/)
+  draft = domain.recordExtractionFailure(draft, added.document.reflection_id, 'Unrelated PDF error', 1)
+  draft = domain.setDocumentPageSelection(draft, added.document.reflection_id, { mode: 'all' })
+  assert.equal(draft.documents[0].extraction_error, 'Unrelated PDF error')
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'failed')
+})
+
+test('legacy selection failures clear only when the effective selection becomes valid', () => {
+  const added = addDocument(domain.setBatchPageSelection(domain.createPreparationDraft(), { mode: 'skip_first' }))
+  let draft = domain.recordExtractionFailure(added.draft, added.document.reflection_id, 'Der Seitenbereich muss zwischen 1 und 1 liegen.', 1)
+  const alreadyCorrected = domain.parsePreparationDraft({
+    ...draft, documents: [{ ...draft.documents[0], page_selection_override: { mode: 'all' } }],
+  })
+  assert.equal(domain.pageSelectionError(alreadyCorrected, alreadyCorrected.documents[0]), null)
+  assert.equal(reviewStatus(alreadyCorrected, alreadyCorrected.documents[0], new Set()), 'not-extracted')
+  draft = domain.setDocumentPageSelection(draft, added.document.reflection_id, { mode: 'range', start: 2, end: 3 })
+  assert.match(domain.pageSelectionError(draft, draft.documents[0]), /nur eine Seite/)
+  assert.ok(draft.documents[0].extraction_error)
+  draft = domain.setDocumentPageSelection(draft, added.document.reflection_id, { mode: 'all' })
+  assert.equal(draft.documents[0].extraction_error, null)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'not-extracted')
+})
+
+test('automatic extraction excludes unsupported files and any previously prepared text', () => {
+  const added = addDocument(domain.createPreparationDraft())
+  let draft = domain.recordPageSelectionFailure(added.draft, added.document.reflection_id, 1)
+  assert.equal(canAutoExtract(draft, draft.documents[0]), true)
+  for (const [message, kind] of [
+    ['Das PDF ist passwortgeschützt und kann hier nicht verarbeitet werden.', 'password'],
+    ['Auf den ausgewählten Seiten wurde kein Text gefunden. Bilddateien und Scans ohne Textebene werden nicht per OCR erkannt.', 'empty'],
+    ['Die PDF-Datei ist beschädigt oder ungültig.', 'invalid'],
+    ['Unexpected failure', 'other'],
+  ]) {
+    const failed = domain.recordExtractionFailure(draft, added.document.reflection_id, message, 1)
+    assert.equal(extractionFailureKind(failed.documents[0]), kind)
+    assert.equal(canAutoExtract(failed, failed.documents[0]), false)
+    assert.equal(canAutoExtract(failed, failed.documents[0], true), kind === 'empty')
+  }
+  const deferred = domain.setDocumentDeferred(draft, added.document.reflection_id, true)
+  assert.equal(canAutoExtract(deferred, deferred.documents[0]), false)
+  draft = domain.recordExtraction(draft, added.document.reflection_id, 1, [1], 'Original')
+  assert.equal(canAutoExtract(draft, draft.documents[0]), false)
+  draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, added.document.reflection_id, true), added.document.reflection_id)
+  assert.equal(canAutoExtract(draft, draft.documents[0]), false)
+  assert.throws(() => domain.recordExtraction(draft, added.document.reflection_id, 1, [1], 'Replacement'), /vorbereiteten Text überschreiben/)
+  assert.equal(draft.documents[0].prepared_text, 'Original')
+  assert.equal(draft.documents[0].confirmed, true)
+  draft = domain.updatePreparedText(draft, added.document.reflection_id, '')
+  assert.equal(canAutoExtract(draft, draft.documents[0]), false)
 })
 
 test('page selection with the same effective pages preserves confirmation', () => {

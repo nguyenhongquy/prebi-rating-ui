@@ -3,6 +3,8 @@ import {
   documentFinalizationError,
   isDocumentConfirmationFresh,
   isDocumentSelectionFresh,
+  isLegacyPageSelectionFailure,
+  pageSelectionError,
   preparedTextError,
   setDocumentPseudonymized,
   type PreparationDocument,
@@ -13,6 +15,22 @@ export type ConfirmationRetry = {
   draftId: string
   revision: number
   reflectionId: string
+}
+
+export function extractionFailureKind(document: PreparationDocument): 'password' | 'empty' | 'invalid' | 'other' | null {
+  const error = document.extraction_error
+  if (!error || isLegacyPageSelectionFailure(document)) return null
+  if (error === 'Das PDF ist passwortgeschützt und kann hier nicht verarbeitet werden.') return 'password'
+  if (error === 'Auf den ausgewählten Seiten wurde kein Text gefunden. Bilddateien und Scans ohne Textebene werden nicht per OCR erkannt.') return 'empty'
+  if (error === 'Die PDF-Datei ist beschädigt oder ungültig.') return 'invalid'
+  return 'other'
+}
+
+export function canAutoExtract(draft: PreparationDraft, document: PreparationDocument, retryEmpty = false): boolean {
+  const failure = extractionFailureKind(document)
+  return !draft.pending_finalization && !document.deferred && !pageSelectionError(draft, document)
+    && document.prepared_text === '' && !document.manually_edited && !document.pseudonymized
+    && !document.confirmed && !document.extracted_pages && (!failure || (failure === 'empty' && retryEmpty))
 }
 
 export function canConfirmReview(draft: PreparationDraft, document: PreparationDocument): boolean {
@@ -28,11 +46,13 @@ export function unresolvedReviewErrors(draft: PreparationDraft, errors: Record<s
   }))
 }
 
-export type ReviewStatus = 'confirmed' | 'deferred' | 'unsaved' | 'failed' | 'not-extracted' | 'outdated' | 'outstanding'
+export type ReviewStatus = 'confirmed' | 'deferred' | 'unsaved' | 'failed' | 'invalid-selection' | 'not-extracted' | 'outdated' | 'outstanding'
 
 export function reviewStatus(draft: PreparationDraft, document: PreparationDocument, unsaved: ReadonlySet<string>): ReviewStatus {
   if (document.deferred) return 'deferred'
-  if (document.extraction_error) return 'failed'
+  if (pageSelectionError(draft, document)) return 'invalid-selection'
+  if (document.extraction_error && !isLegacyPageSelectionFailure(document)) return 'failed'
+  if (isLegacyPageSelectionFailure(document) && document.extracted_pages) return 'outdated'
   if (!document.extracted_pages) return 'not-extracted'
   if (!isDocumentSelectionFresh(draft, document)) return 'outdated'
   if (documentFinalizationError(draft, document)) return 'outstanding'

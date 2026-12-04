@@ -228,6 +228,27 @@ function effectivePages(document: PreparationDocument, batch: PageSelection): nu
   return selectedPages(document, document.page_selection_override ?? batch)
 }
 
+export function pageSelectionError(draft: PreparationDraft, document: PreparationDocument): string | null {
+  if (document.page_count === null || effectivePages(document, draft.batch_page_selection)) return null
+  if (document.page_count === 1) {
+    const selection = document.page_selection_override ?? draft.batch_page_selection
+    if (selection.mode === 'range' && selection.start === 1) return 'Dieses PDF enthält nur eine Seite. Wählen Sie nur Seite 1 für die Textextraktion.'
+    return 'Dieses PDF enthält nur eine Seite. Mit der bisherigen Seitenauswahl bleibt keine Seite für die Textextraktion übrig.'
+  }
+  return `Die Seitenauswahl passt nicht zu diesem PDF. Wählen Sie Seiten zwischen 1 und ${document.page_count}.`
+}
+
+export function isLegacyPageSelectionFailure(document: PreparationDocument): boolean {
+  return document.page_count !== null
+    && document.extraction_error === `Der Seitenbereich muss zwischen 1 und ${document.page_count} liegen.`
+}
+
+function clearResolvedPageFailure(draft: PreparationDraft, document: PreparationDocument): PreparationDocument {
+  return isLegacyPageSelectionFailure(document) && !pageSelectionError(draft, document)
+    ? { ...document, extraction_error: null }
+    : document
+}
+
 function invalidateIfSelectionChanged(
   document: PreparationDocument,
   before: PageSelection,
@@ -242,9 +263,10 @@ function invalidateIfSelectionChanged(
 export function setBatchPageSelection(draft: PreparationDraft, selectionValue: unknown): PreparationDraft {
   requireThat(!draft.pending_finalization, 'Ein Abschlussstand ist noch offen; bearbeiten Sie ihn zuerst.')
   const selection = parsePageSelection(selectionValue)
+  const updated = { ...draft, batch_page_selection: selection }
   const documents = draft.documents.map(document => {
     if (document.page_selection_override) return document
-    return invalidateIfSelectionChanged(document, draft.batch_page_selection, selection)
+    return clearResolvedPageFailure(updated, invalidateIfSelectionChanged(document, draft.batch_page_selection, selection))
   })
   return revise(draft, { batch_page_selection: selection, documents })
 }
@@ -261,7 +283,7 @@ export function setDocumentPageSelection(
     const before = document.page_selection_override ?? draft.batch_page_selection
     const after = selection ?? draft.batch_page_selection
     const changed = invalidateIfSelectionChanged(document, before, after)
-    return { ...changed, page_selection_override: selection }
+    return clearResolvedPageFailure(draft, { ...changed, page_selection_override: selection })
   })
   requireThat(documents.some(document => document.reflection_id === reflectionId), 'Das Dokument ist nicht vorhanden.')
   return revise(draft, { documents })
@@ -303,14 +325,17 @@ export function recordExtraction(
   pageCount: number,
   pages: number[],
   text: string,
-  overwriteEditedText = false,
+  overwritePreparedText = false,
 ): PreparationDraft {
   requireThat(!draft.pending_finalization, 'Ein Abschlussstand ist noch offen; bearbeiten Sie ihn zuerst.')
   requireThat(typeof text === 'string' && text.trim().length > 0, 'Auf den ausgewählten Seiten wurde kein Reflexionstext gefunden.')
   requireThat(Number.isSafeInteger(pageCount) && pageCount > 0 && validPages(pages) && pages.every(page => page <= pageCount), 'Die extrahierten Seiten sind ungültig.')
   const existing = draft.documents.find(document => document.reflection_id === reflectionId)
   requireThat(existing, 'Das Dokument ist nicht vorhanden.')
-  requireThat(!existing.manually_edited || overwriteEditedText, 'Die erneute Extraktion würde manuelle Textkorrekturen überschreiben. Bestätigen Sie dies ausdrücklich.')
+  const hasPreparedText = existing.prepared_text !== '' || existing.manually_edited || existing.confirmed || existing.pseudonymized
+  requireThat(!hasPreparedText || overwritePreparedText, existing.manually_edited
+    ? 'Die erneute Extraktion würde manuelle Textkorrekturen überschreiben. Bestätigen Sie dies ausdrücklich.'
+    : 'Die erneute Extraktion würde vorbereiteten Text überschreiben. Bestätigen Sie dies ausdrücklich.')
   const documents = draft.documents.map(document => document.reflection_id === reflectionId
     ? { ...document, page_count: pageCount, extracted_pages: [...pages], prepared_text: text, manually_edited: false, pseudonymized: false, confirmed: false, confirmed_pages: null, extraction_error: null }
     : document)
@@ -329,6 +354,20 @@ export function recordExtractionFailure(
   requireThat(pageCount === null || (Number.isSafeInteger(pageCount) && pageCount > 0), 'Die Seitenzahl ist ungültig.')
   const documents = draft.documents.map(document => document.reflection_id === reflectionId
     ? { ...document, page_count: pageCount ?? document.page_count, confirmed: false, confirmed_pages: null, extraction_error: message }
+    : document)
+  requireThat(documents.some(document => document.reflection_id === reflectionId), 'Das Dokument ist nicht vorhanden.')
+  return revise(draft, { documents })
+}
+
+export function recordPageSelectionFailure(
+  draft: PreparationDraft,
+  reflectionId: string,
+  pageCount: number,
+): PreparationDraft {
+  requireThat(!draft.pending_finalization, 'Ein Abschlussstand ist noch offen; bearbeiten Sie ihn zuerst.')
+  requireThat(Number.isSafeInteger(pageCount) && pageCount > 0, 'Die Seitenzahl ist ungültig.')
+  const documents = draft.documents.map(document => document.reflection_id === reflectionId
+    ? { ...document, page_count: pageCount, confirmed: false, confirmed_pages: null }
     : document)
   requireThat(documents.some(document => document.reflection_id === reflectionId), 'Das Dokument ist nicht vorhanden.')
   return revise(draft, { documents })

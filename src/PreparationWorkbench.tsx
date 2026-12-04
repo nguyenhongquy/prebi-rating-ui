@@ -12,11 +12,15 @@ import {
   markBundleSaved,
   markMappingSaved,
   markWorkspaceImportSucceeded,
+  isLegacyPageSelectionFailure,
+  pageSelectionError,
   preparationFinalizationError,
   preparedTextError,
   recordExtraction,
   recordExtractionFailure,
+  recordPageSelectionFailure,
   removePreparationDocument,
+  resolvePageSelection,
   setBatchPageSelection,
   setDocumentDeferred,
   setDocumentPageSelection,
@@ -25,7 +29,7 @@ import {
   type PreparationDocument,
   type PreparationDraft,
 } from './preparationDraft'
-import { canConfirmReview, confirmReviewAndFindNext, findNextReview, retryReviewSave, reviewProgress, reviewStatus, unresolvedReviewErrors, type ConfirmationRetry, type ReviewStatus } from './preparationReview'
+import { canAutoExtract, canConfirmReview, confirmReviewAndFindNext, extractionFailureKind, findNextReview, retryReviewSave, reviewProgress, reviewStatus, unresolvedReviewErrors, type ConfirmationRetry, type ReviewStatus } from './preparationReview'
 import { PreparationStore, type PreparationPersistenceState } from './preparationPersistence'
 import { G11Workspace } from './g11Workspace'
 import './PreparationWorkbench.css'
@@ -46,10 +50,6 @@ function selectionFromMode(mode: string, current: PageSelection, pageCount: numb
   return null
 }
 
-function modeFor(selection: PageSelection | null): string {
-  return selection?.mode ?? 'batch'
-}
-
 function downloadFile(filename: string, contents: string, type: string): void {
   const url = URL.createObjectURL(new Blob([contents], { type }))
   const link = document.createElement('a')
@@ -68,6 +68,7 @@ const statusDetails: Record<ReviewStatus, { label: string; icon: typeof Clock }>
   deferred: { label: 'Zurückgestellt', icon: PauseCircle },
   unsaved: { label: 'Bestätigung noch nicht gespeichert', icon: Save },
   failed: { label: 'Extraktion fehlgeschlagen', icon: AlertCircle },
+  'invalid-selection': { label: 'Seitenauswahl prüfen', icon: AlertCircle },
   'not-extracted': { label: 'Extraktion ausstehend', icon: FileText },
   outdated: { label: 'Erneute Extraktion erforderlich', icon: RefreshCw },
   outstanding: { label: 'Prüfung ausstehend', icon: Clock },
@@ -83,6 +84,7 @@ export default function PreparationWorkbench() {
   const fileInput = useRef<HTMLInputElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const previewGeneration = useRef(0)
+  const emptyFailureSelections = useRef<Map<string, string>>(new Map())
   const [files, setFiles] = useState<Map<string, File>>(new Map())
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selectedIdRef = useRef<string | null>(null)
@@ -125,11 +127,30 @@ export default function PreparationWorkbench() {
   const selected = draft?.documents.find(document => document.reflection_id === selectedId) ?? null
   const pending = draft?.pending_finalization ?? null
 
+  function selectionKey(current: PreparationDraft, document: PreparationDocument): string {
+    const selection = document.page_selection_override ?? current.batch_page_selection
+    return JSON.stringify(document.page_count !== null && !pageSelectionError(current, document)
+      ? resolvePageSelection(selection, document.page_count)
+      : selection)
+  }
+
+  function canRetryEmpty(current: PreparationDraft, document: PreparationDocument): boolean {
+    const failedSelection = emptyFailureSelections.current.get(document.reflection_id)
+    return failedSelection !== undefined && failedSelection !== selectionKey(current, document)
+  }
+
   function showDraft(next: PreparationDraft): void {
     if (draftRef.current?.draft_id !== next.draft_id || draftRef.current.revision !== next.revision) {
       confirmationRetryRef.current = null
     }
     draftRef.current = next
+    for (const document of next.documents) {
+      if (extractionFailureKind(document) === 'empty') {
+        if (!emptyFailureSelections.current.has(document.reflection_id)) {
+          emptyFailureSelections.current.set(document.reflection_id, selectionKey(next, document))
+        }
+      } else emptyFailureSelections.current.delete(document.reflection_id)
+    }
     setDraft(next)
     setNotice('')
     setReviewErrors(previous => {
@@ -302,7 +323,7 @@ export default function PreparationWorkbench() {
     }
   }, [previewPage])
 
-  async function extractFile(reflectionId: string, file: File, overwriteEditedText = false): Promise<void> {
+  async function extractFile(reflectionId: string, file: File, overwritePreparedText = false): Promise<void> {
     const current = draftRef.current
     if (!current) throw new Error('Der Vorbereitungstand wurde noch nicht geladen.')
     const document = current.documents.find(item => item.reflection_id === reflectionId)
@@ -317,23 +338,23 @@ export default function PreparationWorkbench() {
       }
     }
     let result: { pageCount: number; pages: number[]; text: string }
+    const pdf = await import('./pdfPreparation')
     try {
-      const pdf = await import('./pdfPreparation')
       const selection = document.page_selection_override ?? current.batch_page_selection
       result = await pdf.extractPdfText(file, selection)
     } catch (failure) {
-      const pageCount = failure && typeof failure === 'object' && 'pageCount' in failure
-        && typeof failure.pageCount === 'number' ? failure.pageCount : null
-      const failed = recordExtractionFailure(
-        draftRef.current!,
-        reflectionId,
-        message(failure),
-        pageCount,
-      )
+      const pageCount = failure instanceof pdf.PdfPreparationError ? failure.pageCount : null
+      const failed = failure instanceof pdf.PdfPreparationError && failure.code === 'range' && pageCount !== null
+        ? recordPageSelectionFailure(draftRef.current!, reflectionId, pageCount)
+        : recordExtractionFailure(draftRef.current!, reflectionId, message(failure), pageCount)
+      const failedDocument = failed.documents.find(item => item.reflection_id === reflectionId)
+      if (failedDocument && extractionFailureKind(failedDocument) === 'empty') {
+        emptyFailureSelections.current.set(reflectionId, selectionKey(failed, failedDocument))
+      }
       await commitNow(failed)
       return
     }
-    const next = recordExtraction(draftRef.current!, reflectionId, result.pageCount, result.pages, result.text, overwriteEditedText)
+    const next = recordExtraction(draftRef.current!, reflectionId, result.pageCount, result.pages, result.text, overwritePreparedText)
     await commitNow(next)
   }
 
@@ -386,13 +407,19 @@ export default function PreparationWorkbench() {
       const pdf = await import('./pdfPreparation')
       const hash = await pdf.sha256File(file)
       if (hash !== document.content_sha256) {
-        throw new Error('Die ausgewählte Datei stimmt nicht mit dem gespeicherten SHA-256-Prüfwert überein. Sie wurde nicht zugeordnet.')
+        throw new Error('Diese Datei stimmt nicht mit der ursprünglich ausgewählten PDF-Datei überein. Bitte wählen Sie die ursprüngliche Datei aus.')
       }
       setFiles(previous => new Map(previous).set(reflectionId, file))
       setDocumentError(reflectionId, 'file', '')
-      setNotice(`${document.reflection_label}: PDF-Prüfwert stimmt überein; die Datei ist nur lokal verfügbar.`)
+      const current = draftRef.current
+      const latest = current?.documents.find(item => item.reflection_id === reflectionId)
+      if (current && latest && canAutoExtract(current, latest, canRetryEmpty(current, latest))) {
+        await extractFile(reflectionId, file)
+      } else {
+        setNotice(`${document.reflection_label}: Die ursprüngliche PDF-Datei ist lokal verfügbar.`)
+      }
     } catch (failure) {
-      setDocumentError(reflectionId, 'file', message(failure))
+      reportFailure(failure, 'file', reflectionId)
     } finally {
       setBusy(false)
     }
@@ -490,10 +517,11 @@ export default function PreparationWorkbench() {
     if (!selected) return
     const file = files.get(selected.reflection_id)
     if (!file) return
-    if (selected.manually_edited && !window.confirm('Die erneute Extraktion ersetzt den manuell korrigierten Text. Möchten Sie fortfahren?')) return
+    const hasPreparedText = selected.prepared_text !== '' || selected.manually_edited || selected.confirmed || selected.pseudonymized
+    if (hasPreparedText && !window.confirm('Die erneute Extraktion ersetzt den vorbereiteten Text und hebt die Bestätigung auf. Möchten Sie fortfahren?')) return
     setBusy(true)
     try {
-      await extractFile(selected.reflection_id, file, selected.manually_edited)
+      await extractFile(selected.reflection_id, file, hasPreparedText)
       setDocumentError(selected.reflection_id, 'extract', '')
     }
     catch (failure) { reportFailure(failure, 'extract', selected.reflection_id) }
@@ -682,13 +710,22 @@ export default function PreparationWorkbench() {
   const selectedStatus = draft && selected ? reviewStatus(draft, selected, unpersistedConfirmations) : null
   const selectedValidationError = draft && selected?.confirmed ? documentFinalizationError(draft, selected) : null
   const selectedTextError = selected ? preparedTextError(selected) : null
+  const selectedPageError = draft && selected ? pageSelectionError(draft, selected) : null
+  const inheritedPageError = draft && selected ? pageSelectionError(draft, { ...selected, page_selection_override: null }) : null
+  const selectedFailure = selected ? extractionFailureKind(selected) : null
+  const singlePageInvalid = selected?.page_count === 1 && Boolean(selectedPageError)
+  const hasSelectedFile = Boolean(selected && files.has(selected.reflection_id))
+  const initialRecovery = selected && selected.prepared_text === '' && !selected.manually_edited
+    && !selected.pseudonymized && !selected.confirmed && !selected.extracted_pages
+  const retryEmpty = Boolean(draft && selected && canRetryEmpty(draft, selected))
+  const autoExtraction = Boolean(draft && selected && canAutoExtract(draft, selected, retryEmpty))
 
   return <AppShell workflow="G1.1 preparation">
     <main className="preparation-workbench">
       <header className="preparation-heading">
         <h1>Reflexionen vorbereiten</h1>
         <p>PDFs werden ausschließlich im Browser verarbeitet. Prüfen Sie den extrahierten Text und korrigieren Sie ihn bei Bedarf. Pseudonymisieren Sie identifizierende Angaben manuell und bestätigen Sie die aktuelle Seitenauswahl. Es gibt keine automatische Erkennung oder Entfernung personenbezogener Angaben.</p>
-        <p className="preparation-privacy">PDF-Dateien, Dateinamen, Prüfsummen, Texte und Zuordnungen werden nicht an einen Server übertragen. Sie bleiben lokal in diesem Browser, bis Sie Dateien selbst herunterladen.</p>
+        <p className="preparation-privacy">PDF-Dateien, Dateiinformationen, Texte und Zuordnungen werden nicht an einen Server übertragen. Sie bleiben lokal in diesem Browser, bis Sie Dateien selbst herunterladen.</p>
       </header>
 
       {!writable && <section className="preparation-lock" role="status">
@@ -710,6 +747,7 @@ export default function PreparationWorkbench() {
               <option value="range">Seitenbereich</option>
             </select>
           </label>
+          <p className="preparation-hint">Änderungen gelten auch für vorhandene Reflexionen, sofern dort keine eigene Seitenauswahl gewählt wurde.</p>
           {batchSelection.mode === 'range' && <div className="page-range">
             <label>Von Seite <input type="number" min="1" value={batchSelection.start} disabled={!writable || busy || Boolean(pending)} onChange={event => void setRange(batchSelection, 'start', Number(event.target.value), true)} /></label>
             <label>Bis Seite <input type="number" min={batchSelection.start} value={batchSelection.end} disabled={!writable || busy || Boolean(pending)} onChange={event => void setRange(batchSelection, 'end', Number(event.target.value), true)} /></label>
@@ -747,29 +785,41 @@ export default function PreparationWorkbench() {
         {selected && <section className="preparation-section">
           <div className="preparation-section-heading">
             <div><h2>2. {selected.reflection_label} prüfen</h2><p>{selected.original_filename} · {selected.page_count === null ? 'Seitenzahl unbekannt' : `${selected.page_count} Seiten`}</p></div>
-            <label className="reselect-file">PDF erneut auswählen
+            <label className="reselect-file">{!hasSelectedFile && autoExtraction ? 'PDF auswählen und Text extrahieren' : 'PDF erneut auswählen'}
               <input type="file" accept="application/pdf,.pdf" disabled={!writable || busy || Boolean(pending)} onChange={event => void reselectPdf(selected.reflection_id, event)} />
             </label>
           </div>
-          {!files.has(selected.reflection_id) && <p className="preparation-hint">PDF-Inhalt wird nach dem Laden nicht dauerhaft gespeichert. Wählen Sie dieselbe Datei erneut aus; ihre SHA-256-Prüfsumme wird vor der Zuordnung geprüft.</p>}
+          {!hasSelectedFile && <p className="preparation-hint">{initialRecovery
+            ? 'PDF-Dateien werden nicht dauerhaft gespeichert. Wählen Sie dieselbe PDF-Datei erneut aus, damit der Text extrahiert werden kann.'
+            : 'PDF-Dateien werden nicht dauerhaft gespeichert. Wählen Sie dieselbe PDF-Datei für Vorschau oder erneute Extraktion aus.'}</p>}
           {Object.entries(documentErrors).filter(([key]) => key.startsWith(`${selected.reflection_id}:`)).map(([key, value]) => <p key={key} className="preparation-error" role="alert">{value}</p>)}
-          <label className="page-selection-field">Seitenauswahl für {selected.reflection_label}
-            <select disabled={!writable || busy || Boolean(pending)} value={modeFor(selected.page_selection_override)} onChange={event => void setDocumentMode(event.target.value)}>
-              <option value="batch">Wie neue PDFs</option>
+          <label className="page-selection-field">Welche Seiten sollen für diese Reflexion verwendet werden?
+            <select disabled={!writable || busy || Boolean(pending)} value={singlePageInvalid ? 'invalid' : selected.page_count === 1 ? 'all' : selectedSelection.mode} onChange={event => void setDocumentMode(event.target.value)}>
+              {singlePageInvalid && <option value="invalid" disabled>Seitenauswahl nicht verwendbar</option>}
               <option value="all">Alle Seiten</option>
-              <option value="skip_first">Deckblatt überspringen</option>
-              <option value="range">Seitenbereich</option>
+              {selected.page_count !== 1 && <option value="skip_first">Deckblatt überspringen</option>}
+              {selected.page_count !== 1 && <option value="range">Seitenbereich</option>}
             </select>
           </label>
-          {selectedSelection.mode === 'range' && <div className="page-range">
-            <label>Von Seite <input type="number" min="1" value={selectedSelection.start} disabled={!writable || busy || Boolean(pending)} onChange={event => void setRange(selectedSelection, 'start', Number(event.target.value), false)} /></label>
-            <label>Bis Seite <input type="number" min={selectedSelection.start} value={selectedSelection.end} disabled={!writable || busy || Boolean(pending)} onChange={event => void setRange(selectedSelection, 'end', Number(event.target.value), false)} /></label>
+          {selected.page_selection_override && <button disabled={!writable || busy || Boolean(pending) || Boolean(inheritedPageError)} onClick={() => void setDocumentMode('batch')}>Seitenauswahl für neue PDFs übernehmen</button>}
+          {selectedSelection.mode === 'range' && selected.page_count !== 1 && <div className="page-range">
+            <label>Von Seite <input type="number" min="1" max={selected.page_count ?? undefined} value={selectedSelection.start} disabled={!writable || busy || Boolean(pending)} onChange={event => void setRange(selectedSelection, 'start', Number(event.target.value), false)} /></label>
+            <label>Bis Seite <input type="number" min={selectedSelection.start} max={selected.page_count ?? undefined} value={selectedSelection.end} disabled={!writable || busy || Boolean(pending)} onChange={event => void setRange(selectedSelection, 'end', Number(event.target.value), false)} /></label>
           </div>}
 
           <div className="preparation-document-actions">
-            <button disabled={!writable || busy || Boolean(pending) || !files.has(selected.reflection_id)} onClick={() => void reextractSelected()}>Seiten erneut extrahieren</button>
-            {selected.extraction_error && <p className="preparation-error" role="alert">{selected.extraction_error}</p>}
-            {selected.extraction_error && <p className="preparation-hint">Prüfen Sie die Seitenauswahl und extrahieren Sie den Text erneut. Falls das PDF nicht verfügbar ist, wählen Sie es zuerst erneut aus. Sie können das Dokument auch zurückstellen.</p>}
+            {selectedPageError && <p className="preparation-error" role="alert">{selectedPageError}</p>}
+            {singlePageInvalid && <button disabled={!writable || busy || Boolean(pending)} onClick={() => void setDocumentMode('all')}>Alle Seiten verwenden</button>}
+            <button disabled={!writable || busy || Boolean(pending) || !hasSelectedFile || Boolean(selectedPageError) || selectedFailure === 'password' || selectedFailure === 'invalid' || (selectedFailure === 'empty' && !retryEmpty)} onClick={() => void reextractSelected()}>{initialRecovery ? 'Text extrahieren' : 'Seiten erneut extrahieren'}</button>
+            {selectedFailure === 'password' && <p className="preparation-error" role="alert">Dieses PDF ist passwortgeschützt und kann hier derzeit nicht verarbeitet werden.</p>}
+            {selectedFailure === 'empty' && <p className="preparation-error" role="alert">Dieses PDF enthält auf den ausgewählten Seiten keinen auslesbaren Text. Gescannte Dokumente ohne Textebene können derzeit nicht verarbeitet werden. Falls andere Seiten Text enthalten, wählen Sie diese für einen erneuten Versuch aus.</p>}
+            {selectedFailure === 'invalid' && <p className="preparation-error" role="alert">Die PDF-Datei ist beschädigt oder ungültig.</p>}
+            {selectedFailure === 'other' && <p className="preparation-error" role="alert">{selected.extraction_error}</p>}
+            {(selectedFailure === 'password' || selectedFailure === 'empty' || selectedFailure === 'invalid') && <p className="preparation-hint">Beschaffen Sie eine unterstützte PDF-Version oder stellen Sie diese Reflexion zurück. Eine andere Datei muss als neues Dokument hinzugefügt werden.</p>}
+            {selectedFailure === 'other' && <p className="preparation-hint">Prüfen Sie die PDF-Datei und die Seitenauswahl oder stellen Sie diese Reflexion zurück.</p>}
+            {selectedFailure && <p className="preparation-hint">Wenn Sie diese Reflexion zurückstellen, wird sie nicht in das aktuelle Analysepaket aufgenommen. Sie können mit den übrigen Reflexionen fortfahren.</p>}
+            {!selectedPageError && !selectedFailure && !selected.extracted_pages && <p className="preparation-hint">{hasSelectedFile ? 'Die Seitenauswahl ist gültig. Extrahieren Sie den Text.' : 'Die Seitenauswahl ist gültig. Wählen Sie die ursprüngliche PDF-Datei aus, um den Text zu extrahieren.'}</p>}
+            {!selectedPageError && isLegacyPageSelectionFailure(selected) && selected.extracted_pages && <p className="preparation-hint">{hasSelectedFile ? 'Die Seitenauswahl ist gültig. Extrahieren Sie den Text erneut.' : 'Wählen Sie die ursprüngliche PDF-Datei aus und extrahieren Sie den Text erneut.'}</p>}
             {!currentPagesFresh && selected.extracted_pages && <p className="preparation-error" role="alert">Die Seitenauswahl hat sich geändert. Bestätigung bleibt gesperrt, bis der Text für die neuen Seiten erneut extrahiert wurde.</p>}
           </div>
 

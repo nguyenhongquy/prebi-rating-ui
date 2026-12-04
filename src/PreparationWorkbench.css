@@ -27,7 +27,7 @@
 .preparation-document-list li.status-confirmed { border-left: .3rem solid #2d7950; }
 .preparation-document-list li.status-deferred { border-left: .3rem solid #8a6c2c; }
 .preparation-document-list li.status-failed, .preparation-document-list li.status-unsaved { border-left: .3rem solid #b33a3a; background: #fff7f6; }
-.preparation-document-list li.status-outdated, .preparation-document-list li.status-outstanding, .preparation-document-list li.status-not-extracted { border-left: .3rem solid #597493; }
+.preparation-document-list li.status-invalid-selection, .preparation-document-list li.status-outdated, .preparation-document-list li.status-outstanding, .preparation-document-list li.status-not-extracted { border-left: .3rem solid #597493; }
 .preparation-document-list li.selected { border-color: #376a9b; box-shadow: 0 0 0 1px #376a9b; }
 .document-select { flex: 1; display: grid; justify-items: start; gap: .15rem; min-width: 0; border: 0; background: transparent; text-align: left; }
 .document-select span { max-width: 100%; overflow-wrap: anywhere; }

@@ -34,6 +34,25 @@ Microsoft Word-exported PDFs; a lecturer's measured correction effort; and
 review of preview responsiveness and the full workflow with those documents.
 The synthetic browser checks below do not replace those acceptance checks.
 
+### Issue #37 recovery verification
+
+The attached UAT Unicode PDF has one page. With the batch setting to skip the
+first page, `resolvePageSelection` rejects the selection before PDF.js reads
+page text. Selecting all pages explicitly then extracted the PDF in the
+browser; the supplied Unicode marker sequence matched exactly after collapsing
+only extraction whitespace for comparison. No Unicode extraction defect was
+observed. The UAT report does not establish why its original file was absent;
+the application retains PDF files only in memory, so a reload requires
+reselection.
+
+The original columns, pseudonymization, image-only and password fixtures were
+not available. Equivalent synthetic PDFs were tested instead. The synthetic
+columns were extracted in content-stream order: left top, left bottom, right
+top, right bottom. This does not guarantee reading order for other layouts.
+Image-only and password-protected documents showed distinct guidance and
+could be deferred; a mixed batch became ready after the supported documents
+were confirmed and unsupported documents deferred.
+
 ### Implementation browser results
 
 The browser was VS Code's integrated Chromium (`Chrome/150.0.7871.250`,
@@ -172,6 +191,23 @@ action-specific errors remain separately visible until resolved. Confirmation
 also checks the bundle's Unicode code-point text limit before saving; the text
 is never truncated. The draft parser and add operation cap the entire draft at
 1,000 documents, so its non-deferred bundle cannot exceed the schema's limit.
+
+Page-selection validity is derived from the effective selection and known page
+count. A selection error records the page count but is not recorded as a PDF
+extraction error; correcting an old, precisely identified selection error
+clears only that error. Existing batch settings continue to affect documents
+without individual overrides. One-page conflicts require an explicit choice
+to include the available page.
+
+PDF reselection checks identity locally before associating the file. It
+automatically starts initial extraction only when the selection is valid, no
+prepared text or confirmation can be overwritten, and no unchanged
+unsupported failure blocks retry. Existing text requires explicit consent to
+replace even when it was not manually edited. Password, no-text, invalid-PDF
+and other failures retain separate recovery guidance without adding persisted
+failure fields. After a reload, a previous no-text failure conservatively
+requires another page-selection change before retrying; original PDF bytes are
+never persisted.
 
 Store the effective page set used for the last confirmation. Resolve batch
 defaults and per-document overrides before comparing; invalidate confirmation
