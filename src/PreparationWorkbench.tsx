@@ -22,7 +22,7 @@ import {
   type PreparationDocument,
   type PreparationDraft,
 } from './preparationDraft'
-import { confirmReviewAndFindNext } from './preparationReview'
+import { canConfirmReview, confirmReviewAndFindNext, retryReviewSave, type ConfirmationRetry } from './preparationReview'
 import { PreparationStore, type PreparationPersistenceState } from './preparationPersistence'
 import { G11Workspace } from './g11Workspace'
 import './PreparationWorkbench.css'
@@ -65,7 +65,7 @@ function documentStatus(draft: PreparationDraft, document: PreparationDocument):
   if (document.extraction_error) return 'Extraktion fehlgeschlagen'
   if (!document.extracted_pages) return 'PDF noch nicht extrahiert'
   if (!isDocumentSelectionFresh(draft, document)) return 'Seitenauswahl geändert · erneute Extraktion erforderlich'
-  if (document.confirmed) return 'Bestätigt'
+  if (isDocumentConfirmationFresh(draft, document)) return 'Bestätigt'
   if (!document.pseudonymized) return 'Textprüfung und Pseudonymisierung bestätigen'
   return 'Prüfung ausstehend'
 }
@@ -73,6 +73,7 @@ function documentStatus(draft: PreparationDraft, document: PreparationDocument):
 export default function PreparationWorkbench() {
   const [draft, setDraft] = useState<PreparationDraft | null>(null)
   const draftRef = useRef<PreparationDraft | null>(null)
+  const confirmationRetryRef = useRef<ConfirmationRetry | null>(null)
   const storeRef = useRef<PreparationStore | null>(null)
   const saveTimer = useRef<number | undefined>(undefined)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -80,6 +81,7 @@ export default function PreparationWorkbench() {
   const previewGeneration = useRef(0)
   const [files, setFiles] = useState<Map<string, File>>(new Map())
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selectedIdRef = useRef<string | null>(null)
   const [writable, setWritable] = useState(false)
   const [persistence, setPersistence] = useState<PreparationPersistenceState>('saved')
   const [busy, setBusy] = useState(false)
@@ -98,7 +100,10 @@ export default function PreparationWorkbench() {
   if (!storeRef.current) {
     storeRef.current = new PreparationStore(undefined, (state, failure) => {
       setPersistence(state)
-      if (state === 'saved') setUnpersistedConfirmationId(null)
+      if (state === 'saved') {
+        setUnpersistedConfirmationId(null)
+        confirmationRetryRef.current = null
+      }
       if (failure) setError(`Lokaler Speicherfehler: ${message(failure)}`)
     })
   }
@@ -107,8 +112,16 @@ export default function PreparationWorkbench() {
   const pending = draft?.pending_finalization ?? null
 
   function showDraft(next: PreparationDraft): void {
+    if (draftRef.current?.draft_id !== next.draft_id || draftRef.current.revision !== next.revision) {
+      confirmationRetryRef.current = null
+    }
     draftRef.current = next
     setDraft(next)
+  }
+
+  function selectDocument(reflectionId: string | null): void {
+    selectedIdRef.current = reflectionId
+    setSelectedId(reflectionId)
   }
 
   function clearSaveTimer(): void {
@@ -142,7 +155,7 @@ export default function PreparationWorkbench() {
     const saved = await store.load()
     if (saved) {
       showDraft(saved)
-      setSelectedId(saved.documents[0]?.reflection_id ?? null)
+      selectDocument(saved.documents[0]?.reflection_id ?? null)
     } else if (store.canEdit) {
       const created = await store.initialize()
       showDraft(created)
@@ -299,7 +312,7 @@ export default function PreparationWorkbench() {
           const added = addPreparationDocument(draftRef.current!, file.name, hash)
           await commitNow(added.draft)
           setFiles(previous => new Map(previous).set(added.document.reflection_id, file))
-          setSelectedId(added.document.reflection_id)
+          selectDocument(added.document.reflection_id)
           await extractFile(added.document.reflection_id, file)
         } catch (failure) {
           failures.push(`${file.name}: ${message(failure)}`)
@@ -416,27 +429,33 @@ export default function PreparationWorkbench() {
   async function confirmText(): Promise<void> {
     if (!draftRef.current || !selected) return
     const confirmedDocument = selected
-    let saveStarted = false
+    let saveIntent: ConfirmationRetry | null = null
     setBusy(true)
     setNotice('')
     try {
       const next = await confirmReviewAndFindNext(draftRef.current, confirmedDocument.reflection_id, async nextDraft => {
-        saveStarted = true
+        saveIntent = { draftId: nextDraft.draft_id, revision: nextDraft.revision, reflectionId: confirmedDocument.reflection_id }
         await commitNow(nextDraft)
       })
       setUnpersistedConfirmationId(null)
       setError(previous => previous.startsWith(`${confirmedDocument.reflection_label}:`) ? '' : previous)
-      if (next) {
-        setSelectedId(next.reflection_id)
-        setNotice(next.extraction_error
-          ? `${confirmedDocument.reflection_label} bestätigt. ${next.reflection_label} benötigt Hilfe bei der Extraktion; prüfen Sie die Hinweise bei diesem Dokument.`
-          : `${confirmedDocument.reflection_label} bestätigt. Weiter mit ${next.reflection_label}.`)
-      }
+      advanceAfterConfirmation(confirmedDocument, next)
     } catch (failure) {
-      if (saveStarted) setUnpersistedConfirmationId(confirmedDocument.reflection_id)
+      if (saveIntent) {
+        confirmationRetryRef.current = saveIntent
+        setUnpersistedConfirmationId(confirmedDocument.reflection_id)
+      }
       setError(`${confirmedDocument.reflection_label}: ${message(failure)}`)
     }
     finally { setBusy(false) }
+  }
+
+  function advanceAfterConfirmation(confirmed: PreparationDocument, next: PreparationDocument | null): void {
+    if (!next) return
+    selectDocument(next.reflection_id)
+    setNotice(next.extraction_error
+      ? `${confirmed.reflection_label} bestätigt. ${next.reflection_label} benötigt Hilfe bei der Extraktion; prüfen Sie die Hinweise bei diesem Dokument.`
+      : `${confirmed.reflection_label} bestätigt. Weiter mit ${next.reflection_label}.`)
   }
 
   async function prepareFinalization(): Promise<void> {
@@ -530,7 +549,7 @@ export default function PreparationWorkbench() {
     try {
       const next = completeFinalization(draftRef.current)
       await commitNow(next)
-      setSelectedId(next.documents[0]?.reflection_id ?? null)
+      selectDocument(next.documents[0]?.reflection_id ?? null)
       setBundleDownloadStarted(false)
       setBundleAcknowledged(false)
       setMappingDownloadStarted(false)
@@ -542,7 +561,10 @@ export default function PreparationWorkbench() {
   async function retrySave(): Promise<void> {
     setError('')
     setBusy(true)
-    try { await store.retry() }
+    try {
+      const continuation = await retryReviewSave(() => store.retry(), () => draftRef.current, () => selectedIdRef.current, confirmationRetryRef.current)
+      if (continuation) advanceAfterConfirmation(continuation.confirmed, continuation.next)
+    }
     catch (failure) { setError(`Speichern fehlgeschlagen: ${message(failure)}`) }
     finally { setBusy(false) }
   }
@@ -558,7 +580,7 @@ export default function PreparationWorkbench() {
         updated.delete(reflectionId)
         return updated
       })
-      if (selectedId === reflectionId) setSelectedId(next.documents[0]?.reflection_id ?? null)
+      if (selectedId === reflectionId) selectDocument(next.documents[0]?.reflection_id ?? null)
     } catch (failure) { setError(message(failure)) }
   }
 
@@ -612,7 +634,7 @@ export default function PreparationWorkbench() {
           {draft.documents.length > 0
             ? <ul className="preparation-document-list">
               {draft.documents.map(document => <li key={document.reflection_id} className={document.reflection_id === selectedId ? 'selected' : ''}>
-                <button className="document-select" disabled={busy} onClick={() => { setSelectedId(document.reflection_id); setNotice('') }}>
+                <button className="document-select" disabled={busy} onClick={() => { if (selectedIdRef.current !== document.reflection_id) confirmationRetryRef.current = null; selectDocument(document.reflection_id); setNotice('') }}>
                   <strong>{document.reflection_label}</strong><span>{document.original_filename}</span><small>{document.confirmed && document.reflection_id === unpersistedConfirmationId && persistence !== 'saved' ? 'Bestätigung noch nicht gespeichert' : documentStatus(draft, document)}</small>
                 </button>
                 <button className="text-button" disabled={!writable || busy || Boolean(pending)} onClick={() => void toggleDeferred(document.reflection_id, !document.deferred)}>{document.deferred ? 'Wieder aufnehmen' : 'Zurückstellen'}</button>
@@ -671,11 +693,12 @@ export default function PreparationWorkbench() {
             />
           </label>
           <p className="preparation-hint">Prüfen Sie den extrahierten Text auf Vollständigkeit, Reihenfolge und personenbezogene Angaben. Korrigieren Sie Extraktionsfehler und pseudonymisieren Sie identifizierende Angaben bei Bedarf manuell; unveränderter Text kann nach der Prüfung bestätigt werden. Layouts und Absätze werden nicht zuverlässig rekonstruiert.</p>
+          {!selected.prepared_text.trim() && <p className="preparation-hint">Der vorbereitete Text darf für die Bestätigung nicht leer sein.</p>}
           <div className="preparation-document-actions">
-            <button disabled={!writable || busy || Boolean(pending) || !currentPagesFresh || Boolean(selected.extraction_error)} onClick={() => void confirmText()}>
+            <button disabled={!writable || busy || Boolean(pending) || !draft || !canConfirmReview(draft, selected)} onClick={() => void confirmText()}>
               Textprüfung und Pseudonymisierung bestätigen
             </button>
-            {selected.confirmed && <span className="confirmed-state" role="status">{selected.reflection_id === unpersistedConfirmationId && persistence !== 'saved' ? 'Bestätigung noch nicht gespeichert' : 'Für die aktuellen Seiten bestätigt'}</span>}
+            {isDocumentConfirmationFresh(draft, selected) && <span className="confirmed-state" role="status">{selected.reflection_id === unpersistedConfirmationId && persistence !== 'saved' ? 'Bestätigung noch nicht gespeichert' : 'Für die aktuellen Seiten bestätigt'}</span>}
           </div>
         </section>}
 

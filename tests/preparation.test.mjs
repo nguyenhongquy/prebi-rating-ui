@@ -38,7 +38,7 @@ require.cache[compiledLocalModule] = {
 }
 
 const { PREPARATION_PREFIX, PreparationStore } = require(process.env.PREBI_PREPARATION_PERSISTENCE_MODULE)
-const { confirmReviewAndFindNext } = require(`${process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.slice(0, process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.lastIndexOf('/') + 1)}preparationReview.js`)
+const { canConfirmReview, confirmReviewAndFindNext, retryReviewSave } = require(`${process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.slice(0, process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.lastIndexOf('/') + 1)}preparationReview.js`)
 const { G11Workspace } = require(process.env.PREBI_G11_WORKSPACE_MODULE)
 const locks = {
   async request(_name, _options, callback) {
@@ -121,6 +121,88 @@ test('invalid reviews and failed persistence cannot produce a navigation result'
   const failed = domain.recordExtractionFailure(extracted, added.document.reflection_id, 'PDF failed')
   await assert.rejects(confirmReviewAndFindNext(failed, added.document.reflection_id, async () => { saves++ }), /Extraktionsfehler/)
   assert.equal(saves, 0)
+})
+
+test('a failed confirmation save resumes navigation only after a successful retry', async () => {
+  entries.clear()
+  writeFailure = null
+  const store = new PreparationStore(storage)
+  assert.equal(await store.acquireEditing(), true)
+  const first = addDocument(await store.initialize(), 'first.pdf', 'a'.repeat(64))
+  const second = addDocument(first.draft, 'second.pdf', 'b'.repeat(64))
+  let draft = domain.recordExtraction(second.draft, first.document.reflection_id, 3, [1, 2, 3], 'Text')
+  let intent
+  writeFailure = new Error('Storage unavailable')
+  await assert.rejects(confirmReviewAndFindNext(draft, first.document.reflection_id, async value => {
+    draft = value
+    intent = { draftId: value.draft_id, revision: value.revision, reflectionId: first.document.reflection_id }
+    await store.save(value)
+  }), /Storage unavailable/)
+  await assert.rejects(retryReviewSave(() => store.retry(), () => draft, () => first.document.reflection_id, intent), /Storage unavailable/)
+  writeFailure = null
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  let settled = false
+  const retrying = retryReviewSave(async () => { await gate; await store.retry() }, () => draft, () => first.document.reflection_id, intent)
+    .then(value => { settled = true; return value })
+  await Promise.resolve()
+  assert.equal(settled, false)
+  release()
+  const continuation = await retrying
+  assert.equal(continuation.confirmed.reflection_id, first.document.reflection_id)
+  assert.equal(continuation.next.reflection_id, second.document.reflection_id)
+  assert.equal((await store.load()).documents[0].confirmed, true)
+  await store.releaseEditing()
+})
+
+test('unrelated retries and changed confirmation drafts do not resume review navigation', async () => {
+  const first = addDocument(domain.createPreparationDraft(), 'first.pdf', 'c'.repeat(64))
+  const second = addDocument(first.draft, 'second.pdf', 'd'.repeat(64))
+  let draft = domain.recordExtraction(second.draft, first.document.reflection_id, 3, [1, 2, 3], 'Text')
+  let intent
+  await assert.rejects(confirmReviewAndFindNext(draft, first.document.reflection_id, async value => {
+    draft = value
+    intent = { draftId: value.draft_id, revision: value.revision, reflectionId: first.document.reflection_id }
+    throw new Error('Storage unavailable')
+  }), /Storage unavailable/)
+  let retried = 0
+  const retry = async () => { retried++ }
+  assert.equal(await retryReviewSave(retry, () => draft, () => first.document.reflection_id, null), null)
+  assert.equal(await retryReviewSave(retry, () => draft, () => second.document.reflection_id, intent), null)
+  const changedText = domain.updatePreparedText(draft, first.document.reflection_id, 'Changed')
+  assert.equal(await retryReviewSave(retry, () => changedText, () => first.document.reflection_id, intent), null)
+  const changedPages = domain.setDocumentPageSelection(draft, first.document.reflection_id, { mode: 'range', start: 2, end: 3 })
+  assert.equal(await retryReviewSave(retry, () => changedPages, () => first.document.reflection_id, intent), null)
+  let selected = first.document.reflection_id
+  assert.equal(await retryReviewSave(async () => { selected = second.document.reflection_id }, () => draft, () => selected, intent), null)
+  assert.equal(retried, 4)
+})
+
+test('outdated confirmations remain outstanding for navigation', async () => {
+  const first = addDocument(domain.createPreparationDraft(), 'first.pdf', 'e'.repeat(64))
+  const second = addDocument(first.draft, 'second.pdf', 'f'.repeat(64))
+  let draft = domain.recordExtraction(second.draft, first.document.reflection_id, 3, [1, 2, 3], 'First')
+  draft = domain.confirmPreparedText(manuallyPrepare(draft, second.document.reflection_id), second.document.reflection_id)
+  draft = domain.parsePreparationDraft({
+    ...draft,
+    documents: draft.documents.map(document => document.reflection_id === second.document.reflection_id
+      ? { ...document, confirmed_pages: [1] } : document),
+  })
+  const next = await confirmReviewAndFindNext(draft, first.document.reflection_id, async () => {})
+  assert.equal(next.reflection_id, second.document.reflection_id)
+  assert.equal(next.confirmed, true)
+})
+
+test('blank or whitespace-only review text cannot be confirmed', () => {
+  const added = addDocument(domain.createPreparationDraft())
+  let draft = domain.recordExtraction(added.draft, added.document.reflection_id, 3, [1, 2, 3], 'Text')
+  assert.equal(canConfirmReview(draft, draft.documents[0]), true)
+  for (const text of ['', ' \n\t']) {
+    draft = domain.updatePreparedText(draft, added.document.reflection_id, text)
+    assert.equal(canConfirmReview(draft, draft.documents[0]), false)
+    const acknowledged = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
+    assert.throws(() => domain.confirmPreparedText(acknowledged, added.document.reflection_id), /darf nicht leer sein/)
+  }
 })
 
 test('effective page selection changes invalidate confirmation until matching re-extraction', () => {
