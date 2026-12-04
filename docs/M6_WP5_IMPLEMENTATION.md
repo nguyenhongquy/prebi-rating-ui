@@ -118,5 +118,5 @@ The browser's IndexedDB still contains the prior synthetic fixtures and the addi
 - Browser verification was performed manually against the local synthetic app; it is evidence in addition to, not a replacement for, the automated suite. The responsive layout measurement used the seeded synthetic reflection; the split-editor performance check used a separate 15,000-code-point synthetic reflection.
 - The 15,000-code-point editor still presents 14,998 native select options. It rendered in 279 ms in the verification browser, but lower-powered devices and assistive-technology navigation were not separately profiled.
 - The Vite chunk-size advisory remains unresolved and is not a WP5 acceptance failure.
-- Independent code review and explicit human acceptance remain required before WP5 can be accepted or closed.
+- WP5 was accepted at `3a4f7b31349aef7ecef9450af749e78c01eedb00`; [issue #24 is closed](https://github.com/nguyenhongquy/prebi-rating-ui/issues/24#issuecomment-7313286395). Integrated M6 acceptance remains separate.
 - **No real research data were used.** All test sessions and browser content were synthetic, and all generation responses were mocked.

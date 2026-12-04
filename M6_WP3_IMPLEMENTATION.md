@@ -2,9 +2,9 @@
 
 ## Status and scope
 
-This records implementation and verification evidence for WP3 Round 2 corrections. Issue #22 remains open pending human review; this report does not mark the work accepted.
+This records implementation and verification evidence for WP3 Round 2 corrections. WP3 was accepted and [issue #22](https://github.com/nguyenhongquy/prebi-rating-ui/issues/22) is closed; see the [final acceptance record](https://github.com/nguyenhongquy/prebi-rating-ui/issues/22#issuecomment-7308264704). This acceptance does not constitute integrated M6 acceptance.
 
-Frontend issue branch: `copilot/g11-implement-multi-session-persistence`. Corrective implementation commit: `0176ca6f9352c46ec8516446aa1b18b93cfff3cd` (`Refs #22`). Python reference backend: `3ae646fc83242bbdc03c28679112d8751fff3ed6`.
+Frontend issue branch: `copilot/g11-implement-multi-session-persistence`. Accepted corrective implementation: `0176ca6f9352c46ec8516446aa1b18b93cfff3cd`; accepted verification report: `6807d728d3d89256109f940ce3911b50ec07f5de`. Python reference backend: `3ae646fc83242bbdc03c28679112d8751fff3ed6`.
 
 Implemented within WP3:
 
@@ -16,6 +16,14 @@ Implemented within WP3:
 - Complete correction artifact validation, including schema validation, exact reconstruction, contiguous offsets, classifications, history snapshots, and active/retired segment IDs.
 
 Not implemented: text correction, UI, backend endpoints, persistence, LLM/provider calls, and schema version changes. No backend checkout files were changed.
+
+### Accepted validation clarification
+
+The approved [validation clarification](https://github.com/nguyenhongquy/prebi-rating-ui/issues/22#issuecomment-7308258102) keeps `researchContracts.ts` authoritative for complete research-session validation and historical import compatibility. WP3 reuses the authoritative analytics JSON Schema validator and adds semantic checks for correction operations. Some semantic rules remain duplicated; a single shared semantic validator was not fully realized and that maintainability limitation was explicitly accepted.
+
+Valid historical text-corrected analytics remain importable and preserved under the historical research contract. A reviewed artifact whose document text differs from the prepared text is nevertheless ineligible for new annotation corrections; artifact validity and correction eligibility are distinct. Downstream UI must use guarded session-level correction functions, without implicitly tightening historical import validation.
+
+Offsets in the domain are Unicode code points; user-facing split interaction must use the UTF-16 conversion and grapheme-boundary helpers. The independent reviewer inspected source and test integration but did not independently rerun the developer-reported tests, fixture generation, build, or fault injection below.
 
 ## Python reference execution and parity
 
@@ -80,7 +88,7 @@ Export/restore is exercised by correcting a synthetic session, round-tripping it
 ## Implemented, tested, pending, limitations
 
 - **Implemented and tested:** browser-local classification, split, merge; eligibility; no-op handling; attribution; immutable result/history behavior; deterministic timestamps; validation; export/restore parsing; Python mechanics parity as specified above.
-- **Pending human review:** issue #22 acceptance and any reviewer-requested follow-up. No claim of acceptance is made.
+- **Acceptance:** WP3 is accepted and closed at the implementation and verification revisions above; integrated M6 acceptance remains a separate decision.
 - **WP5 handoff:** UI integration should call `graphemeBoundaries` for user-facing split choices and pass the resulting code-point offset to the domain. Existing persistence integration remains outside this implementation.
 - **WP6 handoff:** confirmation/locking lifecycle changes remain outside WP3 and are not represented as delivered here.
 - **Limitations:** runtime grapheme support requires `Intl.Segmenter`; the utility throws when unavailable. Core domain split offsets are code points, not grapheme constrained. Backend parity covers six synthetic cases and documents the two intentional differences above; it is not evidence of UI, persistence, or provider behavior.

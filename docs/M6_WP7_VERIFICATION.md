@@ -1,27 +1,43 @@
-# M6 WP7 Verification — Stages A–D
+# M6 WP7 Verification — Final Stage E submission
 
-**Status:** Stage A–C verification is complete. V01–V15 have evidence within the authorized synthetic scope. Stage D was explicitly authorized on 2026-12-04 and V16 **Passed** as a bounded operational smoke test, subject to the limitations below. WP7/M6 remain pending independent review and human acceptance.
+**Status:** V01–V15 passed within the authorized synthetic scope; separately authorized V16 passed as a bounded operational smoke test. V17 documentation is complete for submission, not independently accepted. WP7 and M6 are submitted for final independent review and human acceptance; neither is formally complete.
 
 ## Scope and safety
 
-Executed the authorized Stage A–C synthetic verification from WP7 issue [#26](https://github.com/nguyenhongquy/prebi-rating-ui/issues/26), against the parent requirements in [#14](https://github.com/nguyenhongquy/prebi-rating-ui/issues/14). This report maps the V01–V15 checks in issue #26 to the parent FR-01–08, AC-01–06, TC1–TC3 and operational safeguards where applicable.
+Executed the authorized Stage A–C synthetic verification and the separately authorized Stage D smoke test from [WP7 #26](https://github.com/nguyenhongquy/prebi-rating-ui/issues/26), against the approved requirements and decisions in [M6 #14](https://github.com/nguyenhongquy/prebi-rating-ui/issues/14). Stage E was explicitly authorized for documentation only after human acceptance of Stages A–D. This report maps V01–V17 to FR-01–08, AC-01–06, TC1–TC3 and the parent acceptance and operational safeguards.
 
-Stages A–C used only generated synthetic reflections, a synthetic pairwise example, and mocked generation responses. The loopback backend replaced both analytics and G1 provider services with deterministic synthetic implementations. Stage D used the separately authorized synthetic input and real Gemini provider; credentials were privately configured only for the backend and were not recorded. No real research data, external tracing, public backend, remote deployment, M7 implementation, merge, or issue closure occurred.
+Stages A–C used only generated synthetic reflections, a synthetic pairwise example, and mocked generation responses. The loopback backend replaced both analytics and G1 provider services with deterministic synthetic implementations. Stage D used the separately authorized synthetic input and real Gemini provider; credentials were privately configured only for the backend and were not recorded. During WP7 verification, no real research data, external tracing, public backend, remote deployment, M7 implementation, merge, or issue closure occurred.
 
 ## Revisions and environment
 
 | Component | Revision and state |
 |---|---|
 | Frontend source under test | `52870690977f0df8d46fcaf320aa1f74200b9f67` on `copilot/g11-implement-multi-session-persistence`. The report baseline before the previous completion round was `8c00cadd99eefb85ccb86bdaaf4420d5fc26fb2f`; commit `017fc371cc35ddb2a6ac6c79064a91435fe2bf04` added the report updates and V13 restoration regression. The focused V15 browser check ran from that commit. No frontend application source changed in either verification round. |
+| Frontend Stage D test revision | `1204b0e7888b3e5f8f20d705b3efff4d00aa4876`. Compared with `52870690977f0df8d46fcaf320aa1f74200b9f67`, only the WP7 report and the V13 test changed; the executable frontend application source was unchanged. |
+| Accepted Stage D report revision | `f6342812b1faf20493669148ff1d636d81a96542`; only the WP7 report changed from the Stage D test revision. This is a documentation revision, not the tested runtime revision. |
 | Backend pinned baseline | `3ae646fc83242bbdc03c28679112d8751fff3ed6` (`m3-public-pilot` WP2 revision). |
 | Corrected backend under test | `5318316482c4861be4746ce28545746cc21eda65`; reachable from `origin/m3-public-pilot`. The observed remote branch head is `4e4a3a32786b2b5a64ec8229acc28942fdc981e5`, which contains the correction. |
 | Report | This report is a frontend documentation deliverable. The pre-existing untracked `docs/user-guide/` directory was left untouched. |
 
 Environment: macOS on Apple Silicon; Node `v26.13.1`, Python `3.14.7`, uv `0.13.9`; VS Code-integrated Chromium `150.0.7871.250` / Electron `43.8.9`. Synthetic backend listened only on `127.0.0.1:18765`; Vite used isolated origins `127.0.0.1:23175` and `127.0.0.1:23176`, with `PREBI_G1_BACKEND_URL=http://127.0.0.1:18765`. The second origin was verified empty before workspace restore.
 
+Stage D used separate detached pinned worktrees, frontend Vite `8.3.2` on `127.0.0.1:23177`, and backend Python `3.13.14` with `uv sync --locked` dependencies on `127.0.0.1:18765`. The integrated browser was used on a separate origin; its version was not independently remeasured during Stage D. Stage E reviews and documents the existing evidence; it does not rerun tests, builds, or provider requests.
+
+## Accepted work-package references
+
+| Work package | Accepted record and revision |
+|---|---|
+| WP1 — research contracts and migration | [#21](https://github.com/nguyenhongquy/prebi-rating-ui/issues/21), accepted/closed; implementation `591e924d9c6568f1fa80ab0ff19c14bd03cec394`, review-follow-up documentation `2e9c2bb56fe0d9e6ebc72e19118f54db5ed511b2`. |
+| WP2 — backend analytics API | [backend #11](https://github.com/nguyenhongquy/prebi-g1-backend/issues/11), accepted/closed at `3ae646fc83242bbdc03c28679112d8751fff3ed6`; WP7 provenance correction `5318316482c4861be4746ce28545746cc21eda65` is the tested runtime baseline. |
+| WP3 — browser-local correction domain | [#22](https://github.com/nguyenhongquy/prebi-rating-ui/issues/22#issuecomment-7308264704), accepted/closed; implementation `0176ca6f9352c46ec8516446aa1b18b93cfff3cd`, verification report `6807d728d3d89256109f940ce3911b50ec07f5de`. The approved [validation clarification](https://github.com/nguyenhongquy/prebi-rating-ui/issues/22#issuecomment-7308258102) is retained in [the WP3 report](../M6_WP3_IMPLEMENTATION.md). |
+| WP4 — generation and orchestration | [#23](https://github.com/nguyenhongquy/prebi-rating-ui/issues/23#issuecomment-7311330525), accepted/closed at `177726edbb7c50e56aafa54e29d420fdbe49737d`; see [WP4](M6_WP4_IMPLEMENTATION.md). |
+| WP5 — analytics review and correction UI | [#24](https://github.com/nguyenhongquy/prebi-rating-ui/issues/24#issuecomment-7313286395), accepted/closed at `3a4f7b31349aef7ecef9450af749e78c01eedb00`; see [WP5](M6_WP5_IMPLEMENTATION.md). |
+| WP6 — evaluation and final decisions | [#25](https://github.com/nguyenhongquy/prebi-rating-ui/issues/25#issuecomment-7314459736), accepted/closed; accepted baseline `52870690977f0df8d46fcaf320aa1f74200b9f67`, with executable correction `333dd4c1d9b37c53f7427ba1efaabae1ec1eae07`; see [WP6](M6_WP6_IMPLEMENTATION.md). |
+| WP7 — integrated verification | [#26](https://github.com/nguyenhongquy/prebi-rating-ui/issues/26) remains open; this report and [handover](M6_HANDOVER.md) are the Stage E submission for independent review and human acceptance. |
+
 ## Verification matrix
 
-Status definitions: **Passed** means executed evidence supports the check; **Blocked** means a required portion remains unverified; **Not Run** means no execution is claimed.
+Status definitions: **Passed** means the documented execution or documentation review supports the check, not independent acceptance; **Failed** means an executed check did not meet its criteria; **Blocked** means a required portion remains unverified; **Not Run** means no execution is claimed.
 
 | Check | Status | Evidence and authoritative reference |
 |---|---|---|
@@ -40,6 +56,33 @@ Status definitions: **Passed** means executed evidence supports the check; **Blo
 | V13 — Export and fresh-workspace restore | **Passed** | Exported the actual seven-session workspace (schema 1.1.0; 32,774 bytes). A separate origin had zero IndexedDB keys before initialization and zero session keys after creating only the empty workspace shell. Restored through the production UI and compared stable serialized session objects: 7/7 exact matches, including revisions, artifacts, provenance, histories, evaluations and terminal decisions. The new production-workspace regression also injects a failed autosave, emergency-exports the latest applied snapshot, restores that exact artifact into an empty workspace, and compares every restored session with the export. |
 | V14 — Accessibility and responsive layout | **Passed** | The added actual-browser check verified keyboard-only reflection selection, original/working review switching, native classification type-ahead, split, merge and final confirmation. Escape closed both the correction-destination and final-decision dialogs and restored focus to their respective initiating controls. At 390, 680 and 1,440 CSS px there was no horizontal overflow; the 15,000-code-point segment wrapped and its selector remained responsive. These are focused checks, not a claim of comprehensive accessibility conformance. |
 | V15 — Existing workflow compatibility | **Passed** | Existing browser scenarios covered preparation/PDF selection and bundles, G1 generation, the lecturer demo, and expert pairwise workflow. The focused browser check below exercised the documented `?workflow=review` route with the repository's synthetic bundle, an edit/annotation/approval, local persistence across navigation, resume, and navigation back to the prior workflow. Lecturer API mode remains covered by synthetic mocked tests rather than a live-provider browser run. |
+| V16 — Authorized real-provider integration | **Passed** | One synthetic individual request, HTTP 200, exact schema/text/offsets and runtime provenance, durable outcome and browser-local correction; see Stage D below for human-confirmed configuration and unverified attempt count. |
+| V17 — Traceability and final documentation | **Passed for submission** | Work-package acceptance records, requirement-to-evidence map, historical corrections and limitations are documented here and in [the handover](M6_HANDOVER.md). Independent review and human acceptance remain pending. |
+
+## Requirement-to-evidence traceability
+
+| Parent requirement | Evidence |
+|---|---|
+| FR-01 — generation | V03–V04 and V16: exact payload, validation, provenance, consent and durable individual outcome. |
+| FR-02 — batch orchestration | V05, V09–V11 and R02: ordering, pause/resume, consent and persistence barriers. |
+| FR-03 — review interface | V06, V14 and [WP5](M6_WP5_IMPLEMENTATION.md): original/working views, classifications, uncertainty and history. |
+| FR-04 — local annotation corrections | V06–V07 and V16: guarded correction, immutability, attribution, exact text and local execution. |
+| FR-05 — correction interaction | V06–V07 and V14: drafts, split/merge, conflict resolution, no-op and navigation guards. |
+| FR-06 — evaluation | V08 and [WP6](M6_WP6_IMPLEMENTATION.md): retrospective optional ratings/comment, skipped evaluation and versioned wording. |
+| FR-07 — completion | V08 and [WP6](M6_WP6_IMPLEMENTATION.md): irreversible confirmation/rejection, source validation, locks and blocked rejected feedback. |
+| FR-08 — persistence | V09–V13: latest applied snapshots, exact retry, interrupted recovery, ownership, migration and restoration. |
+| AC-01 — research contracts | V01–V02, V12–V13: authoritative schemas, historical compatibility, migration and parity. |
+| AC-02 — text integrity | V06–V07, V13 and V16: reconstruction, Unicode code points, coverage and exact restoration. |
+| AC-03 — research provenance | V02–V03, V06, V12–V13 and V16: original/working artifacts, histories, schema versus runtime commit, and unknown historical provenance. |
+| AC-04 — external processing | V03–V05 and V16: consent, bounded retry configuration, safe errors, backend-only credentials and disabled tracing. |
+| AC-05 — local-first architecture | V04–V05, V09–V13 and V16: local workspace, browser correction, loopback and same-origin proxy. |
+| AC-06 — workflow compatibility | V02, V14–V15: historic contracts and existing G1, expert, lecturer and preparation workflows. |
+| TC1 — API and operational controls | V03–V05, V10 and V16: request limits, safe outcomes, timeout uncertainty, retry behavior, proxy and runtime provenance. |
+| TC2 — contract consistency and attribution | V02, V05–V08 and V12–V13: bundle order, schema/questionnaire versions, label attribution and historical nulls. |
+| TC3 — engineering and verification | V01, V06–V14 and V16: parity, Unicode, guarded asynchronous transitions, atomic migration, recovery and browser/provider evidence. |
+| Section 7 — acceptance criteria | Generation/batch V03–V05; review/correction V06–V07; evaluation/completion V08; persistence/recovery V09–V13; regression and operational verification V01–V03, V14–V17. |
+
+Within the approved local trust boundary, the frontend checks header presence/format and relies on the backend's clean-runtime attestation; a 40-character format check alone does not authenticate a backend. The actual Stage D operator verified the running checkout and compared the returned header with the pinned runtime. This is not a remote-deployment attestation mechanism.
 
 ### Stage A — Commands and outcomes
 
@@ -48,7 +91,7 @@ Status definitions: **Passed** means executed evidence supports the check; **Blo
 - Pinned backend: `cd /tmp/prebi-g1-backend-wp7-3ae646f && PYTHONPATH=/tmp/prebi-g1-backend-wp7-3ae646f/src /Users/quynguyen/Documents/CodingProjects/prebi-g1-backend/.venv/bin/python -m pytest -q --tb=short` — **156 passed**.
 - Corrected backend: `cd /tmp/prebi-g1-backend-wp7-corrected && PYTHONPATH=/tmp/prebi-g1-backend-wp7-corrected/src /Users/quynguyen/Documents/CodingProjects/prebi-g1-backend/.venv/bin/python -m pytest -q --tb=short` — **156 passed**.
 - Backend package build in both worktrees: `uv build` — passed.
-- No dependencies or tooling were installed for verification.
+- No dependencies or tooling were installed for Stage A verification. Stage D separately installed the locked backend environment as recorded above.
 
 ### Defect and corrective commit
 
@@ -81,9 +124,12 @@ Status definitions: **Passed** means executed evidence supports the check; **Blo
 
 ## Limitations and remaining blockers
 
-1. Lecturer API mode was not exercised end-to-end in a browser. `lecturerApi.test.mjs` and `lecturerPersistence.test.mjs` cover opt-in, request validation, persistence and recovery with synthetic/mocked APIs; no real provider was invoked.
+1. Lecturer API mode was not exercised end-to-end in a browser. `lecturerApi.test.mjs` and `lecturerPersistence.test.mjs` cover opt-in, request validation, persistence and recovery with synthetic/mocked APIs; no live provider was invoked for that mode.
 2. V14 focused keyboard, dialog-focus, responsive and long-segment checks pass; they do not establish comprehensive accessibility conformance.
-3. No Stage D real-provider smoke test was executed. WP7/M6 remain pending independent review and human acceptance.
+3. Stage D's exact backend provider attempt count remains unverified; its approved ASCII-only input does not independently exercise non-ASCII offset boundaries, which were tested separately in V07.
+4. The Vite chunk-size advisory remains. Abrupt browser closure may lose unsaved changes; frontend cancellation or timeout does not establish backend/provider termination. Export initiation does not prove a retained backup.
+5. Docker, packaged-runtime and remote-deployment provenance are outside the verified local workflow. Remote access control, scientific analytics quality, representative performance and production reliability remain unverified.
+6. WP3's accepted semantic-validator duplication is a nonblocking maintainability limitation; historical validity must not be tightened to match correction eligibility.
 
 ## Round 2 completion evidence (R01–R04)
 
@@ -134,7 +180,7 @@ This browser evidence complements `tests/g11Workspace.test.mjs` — **“exclusi
 
 ### R04 — V01–V15 criterion-level traceability
 
-Each row below accounts for every mandatory checklist item in that V group. V15 is now supported by the focused browser evidence above; its remaining lecturer API limitation is stated separately and no real provider was used.
+Each row below accounts for every mandatory checklist item in that V group. V15 is supported by the focused browser evidence above; its remaining lecturer API limitation is stated separately. These V01–V15 checks used no real provider.
 
 | Check | Status | Mandatory subcriteria and concrete evidence |
 |---|---|---|
@@ -156,7 +202,7 @@ Each row below accounts for every mandatory checklist item in that V group. V15 
 
 ## Stage A–C completion and Stage D outcome
 
-Stage A–C are complete within the approved synthetic-only restrictions. V01–V15 have Passed evidence. Stage D passed one bounded Google Gemini operational smoke test after resolving the initial preflight blockers documented below. No Stage E finalization, merge, issue closure, M6 completion declaration, or M7 implementation occurred.
+Stage A–C are complete within the approved synthetic-only restrictions. V01–V15 have Passed evidence. Stage D passed one bounded Google Gemini operational smoke test after resolving the initial preflight blockers documented below. Stage E prepares documentation for review only; no merge, issue closure, M6 completion declaration, or M7 implementation occurred.
 
 ## Stage D — Authorized preflight and V16 result
 
@@ -189,4 +235,12 @@ The initial preflight stopped before dispatch because the backend checkout was n
 | Provider calls during review/correction | The browser observer recorded no additional analytics request during original inspection, correction, and history review. A defensive analytics-request interception during reload observed no attempted request. |
 | **V16 status** | **Passed**, with backend attempt count unverified and non-ASCII offset boundaries not independently exercised by this approved input. |
 
-This single operational smoke test does not establish scientific analytics quality, representative latency, production reliability, or remote deployment readiness. Stage E remains subject to independent review and further authorization.
+This single operational smoke test does not establish scientific analytics quality, representative latency, production reliability, or remote deployment readiness.
+
+## Stage E — Submission and recommendations
+
+V17 is complete for submission: accepted work-package records, evidence and requirement traceability are consolidated above, stale implementation-report status is synchronized, and the concise [M6 handover](M6_HANDOVER.md) documents operational use and limitations. This documentation pass reviewed previously recorded test and browser evidence; it did not independently rerun those tests or repeat the provider request.
+
+**M6 acceptance recommendation:** recommend acceptance within the approved local-first M6 scope, subject to independent review and explicit human acceptance of this submission and its stated limitations. WP7 and M6 remain open and are not declared complete.
+
+**Merge-readiness recommendation:** the documented M6 baseline is ready for an independent merge decision after successful final review and human acceptance, subject to the stated limitations. Merging itself requires separate explicit authorization; this submission does not authorize or perform it.

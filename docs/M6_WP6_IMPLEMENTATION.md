@@ -9,7 +9,7 @@
 - Implementation commit: `fbac8815d0e85559a1d0bafe7e26bdcc7fa45ae4`
 - Correction round 1 baseline: `10e22aa4567ef4ca9c8d5da9c70f28d51c5f9916`
 - Correction implementation commit: `333dd4c1d9b37c53f7427ba1efaabae1ec1eae07`
-- Independent code review and explicit human acceptance remain pending. No merge or issue closure was performed.
+- WP6 was accepted at `52870690977f0df8d46fcaf320aa1f74200b9f67`; [issue #25 is closed](https://github.com/nguyenhongquy/prebi-rating-ui/issues/25#issuecomment-7314459736). Integrated M6 acceptance and merging remain separate decisions.
 
 ## Requirement mapping and changed files
 
@@ -93,9 +93,9 @@ The full frontend suite passed with 309 tests and the production build passed af
 
 ## Deviations, limitations, and unresolved items
 
-- No approved requirement or research contract was changed. No WP7 work was started.
-- Browser verification used mocked analytics only; no real-provider smoke test was performed.
+- WP6 changed no approved requirement or research contract; WP7 work had not started at the time of this implementation.
+- WP6 browser verification used mocked analytics only; the later WP7 real-provider smoke test is documented separately.
 - The Vite bundle-size warning remains as noted above.
-- Independent review and explicit human acceptance are still required before WP6 is accepted.
+- WP6 acceptance is recorded above; its historical verification evidence does not itself constitute integrated M6 acceptance.
 
 No real research data were used.

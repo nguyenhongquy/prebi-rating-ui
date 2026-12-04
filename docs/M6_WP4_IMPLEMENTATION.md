@@ -106,4 +106,4 @@ Correction code and tests are committed as `126b7d5a3cae152f33527810081681fbc5a5
 - No real research data, real provider credentials, or real-provider smoke tests were used. Browser verification used synthetic reflections and mocked analytics responses only.
 - No research schemas, backend contracts, issue requirements, or issue states were changed.
 - The repository had untracked files beneath `docs/user-guide/`; they were left untouched and excluded from all commits in this implementation.
-- Passing tests are implementation evidence, not WP4 acceptance. Independent review and explicit human acceptance remain required.
+- WP4 was independently reviewed and accepted at `177726edbb7c50e56aafa54e29d420fdbe49737d`; [issue #23 is closed](https://github.com/nguyenhongquy/prebi-rating-ui/issues/23#issuecomment-7311330525). Its reported tests and browser scenarios were not independently rerun by the reviewer; integrated M6 acceptance is separate.
