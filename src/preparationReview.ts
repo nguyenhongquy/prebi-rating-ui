@@ -1,5 +1,6 @@
 import {
   confirmPreparedText,
+  documentFinalizationError,
   isDocumentConfirmationFresh,
   isDocumentSelectionFresh,
   setDocumentPseudonymized,
@@ -19,12 +20,43 @@ export function canConfirmReview(draft: PreparationDraft, document: PreparationD
     && !document.extraction_error
 }
 
-function findNextReview(draft: PreparationDraft, reflectionId: string): PreparationDocument | null {
+export function unresolvedReviewErrors(draft: PreparationDraft, errors: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(errors).filter(([id]) => {
+    const document = draft.documents.find(item => item.reflection_id === id)
+    return document && !canConfirmReview(draft, document)
+  }))
+}
+
+export type ReviewStatus = 'confirmed' | 'deferred' | 'unsaved' | 'failed' | 'not-extracted' | 'outdated' | 'outstanding'
+
+export function reviewStatus(draft: PreparationDraft, document: PreparationDocument, unsaved: ReadonlySet<string>): ReviewStatus {
+  if (document.deferred) return 'deferred'
+  if (document.extraction_error) return 'failed'
+  if (!document.extracted_pages) return 'not-extracted'
+  if (!isDocumentSelectionFresh(draft, document)) return 'outdated'
+  if (documentFinalizationError(draft, document)) return 'outstanding'
+  if (unsaved.has(document.reflection_id)) return 'unsaved'
+  return 'confirmed'
+}
+
+export function reviewProgress(draft: PreparationDraft, unsaved: ReadonlySet<string>) {
+  const counts = { confirmed: 0, deferred: 0, outstanding: 0, total: draft.documents.length }
+  for (const document of draft.documents) {
+    const status = reviewStatus(draft, document, unsaved)
+    if (status === 'confirmed') counts.confirmed++
+    else if (status === 'deferred') counts.deferred++
+    else counts.outstanding++
+  }
+  return counts
+}
+
+export function findNextReview(draft: PreparationDraft, reflectionId: string | null, unsaved: ReadonlySet<string> = new Set()): PreparationDocument | null {
   const index = draft.documents.findIndex(document => document.reflection_id === reflectionId)
-  const ordered = [...draft.documents.slice(index + 1), ...draft.documents.slice(0, index)]
-  return ordered.find(document => !document.deferred && (
-    !isDocumentConfirmationFresh(draft, document) || !document.pseudonymized || !canConfirmReview(draft, document)
-  )) ?? null
+  const ordered = [...draft.documents.slice(index + 1), ...draft.documents.slice(0, index + 1)]
+  return ordered.find(document => {
+    const status = reviewStatus(draft, document, unsaved)
+    return status !== 'deferred' && status !== 'confirmed'
+  }) ?? null
 }
 
 export async function confirmReviewAndFindNext(

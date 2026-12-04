@@ -38,7 +38,7 @@ require.cache[compiledLocalModule] = {
 }
 
 const { PREPARATION_PREFIX, PreparationStore } = require(process.env.PREBI_PREPARATION_PERSISTENCE_MODULE)
-const { canConfirmReview, confirmReviewAndFindNext, retryReviewSave } = require(`${process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.slice(0, process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.lastIndexOf('/') + 1)}preparationReview.js`)
+const { canConfirmReview, confirmReviewAndFindNext, findNextReview, retryReviewSave, reviewProgress, reviewStatus, unresolvedReviewErrors } = require(`${process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.slice(0, process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.lastIndexOf('/') + 1)}preparationReview.js`)
 const { G11Workspace } = require(process.env.PREBI_G11_WORKSPACE_MODULE)
 const locks = {
   async request(_name, _options, callback) {
@@ -203,6 +203,137 @@ test('blank or whitespace-only review text cannot be confirmed', () => {
     const acknowledged = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
     assert.throws(() => domain.confirmPreparedText(acknowledged, added.document.reflection_id), /darf nicht leer sein/)
   }
+})
+
+test('progress separates confirmed, deferred, outstanding and unsaved confirmations', () => {
+  const first = addDocument(domain.createPreparationDraft(), 'first.pdf', '1'.repeat(64))
+  const second = addDocument(first.draft, 'second.pdf', '2'.repeat(64))
+  const third = addDocument(second.draft, 'third.pdf', '3'.repeat(64))
+  let draft = domain.confirmPreparedText(manuallyPrepare(third.draft, first.document.reflection_id), first.document.reflection_id)
+  draft = domain.setDocumentDeferred(draft, second.document.reflection_id, true)
+  draft = domain.recordExtractionFailure(draft, third.document.reflection_id, 'Extraction failed', 1)
+  const none = new Set()
+  assert.deepEqual(reviewProgress(draft, none), { confirmed: 1, deferred: 1, outstanding: 1, total: 3 })
+  assert.equal(reviewStatus(draft, draft.documents[2], none), 'failed')
+  assert.equal(findNextReview(draft, first.document.reflection_id).reflection_id, third.document.reflection_id)
+  assert.equal(findNextReview(draft, third.document.reflection_id).reflection_id, third.document.reflection_id)
+  assert.deepEqual(reviewProgress(draft, new Set([first.document.reflection_id])), { confirmed: 0, deferred: 1, outstanding: 2, total: 3 })
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set([first.document.reflection_id])), 'unsaved')
+  draft = domain.setDocumentDeferred(draft, first.document.reflection_id, true)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set([first.document.reflection_id])), 'deferred')
+  draft = domain.setDocumentDeferred(draft, first.document.reflection_id, false)
+  assert.equal(reviewStatus(draft, draft.documents[0], none), 'confirmed')
+})
+
+test('a failed confirmation save is outstanding until persistence recovers', async () => {
+  entries.clear()
+  writeFailure = null
+  let state = 'saved'
+  const unsaved = new Set()
+  const store = new PreparationStore(storage, next => {
+    state = next
+    if (next === 'saved') unsaved.clear()
+  })
+  assert.equal(await store.acquireEditing(), true)
+  const added = addDocument(await store.initialize())
+  let draft = domain.recordExtraction(added.draft, added.document.reflection_id, 3, [1, 2, 3], 'Text')
+  writeFailure = new Error('Storage unavailable')
+  await assert.rejects(confirmReviewAndFindNext(draft, added.document.reflection_id, async next => {
+    draft = next
+    unsaved.add(added.document.reflection_id)
+    await store.save(next)
+  }), /Storage unavailable/)
+  assert.equal(state, 'failed')
+  assert.equal(reviewStatus(draft, draft.documents[0], unsaved), 'unsaved')
+  assert.equal(reviewProgress(draft, unsaved).confirmed, 0)
+  writeFailure = null
+  await store.retry()
+  assert.equal(state, 'saved')
+  assert.equal(reviewStatus(draft, draft.documents[0], unsaved), 'confirmed')
+  assert.equal(reviewProgress(draft, unsaved).confirmed, 1)
+  await store.releaseEditing()
+})
+
+test('readiness follows finalization validation for empty, deferred, outstanding and frozen batches', () => {
+  const empty = domain.createPreparationDraft()
+  assert.deepEqual(reviewProgress(empty, new Set()), { confirmed: 0, deferred: 0, outstanding: 0, total: 0 })
+  assert.match(domain.preparationFinalizationError(empty), /mindestens eine bestätigte/)
+  assert.throws(() => domain.createFinalizedPreparation(empty), /mindestens eine bestätigte/)
+  const first = addDocument(empty, 'first.pdf', '4'.repeat(64))
+  const second = addDocument(first.draft, 'second.pdf', '5'.repeat(64))
+  let draft = domain.setDocumentDeferred(second.draft, first.document.reflection_id, true)
+  draft = domain.setDocumentDeferred(draft, second.document.reflection_id, true)
+  assert.deepEqual(reviewProgress(draft, new Set()), { confirmed: 0, deferred: 2, outstanding: 0, total: 2 })
+  assert.match(domain.preparationFinalizationError(draft), /mindestens eine bestätigte/)
+  assert.throws(() => domain.createFinalizedPreparation(draft), /mindestens eine bestätigte/)
+  draft = domain.setDocumentDeferred(draft, first.document.reflection_id, false)
+  assert.match(domain.preparationFinalizationError(draft), /R001/)
+  assert.throws(() => domain.createFinalizedPreparation(draft), /R001/)
+  draft = domain.confirmPreparedText(manuallyPrepare(draft, first.document.reflection_id), first.document.reflection_id)
+  assert.equal(domain.preparationFinalizationError(draft), null)
+  assert.deepEqual(reviewProgress(draft, new Set()), { confirmed: 1, deferred: 1, outstanding: 0, total: 2 })
+  const frozen = domain.createFinalizedPreparation(draft)
+  assert.equal(domain.preparationFinalizationError(frozen), null)
+  assert.equal(domain.createFinalizedPreparation(frozen), frozen)
+  draft = domain.setDocumentDeferred(draft, second.document.reflection_id, false)
+  assert.match(domain.preparationFinalizationError(draft), /R002/)
+})
+
+test('editing, page changes, failed extraction and recovery update readiness and status', () => {
+  const added = addDocument(domain.createPreparationDraft())
+  let draft = domain.confirmPreparedText(manuallyPrepare(added.draft, added.document.reflection_id), added.document.reflection_id)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'confirmed')
+  draft = domain.updatePreparedText(draft, added.document.reflection_id, 'Changed text')
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'outstanding')
+  assert.match(domain.preparationFinalizationError(draft), /R001/)
+  draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, added.document.reflection_id, true), added.document.reflection_id)
+  draft = domain.setDocumentPageSelection(draft, added.document.reflection_id, { mode: 'range', start: 2, end: 3 })
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'outdated')
+  draft = domain.recordExtractionFailure(draft, added.document.reflection_id, 'Failed', 3)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'failed')
+  draft = domain.setDocumentDeferred(draft, added.document.reflection_id, true)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'deferred')
+  draft = domain.setDocumentDeferred(draft, added.document.reflection_id, false)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'failed')
+})
+
+test('a failed extraction cannot be finalized even with an inconsistent stored confirmation', () => {
+  const added = addDocument(domain.createPreparationDraft())
+  let draft = domain.confirmPreparedText(manuallyPrepare(added.draft, added.document.reflection_id), added.document.reflection_id)
+  draft = domain.parsePreparationDraft({ ...draft, documents: [{ ...draft.documents[0], extraction_error: 'Failed' }] })
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'failed')
+  assert.match(domain.preparationFinalizationError(draft), /Extraktionsfehler/)
+  assert.throws(() => domain.createFinalizedPreparation(draft), /Extraktionsfehler/)
+})
+
+test('readiness enforces the bundle text limit using Unicode code points', () => {
+  const added = addDocument(domain.createPreparationDraft())
+  let draft = domain.recordExtraction(added.draft, added.document.reflection_id, 1, [1], '😀'.repeat(100000))
+  draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, added.document.reflection_id, true), added.document.reflection_id)
+  assert.equal(domain.preparationFinalizationError(draft), null)
+  assert.doesNotThrow(() => domain.createFinalizedPreparation(draft))
+  draft = domain.updatePreparedText(draft, added.document.reflection_id, '😀'.repeat(100001))
+  draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, added.document.reflection_id, true), added.document.reflection_id)
+  assert.match(domain.preparationFinalizationError(draft), /zu lang/)
+  assert.throws(() => domain.createFinalizedPreparation(draft), /zu lang/)
+})
+
+test('validation feedback is derived and resolves without clearing unrelated reflection errors', () => {
+  const first = addDocument(domain.createPreparationDraft(), 'first.pdf', '6'.repeat(64))
+  const second = addDocument(first.draft, 'second.pdf', '7'.repeat(64))
+  let draft = domain.recordExtractionFailure(second.draft, first.document.reflection_id, 'Failed', 3)
+  draft = domain.recordExtractionFailure(draft, second.document.reflection_id, 'Failed too', 3)
+  const errors = { [first.document.reflection_id]: 'First error', [second.document.reflection_id]: 'Second error' }
+  assert.deepEqual(unresolvedReviewErrors(draft, errors), errors)
+  draft = domain.setDocumentDeferred(draft, second.document.reflection_id, true)
+  assert.deepEqual(unresolvedReviewErrors(draft, errors), errors)
+  draft = domain.setDocumentDeferred(draft, second.document.reflection_id, false)
+  assert.match(domain.preparationFinalizationError(draft), /R001/)
+  draft = domain.recordExtraction(draft, first.document.reflection_id, 3, [1, 2, 3], 'Text')
+  draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, first.document.reflection_id, true), first.document.reflection_id)
+  assert.deepEqual(unresolvedReviewErrors(draft, errors), { [second.document.reflection_id]: 'Second error' })
+  assert.match(domain.preparationFinalizationError(draft), /R002/)
+  assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'confirmed')
 })
 
 test('effective page selection changes invalidate confirmation until matching re-extraction', () => {

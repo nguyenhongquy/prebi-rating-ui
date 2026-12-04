@@ -1,4 +1,5 @@
 import { parseReflectionBundle, type ReflectionBundle } from './researchContracts'
+import reflectionBundleSchema from '../schemas/g1.1/reflection-bundle-1.0.0.schema.json'
 
 export type PageSelection =
   | { mode: 'all' }
@@ -344,6 +345,32 @@ export function isDocumentConfirmationFresh(draft: PreparationDraft, document: P
     && samePages(document.confirmed_pages, effectivePages(document, draft.batch_page_selection))
 }
 
+export function documentFinalizationError(draft: PreparationDraft, document: PreparationDocument): string | null {
+  if (!isDocumentConfirmationFresh(draft, document)) return `${document.reflection_label}: Prüfen und bestätigen Sie den Text mit der aktuellen Seitenauswahl.`
+  if (document.extraction_error) return `${document.reflection_label}: Beheben Sie den Extraktionsfehler vor dem Abschluss.`
+  if (!document.pseudonymized) return `${document.reflection_label}: Bestätigen Sie die Prüfung und Pseudonymisierung vor dem Abschluss.`
+  if (!document.prepared_text.trim()) return `${document.reflection_label}: Der vorbereitete Text darf nicht leer sein.`
+  const maxLength = reflectionBundleSchema.properties.reflections.items.properties.prepared_text.maxLength
+  if (document.prepared_text.length > maxLength) {
+    let length = 0
+    for (const _character of document.prepared_text) {
+      if (++length > maxLength) return `${document.reflection_label}: Der vorbereitete Text ist für das Reflexionspaket zu lang.`
+    }
+  }
+  return null
+}
+
+export function preparationFinalizationError(draft: PreparationDraft): string | null {
+  if (draft.pending_finalization) return null
+  const active = draft.documents.filter(document => !document.deferred)
+  if (!active.length) return 'Fügen Sie mindestens eine bestätigte Reflexion zum Abschluss hinzu.'
+  for (const document of active) {
+    const error = documentFinalizationError(draft, document)
+    if (error) return error
+  }
+  return null
+}
+
 export function updatePreparedText(draft: PreparationDraft, reflectionId: string, text: string): PreparationDraft {
   requireThat(!draft.pending_finalization, 'Ein Abschlussstand ist noch offen; bearbeiten Sie ihn zuerst.')
   requireThat(typeof text === 'string', 'Der Reflexionstext muss Text sein.')
@@ -399,12 +426,8 @@ export function removePreparationDocument(draft: PreparationDraft, reflectionId:
 export function createFinalizedPreparation(draft: PreparationDraft, createdAt = new Date().toISOString()): PreparationDraft {
   if (draft.pending_finalization) return draft
   const active = draft.documents.filter(document => !document.deferred)
-  requireThat(active.length > 0, 'Fügen Sie mindestens eine bestätigte Reflexion zum Abschluss hinzu.')
-  for (const document of active) {
-    requireThat(isDocumentConfirmationFresh(draft, document), `${document.reflection_label}: Prüfen und bestätigen Sie den Text mit der aktuellen Seitenauswahl.`)
-    requireThat(document.pseudonymized, `${document.reflection_label}: Bestätigen Sie die Prüfung und Pseudonymisierung vor dem Abschluss.`)
-    requireThat(document.prepared_text.trim().length > 0, `${document.reflection_label}: Der vorbereitete Text darf nicht leer sein.`)
-  }
+  const validationError = preparationFinalizationError(draft)
+  requireThat(!validationError, validationError ?? '')
   const bundle = parseReflectionBundle({
     kind: 'prebi_reflection_bundle',
     schema_version: '1.0.0',

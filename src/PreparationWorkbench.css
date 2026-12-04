@@ -14,12 +14,26 @@
 .page-range, .preview-controls, .preparation-document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .page-range label, .preview-controls label { display: flex; align-items: center; gap: .45rem; }
 .page-range input { width: 6rem; }
+.preparation-progress { display: grid; gap: .2rem; margin: 1.2rem 0; }
+.preparation-progress > strong { color: #21643b; font-size: 1.35rem; }
+.preparation-progress > span { color: #435568; }
+.preparation-progress p { margin: .25rem 0; font-size: .9rem; }
+.preparation-progress-bar { display: flex; height: .55rem; overflow: hidden; border-radius: 1rem; background: #e6eaee; }
+.progress-confirmed { background: #2d7950; }
+.progress-deferred { background: #8a6c2c; }
+.progress-outstanding { background: #c9d1da; }
 .preparation-document-list { display: grid; gap: .5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
 .preparation-document-list li { display: flex; align-items: center; gap: .5rem; border: 1px solid #dce2e8; border-radius: .4rem; padding: .55rem; }
+.preparation-document-list li.status-confirmed { border-left: .3rem solid #2d7950; }
+.preparation-document-list li.status-deferred { border-left: .3rem solid #8a6c2c; }
+.preparation-document-list li.status-failed, .preparation-document-list li.status-unsaved { border-left: .3rem solid #b33a3a; background: #fff7f6; }
+.preparation-document-list li.status-outdated, .preparation-document-list li.status-outstanding, .preparation-document-list li.status-not-extracted { border-left: .3rem solid #597493; }
 .preparation-document-list li.selected { border-color: #376a9b; box-shadow: 0 0 0 1px #376a9b; }
 .document-select { flex: 1; display: grid; justify-items: start; gap: .15rem; min-width: 0; border: 0; background: transparent; text-align: left; }
 .document-select span { max-width: 100%; overflow-wrap: anywhere; }
-.document-select small { color: #526170; }
+.document-select small { display: flex; align-items: center; gap: .3rem; color: #526170; font-weight: 600; }
+.status-confirmed .document-select small { color: #21643b; }
+.status-failed .document-select small, .status-unsaved .document-select small { color: #842029; }
 .text-button { border: 0; background: transparent; color: #285d87; text-decoration: underline; }
 .danger-text, .preparation-error { color: #842029; }
 .reselect-file { display: grid; gap: .4rem; }

@@ -159,6 +159,17 @@ Re-extraction uses the current effective page range and requires explicit
 overwrite consent when text has been edited. Persist edits and status changes;
 surface failed writes and retain pending snapshots for retry.
 
+The preparation list derives its status and progress from the draft rather than
+persisting additional workflow state. Confirmed, deferred and outstanding
+counts are mutually exclusive; deferred documents count as processed but are
+excluded from the analysis package. A confirmation awaiting local persistence
+remains outstanding until the save succeeds. Finalization availability and
+its validation share the same individual checks, including current pages,
+pseudonymization, nonblank text, the bundle schema's text limit and absence of
+an extraction failure. An all-deferred batch cannot produce an empty bundle.
+Validation guidance is derived from the current draft, while persistence and
+per-document action errors remain separately visible until resolved.
+
 Store the effective page set used for the last confirmation. Resolve batch
 defaults and per-document overrides before comparing; invalidate confirmation
 only when that document's effective set of pages changes. If a changed setting
