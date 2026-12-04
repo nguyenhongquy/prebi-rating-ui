@@ -338,6 +338,12 @@ export function isDocumentSelectionFresh(draft: PreparationDraft, document: Prep
   return samePages(document.extracted_pages, currentPages)
 }
 
+export function isDocumentConfirmationFresh(draft: PreparationDraft, document: PreparationDocument): boolean {
+  return document.confirmed
+    && isDocumentSelectionFresh(draft, document)
+    && samePages(document.confirmed_pages, effectivePages(document, draft.batch_page_selection))
+}
+
 export function updatePreparedText(draft: PreparationDraft, reflectionId: string, text: string): PreparationDraft {
   requireThat(!draft.pending_finalization, 'Ein Abschlussstand ist noch offen; bearbeiten Sie ihn zuerst.')
   requireThat(typeof text === 'string', 'Der Reflexionstext muss Text sein.')
@@ -395,10 +401,7 @@ export function createFinalizedPreparation(draft: PreparationDraft, createdAt = 
   const active = draft.documents.filter(document => !document.deferred)
   requireThat(active.length > 0, 'Fügen Sie mindestens eine bestätigte Reflexion zum Abschluss hinzu.')
   for (const document of active) {
-    const currentPages = effectivePages(document, draft.batch_page_selection)
-    requireThat(document.confirmed
-      && isDocumentSelectionFresh(draft, document)
-      && samePages(document.confirmed_pages, currentPages), `${document.reflection_label}: Prüfen und bestätigen Sie den Text mit der aktuellen Seitenauswahl.`)
+    requireThat(isDocumentConfirmationFresh(draft, document), `${document.reflection_label}: Prüfen und bestätigen Sie den Text mit der aktuellen Seitenauswahl.`)
     requireThat(document.pseudonymized, `${document.reflection_label}: Bestätigen Sie die Prüfung und Pseudonymisierung vor dem Abschluss.`)
     requireThat(document.prepared_text.trim().length > 0, `${document.reflection_label}: Der vorbereitete Text darf nicht leer sein.`)
   }

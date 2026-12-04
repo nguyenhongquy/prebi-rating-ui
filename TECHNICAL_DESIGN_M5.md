@@ -146,7 +146,12 @@ and pseudonymization acknowledgement. Confirmation is an explicit lecturer
 review action and requires nonblank text, an explicit acknowledgement that
 identifying information has been pseudonymized, and extraction for the current
 effective page set; no artificial text change is required, and confirmation
-records no research event. A page-selection change clears confirmation and
+records no research event. One explicit action records both the acknowledgement
+and confirmation in the same draft save. After that save succeeds, the review
+continues with the next unconfirmed, non-deferred document (wrapping through the
+list if needed); failed extraction remains a review item requiring recovery.
+If saving fails, the user remains on the current document and can retry saving.
+A page-selection change clears confirmation and
 blocks reconfirmation until that page set has been re-extracted successfully.
 Re-extraction uses the current effective page range and requires explicit
 overwrite consent when text has been edited. Persist edits and status changes;

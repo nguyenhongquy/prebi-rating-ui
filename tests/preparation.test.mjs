@@ -38,6 +38,7 @@ require.cache[compiledLocalModule] = {
 }
 
 const { PREPARATION_PREFIX, PreparationStore } = require(process.env.PREBI_PREPARATION_PERSISTENCE_MODULE)
+const { confirmReviewAndFindNext } = require(`${process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.slice(0, process.env.PREBI_PREPARATION_PERSISTENCE_MODULE.lastIndexOf('/') + 1)}preparationReview.js`)
 const { G11Workspace } = require(process.env.PREBI_G11_WORKSPACE_MODULE)
 const locks = {
   async request(_name, _options, callback) {
@@ -58,6 +59,69 @@ function manuallyPrepare(draft, id, pages = [1, 2, 3]) {
   next = domain.updatePreparedText(next, id, 'Manuell korrigierter Reflexionstext')
   return domain.setDocumentPseudonymized(next, id, true)
 }
+
+test('one review action saves acknowledgement and confirmation before finding the next eligible reflection', async () => {
+  let draft = domain.createPreparationDraft()
+  const first = addDocument(draft, 'first.pdf', '1'.repeat(64))
+  const done = addDocument(first.draft, 'done.pdf', '2'.repeat(64))
+  const deferred = addDocument(done.draft, 'deferred.pdf', '3'.repeat(64))
+  const failed = addDocument(deferred.draft, 'failed.pdf', '4'.repeat(64))
+  draft = domain.recordExtraction(failed.draft, first.document.reflection_id, 3, [1, 2, 3], 'Reviewed text')
+  draft = manuallyPrepare(draft, done.document.reflection_id)
+  draft = domain.confirmPreparedText(draft, done.document.reflection_id)
+  draft = domain.setDocumentDeferred(draft, deferred.document.reflection_id, true)
+  draft = domain.recordExtractionFailure(draft, failed.document.reflection_id, 'Extraction failed', 1)
+
+  let persisted
+  let finishSave
+  const save = new Promise(resolve => { finishSave = resolve })
+  let settled = false
+  const confirmation = confirmReviewAndFindNext(draft, first.document.reflection_id, async value => {
+    persisted = value
+    await save
+  }).then(value => { settled = true; return value })
+  await Promise.resolve()
+  assert.equal(settled, false)
+  assert.equal(persisted.documents[0].pseudonymized, true)
+  assert.equal(persisted.documents[0].confirmed, true)
+  assert.deepEqual(persisted.documents[0].confirmed_pages, [1, 2, 3])
+  finishSave()
+  const next = await confirmation
+  assert.equal(next.reflection_id, failed.document.reflection_id)
+  assert.equal(next.extraction_error, 'Extraction failed')
+  assert.equal(next.confirmed, false)
+  assert.throws(() => domain.createFinalizedPreparation(persisted), /R004/)
+})
+
+test('review navigation wraps around and returns no next item when only confirmed or deferred documents remain', async () => {
+  let draft = domain.createPreparationDraft()
+  const first = addDocument(draft, 'first.pdf', '5'.repeat(64))
+  const second = addDocument(first.draft, 'second.pdf', '6'.repeat(64))
+  const last = addDocument(second.draft, 'last.pdf', '7'.repeat(64))
+  draft = domain.recordExtraction(last.draft, last.document.reflection_id, 3, [1, 2, 3], 'Last')
+  draft = domain.setDocumentDeferred(draft, second.document.reflection_id, true)
+  let saved
+  const next = await confirmReviewAndFindNext(draft, last.document.reflection_id, async value => { saved = value })
+  assert.equal(next.reflection_id, first.document.reflection_id)
+  saved = domain.recordExtraction(saved, first.document.reflection_id, 3, [1, 2, 3], 'First')
+  assert.equal(await confirmReviewAndFindNext(saved, first.document.reflection_id, async value => { saved = value }), null)
+  assert.equal(saved.documents[2].confirmed, true)
+  assert.equal(domain.createFinalizedPreparation(saved).pending_finalization.bundle.reflections.length, 2)
+})
+
+test('invalid reviews and failed persistence cannot produce a navigation result', async () => {
+  const added = addDocument(domain.createPreparationDraft())
+  let saves = 0
+  await assert.rejects(confirmReviewAndFindNext(added.draft, added.document.reflection_id, async () => { saves++ }), /Extrahieren/)
+  assert.equal(saves, 0)
+  const extracted = domain.recordExtraction(added.draft, added.document.reflection_id, 3, [1, 2, 3], 'Text')
+  await assert.rejects(confirmReviewAndFindNext(extracted, added.document.reflection_id, async () => {
+    throw new Error('Storage unavailable')
+  }), /Storage unavailable/)
+  const failed = domain.recordExtractionFailure(extracted, added.document.reflection_id, 'PDF failed')
+  await assert.rejects(confirmReviewAndFindNext(failed, added.document.reflection_id, async () => { saves++ }), /Extraktionsfehler/)
+  assert.equal(saves, 0)
+})
 
 test('effective page selection changes invalidate confirmation until matching re-extraction', () => {
   let draft = domain.createPreparationDraft()
@@ -89,6 +153,18 @@ test('page selection with the same effective pages preserves confirmation', () =
   draft = domain.confirmPreparedText(draft, added.document.reflection_id)
   draft = domain.setDocumentPageSelection(draft, added.document.reflection_id, { mode: 'range', start: 1, end: 3 })
   assert.equal(draft.documents[0].confirmed, true)
+})
+
+test('confirmation freshness matches the pages required by finalization', () => {
+  const added = addDocument(domain.createPreparationDraft())
+  let draft = domain.confirmPreparedText(manuallyPrepare(added.draft, added.document.reflection_id), added.document.reflection_id)
+  assert.equal(domain.isDocumentConfirmationFresh(draft, draft.documents[0]), true)
+  draft = domain.parsePreparationDraft({
+    ...draft,
+    documents: [{ ...draft.documents[0], confirmed_pages: [1] }],
+  })
+  assert.equal(domain.isDocumentConfirmationFresh(draft, draft.documents[0]), false)
+  assert.throws(() => domain.createFinalizedPreparation(draft), /aktuellen Seitenauswahl/)
 })
 
 test('unchanged extracted text can be reviewed and confirmed; later edits invalidate confirmation', () => {
