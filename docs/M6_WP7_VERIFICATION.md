@@ -1,12 +1,12 @@
-# M6 WP7 Synthetic Verification — Stages A–C
+# M6 WP7 Verification — Stages A–D
 
-**Status:** Stage A–C verification is complete. V01–V15 have evidence within the authorized synthetic scope. Stage D was explicitly authorized on 2026-12-04 but blocked at preflight before dispatch; V16 is **Blocked**. WP7/M6 remain pending independent review and human acceptance.
+**Status:** Stage A–C verification is complete. V01–V15 have evidence within the authorized synthetic scope. Stage D was explicitly authorized on 2026-12-04 and V16 **Passed** as a bounded operational smoke test, subject to the limitations below. WP7/M6 remain pending independent review and human acceptance.
 
 ## Scope and safety
 
 Executed the authorized Stage A–C synthetic verification from WP7 issue [#26](https://github.com/nguyenhongquy/prebi-rating-ui/issues/26), against the parent requirements in [#14](https://github.com/nguyenhongquy/prebi-rating-ui/issues/14). This report maps the V01–V15 checks in issue #26 to the parent FR-01–08, AC-01–06, TC1–TC3 and operational safeguards where applicable.
 
-Stages A–C used only generated synthetic reflections, a synthetic pairwise example, and mocked generation responses. The loopback backend replaced both analytics and G1 provider services with deterministic synthetic implementations. Stage D used no provider credentials and dispatched no requests. No real research data, external tracing, public backend, remote deployment, M7 implementation, merge, or issue closure occurred.
+Stages A–C used only generated synthetic reflections, a synthetic pairwise example, and mocked generation responses. The loopback backend replaced both analytics and G1 provider services with deterministic synthetic implementations. Stage D used the separately authorized synthetic input and real Gemini provider; credentials were privately configured only for the backend and were not recorded. No real research data, external tracing, public backend, remote deployment, M7 implementation, merge, or issue closure occurred.
 
 ## Revisions and environment
 
@@ -156,37 +156,37 @@ Each row below accounts for every mandatory checklist item in that V group. V15 
 
 ## Stage A–C completion and Stage D outcome
 
-Stage A–C are complete within the approved synthetic-only restrictions. V01–V15 have Passed evidence. Stage D was authorized for one bounded Google Gemini smoke test, but preflight blockers prevented dispatch. No Stage E finalization, merge, issue closure, M6 completion declaration, or M7 implementation occurred.
+Stage A–C are complete within the approved synthetic-only restrictions. V01–V15 have Passed evidence. Stage D passed one bounded Google Gemini operational smoke test after resolving the initial preflight blockers documented below. No Stage E finalization, merge, issue closure, M6 completion declaration, or M7 implementation occurred.
 
-## Stage D — Authorized preflight and result
+## Stage D — Authorized preflight and V16 result
 
 **Authorization:** The user explicitly authorized Stage D on 2026-12-04, limited to Google Gemini `gemini-3.5-flash-lite`, at most one frontend generation request, at most three backend provider attempts, no frontend retries or batch generation, tracing disabled, loopback-only backend access through the supported same-origin proxy, and the approved synthetic reflection below. This authorizes this smoke test only.
 
 **Approved input:** “Synthetic smoke-test reflection: Two learners had difficulty with a group task. Next time I will ask each group to restate the instructions.”
 
+The initial preflight stopped before dispatch because the backend checkout was not at the pinned revision and credentials were unavailable to the launch environment. It sent **zero frontend requests and zero provider attempts**. The previously used corrected backend worktree was missing; a new clean detached worktree was prepared at the pinned revision. The developer then privately configured the credential, started the backend, and confirmed the authorized runtime settings.
+
 | Preflight item | Result |
 |---|---|
-| Frontend baseline | **Passed:** branch `copilot/g11-implement-multi-session-persistence`, HEAD `1204b0e7888b3e5f8f20d705b3efff4d00aa4876`. The pre-existing untracked `docs/user-guide/` directory was preserved. |
-| Backend baseline and worktree | **Blocked:** the backend worktree was clean but checked out at `89ca0d8e5f67e0035da09a4a9cb4f81339ac51b6` on `m3-public-pilot`, not the authorized `5318316482c4861be4746ce28545746cc21eda65`. The pinned commit object is locally available but was not checked out or run. |
-| Provider credentials | **Blocked:** neither supported Gemini credential was available in the backend launch environment. Credential values were not read or recorded. |
-| Provider/model defaults | The pinned source defines Google Gemini with default model `gemini-3.5-flash-lite`; `G1_ANALYTICS_MODEL` was unset in the inspected launch environment. No backend process ran, so no effective runtime provider/model configuration was established. |
-| Retry bound | Pinned source sets `MAX_INFERENCE_ATTEMPTS = 3`; its provider adapter is configured for one transport attempt per invocation, with pinned tests asserting that setting. The configured source limit is therefore within the authorized maximum; no live attempt was made. |
-| Tracing and exporters | `G1_ENABLE_TRACING` was unset in the launch environment; pinned source defaults it to false. The inspected LangSmith and OTEL exporter credential/endpoint variables were unset. No backend process ran, so the effective runtime tracing state was not independently exercised. |
-| Loopback and proxy | Frontend Vite configuration binds to `127.0.0.1` and routes `/api/g1.1` to its configured backend target. No backend or frontend server was started for Stage D; runtime loopback binding and proxy routing were not exercised. |
-| Synthetic browser workspace | **Not created:** preflight stopped before browser setup or generation dispatch. |
-
-**Block reason and stop:** Stage D stopped before dispatch because the required credential was unavailable and the backend checkout was not at the pinned revision. No attempt was made to retrieve credentials, switch revisions, relax limits, or bypass validation. No provider request was sent.
+| Frontend baseline | **Passed:** exact frontend `1204b0e7888b3e5f8f20d705b3efff4d00aa4876`, tested from a separate detached worktree using existing local Node dependencies. The development branch is `copilot/g11-implement-multi-session-persistence`; the pre-existing untracked `docs/user-guide/` directory was preserved. |
+| Backend baseline and provenance | **Passed:** clean detached worktree at `5318316482c4861be4746ce28545746cc21eda65`; locked Python dependencies installed, app import and provenance lookup verified. The listening process used that worktree and its Python environment. The original `m3-public-pilot` checkout at `89ca0d8e5f67e0035da09a4a9cb4f81339ac51b6` was not changed. |
+| Provider, credentials and model | **Passed with human confirmation:** the developer confirmed the Gemini credential was available only to the backend and the authorized model was configured; no credential value was inspected or recorded. The pinned source defaults to `gemini-3.5-flash-lite`, and the returned artifact independently reports that model. The frontend server was launched with a cleared environment, without provider credentials. |
+| Retry bound | **Passed:** pinned source limits analytics to `MAX_INFERENCE_ATTEMPTS = 3`; its provider adapter uses one transport attempt per invocation, with pinned tests asserting that configuration. Frontend retries and batch generation were not used. |
+| Tracing and exporters | **Passed with human confirmation:** the developer confirmed `G1_ENABLE_TRACING=false` and the instructed tracing/exporter settings were unset or disabled. Runtime environment values and credentials were not read. |
+| Loopback and proxy | **Passed:** backend listener on `127.0.0.1:18765`, frontend listener on `127.0.0.1:23177`; Vite was configured with the supported `/api/g1.1` same-origin proxy targeting the backend. The actual request reached that proxy and returned the backend provenance header. |
+| Synthetic browser workspace | **Passed:** isolated origin with an empty research workspace; one synthetic reflection bundle was imported through the supported UI. The selected, durably stored prepared text was checked for exact equality with the approved input before consent and dispatch. |
 
 | V16 evidence | Result |
 |---|---|
-| Frontend generation requests | **0** |
-| Backend provider attempts | **0**; there was no request. This is a count of observed attempts, not an estimate of attempts from a timed-out request. |
-| HTTP outcome / end-to-end latency | **Not applicable:** no request was dispatched. |
-| Request payload and exact input preparation | **Not run:** no browser workspace or prepared reflection was created. |
-| Artifact schema, identity, reconstruction, segment coverage and Unicode offsets | **Not run:** no provider artifact was returned. |
-| Generation metadata, prompt/codebook metadata, schema provenance and runtime provenance | **Not run:** no artifact or runtime provenance header was observed. |
-| IndexedDB persistence and review/correction | **Not run:** no generation artifact was persisted and no annotation correction was applied. |
-| Provider calls during correction | **Not exercised:** no review or correction workflow ran; no additional provider calls occurred. |
-| **V16 status** | **Blocked** |
+| Frontend generation requests | **1** individual POST, no frontend retry or batch request. An in-browser observer captured the request and guarded against a second analytics dispatch. |
+| Backend provider attempts | **Unverified:** the successful artifact and available safe operational evidence do not expose an exact attempt count. The configured maximum was three; no tracing or additional request was used to determine the count. |
+| HTTP outcome / latency | **HTTP 200** through `http://127.0.0.1:23177/api/g1.1/analytics`; observed browser fetch-to-complete-response-body latency **1,195.5 ms**. Persisted frontend request timestamps span approximately 1,205 ms. |
+| Request payload | Captured JSON contained exactly `document_id` and `reflection_text`; the synthetic document ID was `9b751657-c81c-44de-8b5a-8f46c7dc0001` and the text exactly matched the approved input. |
+| Original artifact and offsets | **Passed:** the authoritative frontend `ReflectionAnalytics` schema validator accepted the original; document ID and original/document text matched exactly. Two ordered segments covered code-point offsets `[0,80)` and `[80,140)` contiguously, each substring matched, and concatenation reconstructed all 140 code points exactly. The approved input contains only ASCII, so this run does not independently exercise non-ASCII offset boundaries. |
+| Metadata and provenance | Artifact metadata reports schema `1.0.0`, model `gemini-3.5-flash-lite`, prompt `1.1.0`, codebook `0.1.0`, and analysis timestamp `2026-12-04T10:17:41.189916Z`. Persisted schema provenance is `source_schema_version=1.0.0`, `source_commit=25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98`; this schema source commit is distinct from the runtime generation backend commit. The returned `X-PReBi-Backend-Commit` and persisted `generation_backend_commit` both equal `5318316482c4861be4746ce28545746cc21eda65`. |
+| Persistence and review | IndexedDB stored the original artifact identical to the response, generation metadata, and the successful request outcome with a single frontend attempt ID. The original was inspected in the actual review UI. |
+| Local correction | Added one `UA` label to segment `s1` via the review UI as an operational correction, not a quality judgment. IndexedDB revision 3 retained a valid working artifact, exact reconstructed text and contiguous offsets, unchanged original, and one `reclassified` history record with before/after snapshots and actor `synthetic-wp7-smoke`; the new label is attributed to `lecturer`. The working state and history persisted after a browser reload. |
+| Provider calls during review/correction | The browser observer recorded no additional analytics request during original inspection, correction, and history review. A defensive analytics-request interception during reload observed no attempted request. |
+| **V16 status** | **Passed**, with backend attempt count unverified and non-ASCII offset boundaries not independently exercised by this approved input. |
 
-This smoke test was not completed; no latency, schema, runtime provenance, persistence, or correction acceptance is claimed. A single operational smoke test, even if passed, would not establish scientific analytics quality, representative latency, production reliability, or remote deployment readiness.
+This single operational smoke test does not establish scientific analytics quality, representative latency, production reliability, or remote deployment readiness. Stage E remains subject to independent review and further authorization.
