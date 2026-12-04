@@ -4,6 +4,9 @@ import {
   brandId,
   brandUUID,
   createResearchSession,
+  migrateResearchSession,
+  migrateWorkspaceExport,
+  orderResearchSessions,
   parseReflectionBundle as parseM3ReflectionBundle,
   parseResearchSession as parseM3ResearchSession,
   parseWorkspaceExport as parseM3WorkspaceExport,
@@ -25,9 +28,32 @@ export type WorkspaceMetadata = {
   selected_session_id: string | null
   last_exported_at: string | null
   last_exported_revisions: Record<string, number>
+  last_exported_schema_version: '1.0.0' | '1.1.0' | null
 }
 
 export type PersistenceState = 'unsaved' | 'saving' | 'saved' | 'failed'
+export type GenerationLease = {
+  token: string
+  generation: number
+  ownership: number
+}
+export type AnalyticsRequestContext = GenerationLease & {
+  sessionId: string
+  attemptId: string
+}
+
+export function createLatestRequestGuard() {
+  let generation = 0
+  return {
+    begin() {
+      const current = ++generation
+      return () => current === generation
+    },
+    invalidate() {
+      generation++
+    },
+  }
+}
 
 function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -56,7 +82,9 @@ function parseMetadata(value: unknown): WorkspaceMetadata {
   requireThat(value.last_exported_at === null || typeof value.last_exported_at === 'string', 'Ungültiger Exportzeitpunkt.')
   requireThat(isRecord(value.last_exported_revisions)
     && Object.values(value.last_exported_revisions).every(revision => Number.isSafeInteger(revision) && (revision as number) >= 0), 'Ungültige Exportrevisionen.')
-  return structuredClone(value) as WorkspaceMetadata
+  requireThat(value.last_exported_schema_version === undefined || value.last_exported_schema_version === null
+    || value.last_exported_schema_version === '1.0.0' || value.last_exported_schema_version === '1.1.0', 'Ungültige Exportversion.')
+  return { ...structuredClone(value), last_exported_schema_version: value.last_exported_schema_version ?? null } as WorkspaceMetadata
 }
 
 export class G11Workspace {
@@ -67,6 +95,12 @@ export class G11Workspace {
   private lockPromise: Promise<void> | undefined
   private queue: Promise<void> = Promise.resolve()
   private readonly pending = new Map<string, ResearchSession>()
+  private readonly appliedSnapshots = new Map<string, ResearchSession>()
+  private readonly persistence = new Map<string, PersistenceState>()
+  private generation = 0
+  private generationLease: GenerationLease | undefined
+  private activeRequest: AnalyticsRequestContext | undefined
+  private workspaceOperation: symbol | undefined
 
   constructor(
     private readonly storage: Pick<typeof import('./localSessions'), 'readSession' | 'writeSession' | 'listSessions' | 'replaceSessions' | 'writeSessionsAtomically'> = { readSession, writeSession, listSessions, replaceSessions, writeSessionsAtomically },
@@ -74,9 +108,129 @@ export class G11Workspace {
   ) {}
 
   get canEdit() { return this.writable }
+  get generationActive() { return this.generationLease !== undefined }
 
-  markUnsaved(sessionId: string) {
+  persistenceState(sessionId: string): PersistenceState {
+    return this.persistence.get(sessionId) ?? 'saved'
+  }
+
+  workspacePersistenceState(sessionIds: string[]): PersistenceState {
+    const ids = new Set([...sessionIds, ...this.persistence.keys()])
+    const states = [...ids].map(sessionId => this.persistenceState(sessionId))
+    if (states.includes('failed')) return 'failed'
+    if (states.includes('saving')) return 'saving'
+    if (states.includes('unsaved')) return 'unsaved'
+    return 'saved'
+  }
+
+  markUnsaved(sessionId: string, snapshot?: ResearchSession) {
+    if (snapshot) {
+      const parsed = parseResearchSession(snapshot)
+      requireThat(parsed.session_id === sessionId, 'Der ungespeicherte Arbeitsstand gehört zu einer anderen Sitzung.')
+      this.rememberAppliedSnapshot(parsed)
+    }
+    this.persistence.set(sessionId, 'unsaved')
     this.changed(sessionId, 'unsaved')
+  }
+
+  beginGenerationLease(): GenerationLease {
+    this.assertWritable()
+    requireThat(!this.workspaceOperation, 'Während eines Arbeitsbereichsvorgangs kann keine Analyse gestartet werden.')
+    requireThat(!this.generationLease, 'Für diesen Arbeitsbereich läuft bereits eine Generierungswarteschlange.')
+    const lease = { token: globalThis.crypto.randomUUID(), generation: ++this.generation, ownership: this.ownership }
+    this.generationLease = lease
+    return { ...lease }
+  }
+
+  private beginWorkspaceOperation(): () => void {
+    return this.claimWorkspaceOperation().release
+  }
+
+  beginCorrectionApplyOperation(): { isCurrent: () => boolean; release: () => void } {
+    return this.claimWorkspaceOperation(true)
+  }
+
+  beginReviewCompletionOperation(): { isCurrent: () => boolean; release: () => void } {
+    return this.claimWorkspaceOperation(true)
+  }
+
+  private claimWorkspaceOperation(allowGeneration = false): { isCurrent: () => boolean; release: () => void } {
+    this.assertWritable()
+    requireThat(allowGeneration || !this.generationLease, 'Während einer Analysewarteschlange kann der Arbeitsbereich nicht geändert werden.')
+    requireThat(!this.workspaceOperation, 'Ein anderer Arbeitsbereichsvorgang läuft bereits.')
+    const operation = Symbol('workspace-operation')
+    const ownership = this.ownership
+    this.workspaceOperation = operation
+    return {
+      isCurrent: () => this.writable && !this.closing
+        && this.ownership === ownership
+        && this.workspaceOperation === operation,
+      release: () => {
+        if (this.workspaceOperation === operation) this.workspaceOperation = undefined
+      },
+    }
+  }
+
+  private rememberAppliedSnapshot(session: ResearchSession): void {
+    const current = this.appliedSnapshots.get(session.session_id)
+    requireThat(!current || session.revision >= current.revision, 'Ein älterer Arbeitsstand kann den neuesten angewendeten Stand nicht ersetzen.')
+    requireThat(!current || session.revision !== current.revision || canonicalJson(session) === canonicalJson(current),
+      'Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten.')
+    if (!current || session.revision > current.revision) this.appliedSnapshots.set(session.session_id, session)
+  }
+
+  private retainAppliedSnapshot(session: ResearchSession): void {
+    const current = this.appliedSnapshots.get(session.session_id)
+    requireThat(!current || session.revision !== current.revision || canonicalJson(session) === canonicalJson(current),
+      'Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten.')
+    if (!current || session.revision > current.revision) this.appliedSnapshots.set(session.session_id, session)
+  }
+
+  private rememberPendingSnapshot(session: ResearchSession): void {
+    const current = this.pending.get(session.session_id)
+    if (current && session.revision < current.revision) return
+    requireThat(!current || session.revision !== current.revision || canonicalJson(session) === canonicalJson(current),
+      'Versionskonflikt: Gleich revisionierte Speicheraufträge enthalten unterschiedliche Daten.')
+    if (!current || session.revision >= current.revision) this.pending.set(session.session_id, session)
+  }
+
+  isGenerationLeaseCurrent(lease: GenerationLease): boolean {
+    return this.writable && !this.closing
+      && this.generationLease?.token === lease.token
+      && this.generationLease.generation === lease.generation
+      && this.ownership === lease.ownership
+  }
+
+  beginAnalyticsRequestContext(lease: GenerationLease, sessionId: string, attemptId: string): AnalyticsRequestContext {
+    requireThat(this.isGenerationLeaseCurrent(lease), 'Der Generierungskontext ist nicht mehr aktuell.')
+    requireThat(!this.activeRequest, 'Im Arbeitsbereich ist bereits eine Analyseanfrage aktiv.')
+    const context: AnalyticsRequestContext = { ...lease, sessionId, attemptId }
+    this.activeRequest = context
+    return { ...context }
+  }
+
+  isAnalyticsRequestContextCurrent(context: AnalyticsRequestContext): boolean {
+    return this.isGenerationLeaseCurrent(context)
+      && this.activeRequest?.token === context.token
+      && this.activeRequest.sessionId === context.sessionId
+      && this.activeRequest.attemptId === context.attemptId
+  }
+
+  isAnalyticsRequestActive(sessionId: string): boolean {
+    return this.activeRequest?.sessionId === sessionId
+  }
+
+  finishAnalyticsRequestContext(context: AnalyticsRequestContext): void {
+    if (this.activeRequest?.token === context.token
+      && this.activeRequest.sessionId === context.sessionId
+      && this.activeRequest.attemptId === context.attemptId) this.activeRequest = undefined
+  }
+
+  finishGenerationLease(lease: GenerationLease): void {
+    if (this.generationLease?.token !== lease.token) return
+    this.activeRequest = undefined
+    this.generationLease = undefined
+    this.generation++
   }
 
   async acquireEditing(): Promise<boolean> {
@@ -88,10 +242,23 @@ export class G11Workspace {
       if (!lock) { acquired(false); return }
       this.closing = false
       this.ownership++
+      this.generation++
       this.writable = true
-      acquired(true)
-      await new Promise<void>(resolve => { this.releaseLock = resolve })
-      this.writable = false
+      const released = new Promise<void>(resolve => { this.releaseLock = resolve })
+      try {
+        await this.migrateStoredWorkspace()
+        if (this.closing) {
+          acquired(false)
+          return
+        }
+        acquired(true)
+        await released
+      } catch (error) {
+        acquired(false)
+        throw error
+      } finally {
+        this.writable = false
+      }
     }).then(() => {}, error => {
       this.writable = false
       acquired(false)
@@ -114,6 +281,9 @@ export class G11Workspace {
     try { await this.flush() } catch {}
     finally {
       this.writable = false
+      this.generation++
+      this.activeRequest = undefined
+      this.generationLease = undefined
       this.releaseLock?.()
       this.releaseLock = undefined
       await this.lockPromise
@@ -121,11 +291,40 @@ export class G11Workspace {
     }
   }
 
+  private async migrateStoredWorkspace(): Promise<void> {
+    const rawMetadata = await this.storage.readSession<unknown>(METADATA_KEY)
+    const entries = await this.storage.listSessions<unknown>(SESSION_PREFIX)
+    if (rawMetadata === undefined) {
+      requireThat(entries.length === 0, 'Sitzungen ohne Arbeitsbereichsmetadaten können nicht migriert werden.')
+      return
+    }
+    const metadata = parseMetadata(rawMetadata)
+    const sessions = entries.map(entry => {
+      const session = migrateResearchSession(entry.value)
+      requireThat(entry.key === this.sessionKey(session.session_id), 'Die gespeicherte Sitzungskennung stimmt nicht überein.')
+      return session
+    })
+    parseM3WorkspaceExport({
+      kind: 'prebi_workspace_export',
+      schema_version: '1.1.0',
+      exported_at: new Date(0).toISOString(),
+      lecturer_id: metadata.lecturer_id,
+      application_version: 'migration',
+      sessions,
+    })
+    if (entries.some((entry, index) => canonicalJson(entry.value) !== canonicalJson(sessions[index]))
+      && metadata.last_exported_schema_version === '1.1.0') metadata.last_exported_schema_version = null
+    const updates: Array<{ key: string; value: unknown }> = entries.flatMap((entry, index) =>
+      canonicalJson(entry.value) === canonicalJson(sessions[index]) ? [] : [{ key: entry.key, value: sessions[index] }])
+    if (canonicalJson(rawMetadata) !== canonicalJson(metadata)) updates.push({ key: METADATA_KEY, value: metadata })
+    if (updates.length) await this.storage.writeSessionsAtomically(updates)
+  }
+
   async initialize(lecturerId: string): Promise<WorkspaceMetadata> {
     identifier(lecturerId, 'Der Dozierendencode ist ungültig.')
     const saved = await this.storage.readSession<unknown>(METADATA_KEY)
     if (saved !== undefined) return parseMetadata(saved)
-    const metadata: WorkspaceMetadata = { lecturer_id: lecturerId, selected_session_id: null, last_exported_at: null, last_exported_revisions: {} }
+    const metadata: WorkspaceMetadata = { lecturer_id: lecturerId, selected_session_id: null, last_exported_at: null, last_exported_revisions: {}, last_exported_schema_version: null }
     if (this.writable) await this.storage.writeSession(METADATA_KEY, metadata)
     return metadata
   }
@@ -136,25 +335,51 @@ export class G11Workspace {
   }
 
   async select(sessionId: string | null): Promise<void> {
-    this.assertWritable()
-    const metadata = await this.metadata()
-    requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
-    if (sessionId !== null) requireThat((await this.load(sessionId)) !== undefined, 'Die ausgewählte Sitzung ist nicht vorhanden.')
-    await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: sessionId })
+    const operation = this.claimWorkspaceOperation(true)
+    try {
+      const metadata = await this.metadata()
+      requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
+      requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
+      if (sessionId !== null) requireThat((await this.load(sessionId)) !== undefined, 'Die ausgewählte Sitzung ist nicht vorhanden.')
+      requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
+      await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: sessionId })
+      requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
+    } finally {
+      operation.release()
+    }
   }
 
   async list(): Promise<ResearchSession[]> {
     const entries = await this.storage.listSessions<unknown>(SESSION_PREFIX)
-    return entries.map(entry => parseResearchSession(entry.value)).sort((a, b) => a.session_id.localeCompare(b.session_id))
+    return orderResearchSessions(entries.map(entry => parseResearchSession(entry.value)))
+  }
+
+  async listApplied(): Promise<ResearchSession[]> {
+    const sessions = new Map<string, ResearchSession>((await this.list()).map(session => [session.session_id, session]))
+    for (const [sessionId, snapshot] of this.appliedSnapshots) {
+      const stored = sessions.get(sessionId)
+      if (!stored || snapshot.revision > stored.revision) sessions.set(sessionId, snapshot)
+      else if (snapshot.revision === stored.revision && canonicalJson(snapshot) !== canonicalJson(stored)) {
+        throw new Error('Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten.')
+      }
+    }
+    return orderResearchSessions([...sessions.values()])
   }
 
   async load(sessionId: string): Promise<ResearchSession | undefined> {
+    const applied = this.appliedSnapshots.get(sessionId)
+    if (applied) return structuredClone(applied)
     const value = await this.storage.readSession<unknown>(this.sessionKey(sessionId))
     return value === undefined ? undefined : parseResearchSession(value)
   }
 
   async importBundle(value: unknown, sessionId: string): Promise<{ session: ResearchSession; created: boolean }> {
-    this.assertWritable()
+    const releaseOperation = this.beginWorkspaceOperation()
+    try { return await this.importBundleWhileLocked(value, sessionId) }
+    finally { releaseOperation() }
+  }
+
+  private async importBundleWhileLocked(value: unknown, sessionId: string): Promise<{ session: ResearchSession; created: boolean }> {
     const bundle = parseReflectionBundle(value)
     const metadata = await this.metadata()
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
@@ -170,6 +395,8 @@ export class G11Workspace {
         bundle.bundle_id,
         reflection,
         generatedId,
+        undefined,
+        index,
       ))
     }
     if (!createdSessions.length) {
@@ -180,6 +407,14 @@ export class G11Workspace {
       }
       return { session: existing, created: false }
     }
+    parseM3WorkspaceExport({
+      kind: 'prebi_workspace_export',
+      schema_version: '1.1.0',
+      exported_at: new Date(0).toISOString(),
+      lecturer_id: metadata.lecturer_id,
+      application_version: 'import',
+      sessions: [...existingSessions, ...createdSessions],
+    })
     const nextMetadata = { ...metadata, selected_session_id: createdSessions[0].session_id }
     await this.storage.writeSessionsAtomically([
       ...createdSessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
@@ -189,33 +424,78 @@ export class G11Workspace {
     return { session, created: true }
   }
 
-  save(sessionValue: ResearchSession): Promise<void> {
+  async save(sessionValue: ResearchSession): Promise<void> {
     this.assertWritable()
     const session = parseResearchSession(sessionValue)
-    return this.enqueueSave(session)
+    requireThat(session.schema_version === '1.1.0', 'Historische Sitzungen müssen vor der Bearbeitung migriert werden.')
+    const locallyApplied = this.appliedSnapshots.get(session.session_id)
+    requireThat(!locallyApplied || session.revision >= locallyApplied.revision, 'Ein älterer Arbeitsstand kann den neuesten angewendeten Stand nicht ersetzen.')
+    requireThat(!locallyApplied || session.revision !== locallyApplied.revision || canonicalJson(session) === canonicalJson(locallyApplied),
+      'Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten.')
+    let stored: unknown
+    try {
+      stored = await this.storage.readSession<unknown>(this.sessionKey(session.session_id))
+    } catch (error) {
+      this.retainAppliedSnapshot(session)
+      this.rememberPendingSnapshot(session)
+      this.persistence.set(session.session_id, 'failed')
+      this.changed(session.session_id, 'failed', error)
+      throw error
+    }
+    const previous = stored === undefined ? undefined : parseResearchSession(stored)
+    requireThat(!previous || session.revision >= previous.revision, 'Ein älterer Arbeitsstand kann den neueren Stand nicht überschreiben.')
+    requireThat(!previous || session.revision !== previous.revision || canonicalJson(session) === canonicalJson(previous),
+      'Versionskonflikt: Der gespeicherte Arbeitsstand enthält bei gleicher Revision andere Daten.')
+    requireThat(!previous || !['approved', 'analytics_rejected', 'feedback_rejected'].includes(previous.stage)
+      || canonicalJson(session) === canonicalJson(previous), 'Abgeschlossene Sitzungen sind schreibgeschützt.')
+    this.retainAppliedSnapshot(session)
+    await this.enqueueSave(session)
   }
 
   private enqueueSave(session: ResearchSession): Promise<void> {
     const ownership = this.ownership
-    this.pending.set(session.session_id, session)
-    this.changed(session.session_id, 'saving')
+    this.rememberPendingSnapshot(session)
+    const latestApplied = this.appliedSnapshots.get(session.session_id)
+    const currentSnapshotIsSaving = latestApplied && canonicalJson(latestApplied) === canonicalJson(session)
+    this.persistence.set(session.session_id, currentSnapshotIsSaving ? 'saving' : 'unsaved')
+    this.changed(session.session_id, currentSnapshotIsSaving ? 'saving' : 'unsaved')
     const operation = this.queue.then(async () => {
       requireThat(this.writable && this.ownership === ownership, 'Ein anderes Fenster hat inzwischen die Bearbeitung übernommen.')
       const current = await this.storage.readSession<unknown>(this.sessionKey(session.session_id))
       const previous = current === undefined ? undefined : parseResearchSession(current)
       if (previous && session.revision < previous.revision) {
         if (this.pending.get(session.session_id) === session) this.pending.delete(session.session_id)
-        throw new Error('Ein älterer Arbeitsstand kann den neueren Stand nicht überschreiben.')
+        const applied = this.appliedSnapshots.get(session.session_id)
+        requireThat(!applied || applied.revision !== previous.revision || canonicalJson(applied) === canonicalJson(previous),
+          'Versionskonflikt: Der gespeicherte Arbeitsstand enthält bei gleicher Revision andere Daten.')
+        if (applied && applied.revision <= previous.revision) this.appliedSnapshots.delete(session.session_id)
+        return
       }
       if (previous && session.revision === previous.revision && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Versionskonflikt: Der Arbeitsstand wurde in einem anderen Fenster geändert.')
       if (previous && ['approved', 'analytics_rejected', 'feedback_rejected'].includes(previous.stage) && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Abgeschlossene Sitzungen sind schreibgeschützt.')
       requireThat(this.writable && this.ownership === ownership, 'Die Bearbeitung wurde während des Schreibens übernommen.')
       if (!previous || session.revision > previous.revision) await this.storage.writeSession(this.sessionKey(session.session_id), session)
-      if (this.pending.get(session.session_id) === session) this.pending.delete(session.session_id)
+      if (this.pending.get(session.session_id) === session) {
+        this.pending.delete(session.session_id)
+        const applied = this.appliedSnapshots.get(session.session_id)
+        if (applied && canonicalJson(applied) === canonicalJson(session)) this.appliedSnapshots.delete(session.session_id)
+      }
     })
     this.queue = operation.catch(() => {})
-    return operation.then(() => this.changed(session.session_id, 'saved'), error => {
-      this.changed(session.session_id, 'failed', error)
+    return operation.then(() => {
+      const state: PersistenceState = this.pending.has(session.session_id)
+        ? 'saving'
+        : this.appliedSnapshots.has(session.session_id) ? 'unsaved' : 'saved'
+      this.persistence.set(session.session_id, state)
+      this.changed(session.session_id, state)
+    }, error => {
+      const pending = this.pending.get(session.session_id)
+      const state: PersistenceState = pending && pending !== session
+        ? 'saving'
+        : pending === session ? 'failed'
+          : this.appliedSnapshots.has(session.session_id) ? 'unsaved' : 'failed'
+      this.persistence.set(session.session_id, state)
+      this.changed(session.session_id, state, error)
       throw error
     })
   }
@@ -232,8 +512,12 @@ export class G11Workspace {
 
   async flush(): Promise<void> {
     await this.queue
-    for (const session of [...this.pending.values()]) await this.enqueueSave(session)
-    await this.queue
+    const failed = [...this.persistence].filter(([, state]) => state === 'failed').map(([sessionId]) => sessionId)
+    if (failed.length) throw new Error(`Speichern fehlgeschlagen; für ${failed.length} Sitzung(en) ist eine ausdrückliche Speicherwiederholung erforderlich.`)
+    if (this.pending.size) throw new Error('Nicht gespeicherte Arbeitsstände müssen ausdrücklich erneut gespeichert werden.')
+    if ([...this.persistence.values()].includes('unsaved')) {
+      throw new Error('Es gibt geplante, noch nicht dauerhaft gespeicherte Änderungen.')
+    }
   }
 
   async recover(): Promise<string[]> {
@@ -257,17 +541,23 @@ export class G11Workspace {
     catch (error) { if (!emergency) throw error }
     const stored = await this.list()
     const byId = new Map(stored.map(session => [session.session_id, session]))
-    const inMemory = emergency ? [...this.pending.values(), ...unsaved] : unsaved
+    const inMemory = emergency
+      ? [...this.appliedSnapshots.values(), ...this.pending.values(), ...unsaved]
+      : unsaved
     for (const session of inMemory) {
       const parsed = parseResearchSession(session)
       const storedSession = byId.get(parsed.session_id)
-      if (!storedSession || parsed.revision >= storedSession.revision) byId.set(parsed.session_id, parsed)
+      if (!storedSession || parsed.revision > storedSession.revision) {
+        byId.set(parsed.session_id, parsed)
+      } else if (parsed.revision === storedSession.revision && canonicalJson(parsed) !== canonicalJson(storedSession)) {
+        throw new Error('Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten und wurden nicht zusammengeführt.')
+      }
     }
     const metadata = await this.metadata()
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
     return {
       kind: 'prebi_workspace_export',
-      schema_version: '1.0.0',
+      schema_version: '1.1.0',
       exported_at: new Date().toISOString(),
       lecturer_id: brandId(metadata.lecturer_id),
       application_version: '0.1.0',
@@ -283,13 +573,19 @@ export class G11Workspace {
       ...metadata,
       last_exported_at: at,
       last_exported_revisions: Object.fromEntries(workspace.sessions.map(session => [session.session_id, session.revision])),
+      last_exported_schema_version: workspace.schema_version,
     })
   }
 
   async restore(value: unknown, confirmReplacement: boolean): Promise<'restored' | 'identical'> {
-    this.assertWritable()
+    const releaseOperation = this.beginWorkspaceOperation()
+    try { return await this.restoreWhileLocked(value, confirmReplacement) }
+    finally { releaseOperation() }
+  }
+
+  private async restoreWhileLocked(value: unknown, confirmReplacement: boolean): Promise<'restored' | 'identical'> {
     await this.flush()
-    const workspace = parseWorkspaceExport(value)
+    const workspace = migrateWorkspaceExport(value)
     const existing = await this.list()
     const sortSessions = (sessions: ResearchSession[]) => [...sessions].sort((a, b) => a.session_id.localeCompare(b.session_id))
     if (existing.length && canonicalJson(sortSessions(existing)) === canonicalJson(sortSessions(workspace.sessions))) return 'identical'
@@ -299,11 +595,15 @@ export class G11Workspace {
       selected_session_id: workspace.sessions[0]?.session_id ?? null,
       last_exported_at: null,
       last_exported_revisions: {},
+      last_exported_schema_version: null,
     }
     await this.storage.replaceSessions(G11_PREFIX, [
       { key: METADATA_KEY, value: metadata },
       ...workspace.sessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
     ])
+    this.appliedSnapshots.clear()
+    this.pending.clear()
+    this.persistence.clear()
     return 'restored'
   }
 
@@ -317,6 +617,64 @@ export class G11Workspace {
   }
 }
 
+export type WorkspaceRefreshSnapshot = {
+  metadata: WorkspaceMetadata | undefined
+  sessions: ResearchSession[]
+  selectedSessionId: string | null
+  selectedSession: ResearchSession | null
+}
+
+export function createWorkspaceRefreshCoordinator(
+  workspace: Pick<G11Workspace, 'metadata' | 'listApplied' | 'load'>,
+) {
+  let intendedSelection: string | null | undefined
+  let selectionVersion = 0
+  let refreshVersion = 0
+
+  function setIntendedSelection(sessionId: string | null | undefined) {
+    intendedSelection = sessionId
+    selectionVersion++
+    refreshVersion++
+  }
+
+  return {
+    get intendedSelection() {
+      return intendedSelection
+    },
+    setIntendedSelection,
+    async refresh(explicitSelection?: string | null): Promise<WorkspaceRefreshSnapshot | null> {
+      if (explicitSelection !== undefined && explicitSelection !== intendedSelection) {
+        setIntendedSelection(explicitSelection)
+      }
+
+      const requestSelection = intendedSelection
+      const requestSelectionVersion = selectionVersion
+      const requestVersion = ++refreshVersion
+      const isCurrent = () => requestSelectionVersion === selectionVersion && requestVersion === refreshVersion
+
+      const metadata = await workspace.metadata()
+      if (!isCurrent()) return null
+      if (!metadata) {
+        return { metadata: undefined, sessions: [], selectedSessionId: null, selectedSession: null }
+      }
+
+      const sessions = await workspace.listApplied()
+      if (!isCurrent()) return null
+      const selectedSessionId = requestSelection === undefined ? metadata.selected_session_id : requestSelection
+      const selectedSession = selectedSessionId
+        ? await workspace.load(selectedSessionId) ?? null
+        : null
+      if (!isCurrent()) return null
+
+      if (intendedSelection === undefined) intendedSelection = selectedSessionId
+      return { metadata, sessions, selectedSessionId, selectedSession }
+    },
+    clearIntendedSelection() {
+      setIntendedSelection(undefined)
+    },
+  }
+}
+
 export function parseWorkspaceExport(value: unknown): WorkspaceExport {
   return parseM3WorkspaceExport(value)
 }
@@ -324,32 +682,60 @@ export function parseWorkspaceExport(value: unknown): WorkspaceExport {
 export function hasChangesSinceWorkspaceExport(
   sessions: Pick<ResearchSession, 'session_id' | 'revision'>[],
   exportedRevisions: Record<string, number>,
+  exportedSchemaVersion: WorkspaceMetadata['last_exported_schema_version'],
 ): boolean {
-  return sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
+  return exportedSchemaVersion !== '1.1.0'
+    || sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
 }
 
 export function createAutosaver(workspace: Pick<G11Workspace, 'markUnsaved' | 'save' | 'flush' | 'retry'>, delay = 500) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const scheduled = new Map<string, ResearchSession>()
+  const failed = new Map<string, ResearchSession>()
+  const inFlight = new Map<string, { session: ResearchSession; promise: Promise<void> }>()
+  const sameSnapshot = (left: ResearchSession | undefined, right: ResearchSession) =>
+    Boolean(left && canonicalJson(left) === canonicalJson(right))
+  function persist(session: ResearchSession): Promise<void> {
+    const active = inFlight.get(session.session_id)
+    if (active && sameSnapshot(active.session, session)) return active.promise
+    const promise = (async () => {
+      try {
+        await workspace.save(session)
+      } catch (error) {
+        if (sameSnapshot(scheduled.get(session.session_id), session)) failed.set(session.session_id, session)
+        throw error
+      }
+      if (sameSnapshot(scheduled.get(session.session_id), session)) {
+        scheduled.delete(session.session_id)
+        if (sameSnapshot(failed.get(session.session_id), session)) failed.delete(session.session_id)
+      }
+    })()
+    inFlight.set(session.session_id, { session, promise })
+    void promise.then(
+      () => { if (inFlight.get(session.session_id)?.promise === promise) inFlight.delete(session.session_id) },
+      () => { if (inFlight.get(session.session_id)?.promise === promise) inFlight.delete(session.session_id) },
+    )
+    return promise
+  }
   return {
     schedule(session: ResearchSession) {
-      workspace.markUnsaved(session.session_id)
+      workspace.markUnsaved(session.session_id, session)
+      const previousSnapshot = scheduled.get(session.session_id)
+      if (previousSnapshot && !sameSnapshot(previousSnapshot, session)) failed.delete(session.session_id)
       scheduled.set(session.session_id, session)
-      const previous = timers.get(session.session_id)
-      if (previous) clearTimeout(previous)
+      const previousTimer = timers.get(session.session_id)
+      if (previousTimer) clearTimeout(previousTimer)
       timers.set(session.session_id, setTimeout(() => {
         timers.delete(session.session_id)
-        void workspace.save(session).then(() => {
-          if (scheduled.get(session.session_id) === session) scheduled.delete(session.session_id)
-        }).catch(() => {})
+        void persist(session).catch(() => {})
       }, delay))
     },
     async flush() {
       for (const timer of timers.values()) clearTimeout(timer)
       timers.clear()
       for (const session of [...scheduled.values()]) {
-        await workspace.save(session)
-        if (scheduled.get(session.session_id) === session) scheduled.delete(session.session_id)
+        if (sameSnapshot(failed.get(session.session_id), session)) continue
+        await persist(session)
       }
       await workspace.flush()
     },
@@ -358,8 +744,7 @@ export function createAutosaver(workspace: Pick<G11Workspace, 'markUnsaved' | 's
       if (timer) { clearTimeout(timer); timers.delete(sessionId) }
       const session = scheduled.get(sessionId)
       if (session) {
-        await workspace.save(session)
-        if (scheduled.get(sessionId) === session) scheduled.delete(sessionId)
+        await persist(session)
       } else await workspace.retry(sessionId)
     },
   }

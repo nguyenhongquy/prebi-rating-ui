@@ -5,6 +5,9 @@ design in [`TECHNICAL_DESIGN_G1.1.md`](./TECHNICAL_DESIGN_G1.1.md). M4 reuses
 the versioned M3 reflection bundle, research session, workspace export, domain
 transitions, and validators without changing their public contracts.
 
+The M6 WP1 additions described here upgrade sessions and workspace exports to
+1.1.0; the remaining M4 description records the original 1.0.0 baseline.
+
 ## Scope and dependencies
 
 M4 provides frontend-managed persistence for multiple G1.1 research sessions.
@@ -23,7 +26,7 @@ reused. The G1.1 namespace is `g1.1::`:
 
 | Key | Value |
 | --- | --- |
-| `g1.1::workspace` | Lecturer pseudonym, selected session ID, last initiated export timestamp, and exported session revisions |
+| `g1.1::workspace` | Lecturer pseudonym, selected session ID, last initiated export timestamp, exported session revisions and last exported schema version |
 | `g1.1::session::<session_id>` | One complete M3 `ResearchSession` |
 
 Other workflows' records are not included in G1.1 listing, replacement, export,
@@ -66,7 +69,7 @@ and synthetic autosave controls remain disabled without ownership.
 
 After lock acquisition, the UI keeps editing disabled while it:
 
-1. Validates and loads all persisted G1.1 sessions.
+1. Validates historical sessions and atomically migrates them to 1.1.0, before ordinary loading or recovery.
 2. Applies the M3 `recoverInterruptedRequests` transition to pending requests.
 3. Persists and flushes recovered snapshots.
 4. Reloads workspace metadata and the selected session from IndexedDB.
@@ -91,12 +94,25 @@ contains no browser storage metadata, PDFs, credentials, or tokens.
 After download initiation, metadata records the export timestamp and revision
 of every included session. The UI recommends an external backup if any current
 session is new or has a revision different from the one last exported. A
-successful link click is not proof that the file was retained; the UI says so.
+successful link click is not proof that the download completed or that the file
+was retained. The persistent status and export notice both state that external
+backup retention has not been verified.
 
 Restore first validates the complete M3 workspace export. An identical
 workspace is a no-op; replacing a different nonempty workspace requires explicit
 confirmation. Replacement is atomic. After restore, interrupted-request
 recovery runs before editing is enabled.
+
+Historical exports are validated at their declared version and migrated before
+comparison. Migration preserves research revisions and events and invalidates
+the previous schema-version backup marker. A new backup is recommended until
+a 1.1.0 export is initiated. The same migration runs on direct preparation
+import. Historical working analytics with changed text remain read-only.
+
+WP1 synthetic browser checks exercised migration before recovery, unchanged
+research revisions, the read-only notice, two-tab exclusion, and IndexedDB
+rollback after an injected synchronous write failure. The later M6 review and
+generation workflows are not implemented or validated by these checks.
 
 ## Integration guidance for M5-M9
 

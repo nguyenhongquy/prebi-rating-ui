@@ -1,0 +1,49 @@
+{
+  "questionnaire_id": "analytics_review",
+  "questionnaire_version": "1.1.0",
+  "title": "Analytics Review",
+  "description": "Retrospective expert assessment of the original automatic segmentation and classification after review",
+  "items": [
+    {
+      "id": "segmentation_quality",
+      "label": "Wie angemessen ist die ursprüngliche automatische Segmentierung der Reflexion?",
+      "type": "scale",
+      "scale": {
+        "min": 1,
+        "max": 5,
+        "labels": {
+          "1": "Sehr unangemessen",
+          "2": "Eher unangemessen",
+          "3": "Neutral",
+          "4": "Eher angemessen",
+          "5": "Sehr angemessen"
+        }
+      },
+      "required": false
+    },
+    {
+      "id": "classification_quality",
+      "label": "Wie angemessen ist die ursprüngliche automatische Zuordnung der Reflexionsprozessmerkmale (SW, UA, HA)?",
+      "type": "scale",
+      "scale": {
+        "min": 1,
+        "max": 5,
+        "labels": {
+          "1": "Sehr unangemessen",
+          "2": "Eher unangemessen",
+          "3": "Neutral",
+          "4": "Eher angemessen",
+          "5": "Sehr angemessen"
+        }
+      },
+      "required": false
+    },
+    {
+      "id": "comment",
+      "label": "Optionaler allgemeiner Kommentar zur automatischen Analyse und deren Überprüfung",
+      "type": "text",
+      "maxLength": 5000,
+      "required": false
+    }
+  ]
+}

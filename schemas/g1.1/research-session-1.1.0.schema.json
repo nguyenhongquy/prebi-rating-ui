@@ -1,0 +1,714 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ResearchSession v1.1.0",
+  "description": "Frontend-owned research session for a single lecturer-reflection pair. Contains prepared baseline, analytics, feedback, evaluations and semantic events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "schema_version",
+    "session_id",
+    "lecturer_id",
+    "bundle_id",
+    "reflection_id",
+    "reflection_label",
+    "prepared_text",
+    "revision",
+    "created_at",
+    "updated_at",
+    "stage",
+    "analytics",
+    "feedback",
+    "evaluations",
+    "events",
+    "bundle_position"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "prebi_research_session",
+      "description": "Artifact type identifier"
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.1.0",
+      "description": "Version of this schema"
+    },
+    "session_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique UUID v4 for this session"
+    },
+    "lecturer_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Manually entered lecturer pseudonym, same for all sessions in workspace"
+    },
+    "bundle_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID of source bundle"
+    },
+    "reflection_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID of reflection from bundle; also used as backend document_id"
+    },
+    "reflection_label": {
+      "type": "string",
+      "pattern": "^R\\d{3,}$",
+      "description": "Human-readable label (R001, R002, etc.)"
+    },
+    "prepared_text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100000,
+      "description": "Immutable copy of prepared text at session creation time"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Monotonically increasing session revision number"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+      "description": "UTC timestamp when session was created"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+      "description": "UTC timestamp of last session modification"
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "prepared",
+        "analytics_review",
+        "analytics_confirmed",
+        "analytics_rejected",
+        "feedback_review",
+        "approved",
+        "feedback_rejected"
+      ],
+      "description": "Current lifecycle stage"
+    },
+    "analytics": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "original",
+            "source_schema_version",
+            "source_model_version",
+            "source_commit",
+            "generation_backend_commit"
+          ],
+          "properties": {
+            "original": {
+              "type": "object",
+              "description": "Immutable backend ReflectionAnalytics artifact (versioned snapshot)"
+            },
+            "reviewed": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "Working/confirmed ReflectionAnalytics (may differ from original after lecturer review)"
+            },
+            "confirmed_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+              "description": "UTC timestamp when analytics were confirmed"
+            },
+            "locked_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+              "description": "UTC timestamp when analytics were locked (at first feedback request)"
+            },
+            "rejection": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "timestamp"
+              ],
+              "properties": {
+                "timestamp": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+                  "description": "UTC timestamp of rejection"
+                },
+                "explanation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 10000,
+                  "description": "Optional explanation for rejection"
+                }
+              },
+              "description": "Rejection state if analytics were rejected"
+            },
+            "source_schema_version": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Version of backend ReflectionAnalytics schema used for original artifact"
+            },
+            "source_model_version": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Backend model/codebook version used for analysis"
+            },
+            "source_commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$",
+              "description": "Exact backend source commit for the exported Pydantic contract"
+            },
+            "uncertainty_explanations": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "Frontend-preserved uncertainty explanations associated with reviewed analytics"
+            },
+            "segment_edit_history": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              },
+              "description": "Complete ordered segment edit history"
+            },
+            "generation_backend_commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9a-f]{40}$",
+              "description": "Verified backend generation revision, or null if unknown"
+            }
+          },
+          "description": "Analytics container with original immutable and optional reviewed state"
+        }
+      ]
+    },
+    "feedback": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "original"
+          ],
+          "properties": {
+            "original": {
+              "type": "object",
+              "description": "Immutable originally generated feedback and provenance"
+            },
+            "draft": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "Current draft feedback (working state)"
+            },
+            "revisions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "revision",
+                  "timestamp",
+                  "trigger"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Revision snapshot number"
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+                    "description": "UTC timestamp of revision"
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "enum": [
+                      "field_blur",
+                      "item_added",
+                      "item_removed",
+                      "evidence_changed",
+                      "session_switched",
+                      "approved",
+                      "rejected"
+                    ],
+                    "description": "What caused this revision to be recorded"
+                  },
+                  "feedback": {
+                    "type": "object",
+                    "description": "Full structured feedback snapshot"
+                  }
+                }
+              },
+              "maxItems": 500,
+              "description": "Recorded feedback revisions (excluding draft if unchanged)"
+            },
+            "approval": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "timestamp",
+                "feedback_revision"
+              ],
+              "properties": {
+                "timestamp": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+                  "description": "UTC timestamp of approval"
+                },
+                "feedback_revision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Which feedback revision was approved"
+                }
+              },
+              "description": "Approval decision if feedback was approved"
+            },
+            "rejection": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "timestamp",
+                "reasons",
+                "feedback_revision"
+              ],
+              "properties": {
+                "timestamp": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+                  "description": "UTC timestamp of rejection"
+                },
+                "reasons": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "Inhaltlich fehlerhaft",
+                      "Unzureichender Bezug zur Reflexion",
+                      "Pädagogisch nicht angemessen",
+                      "Zu allgemein oder wenig hilfreich",
+                      "Zu hoher Überarbeitungsaufwand",
+                      "Sonstiges"
+                    ],
+                    "description": "One of the predefined rejection reasons"
+                  },
+                  "uniqueItems": true,
+                  "description": "Selected rejection reasons"
+                },
+                "reason_codes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "CONTENT_ERROR",
+                      "REFLECTION_REFERENCE",
+                      "PEDAGOGICAL_FIT",
+                      "TOO_GENERAL",
+                      "REVISION_EFFORT",
+                      "OTHER"
+                    ]
+                  },
+                  "uniqueItems": true
+                },
+                "feedback_revision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Latest resulting feedback revision referenced by the rejection"
+                },
+                "explanation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 10000,
+                  "description": "Required if only 'Sonstiges' selected; optional otherwise"
+                }
+              },
+              "description": "Rejection decision if feedback was rejected"
+            }
+          },
+          "description": "Feedback container with revision history and approval/rejection state"
+        }
+      ]
+    },
+    "analytics_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "attempt_id",
+        "started_at",
+        "finished_at",
+        "safe_error_category"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "idle",
+            "pending",
+            "succeeded",
+            "failed",
+            "interrupted"
+          ]
+        },
+        "attempt_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128,
+          "pattern": "^([A-Za-z0-9._:-]{1,128})?$"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "safe_error_category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        }
+      }
+    },
+    "feedback_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "attempt_id",
+        "started_at",
+        "finished_at",
+        "safe_error_category"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "idle",
+            "pending",
+            "succeeded",
+            "failed",
+            "interrupted"
+          ]
+        },
+        "attempt_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128,
+          "pattern": "^([A-Za-z0-9._:-]{1,128})?$"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "safe_error_category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        }
+      }
+    },
+    "analytics_attempt_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+      },
+      "uniqueItems": true
+    },
+    "feedback_attempt_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+      },
+      "uniqueItems": true
+    },
+    "evaluations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "questionnaire_id",
+          "questionnaire_version",
+          "status",
+          "artifact",
+          "timestamp"
+        ],
+        "properties": {
+          "questionnaire_id": {
+            "type": "string",
+            "enum": [
+              "analytics_review",
+              "feedback_baseline",
+              "feedback_final"
+            ],
+            "description": "Identifier of static questionnaire"
+          },
+          "questionnaire_version": {
+            "type": "string",
+            "enum": [
+              "1.0.0",
+              "1.1.0"
+            ],
+            "description": "Version of the questionnaire definition"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "skipped"
+            ],
+            "description": "Evaluation status (not reached = no record)"
+          },
+          "artifact": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "revision"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "analytics",
+                  "feedback"
+                ],
+                "description": "What artifact this evaluates"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Which artifact revision was evaluated"
+              }
+            },
+            "description": "Reference to evaluated artifact"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+            "description": "UTC timestamp of evaluation"
+          },
+          "responses": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "segmentation_quality": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Scale 1–5: Sehr unangemessen → Sehr angemessen"
+              },
+              "classification_quality": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Scale 1–5: Sehr unangemessen → Sehr angemessen"
+              },
+              "overall_quality": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Scale 1–5: Sehr schlecht → Sehr gut"
+              },
+              "satisfaction": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Scale 1–5: Sehr unzufrieden → Sehr zufrieden (feedback only)"
+              },
+              "comment": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 5000,
+                "description": "Optional comment"
+              }
+            },
+            "description": "Questionnaire responses (all items optional)"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "questionnaire_id": {
+                  "enum": [
+                    "feedback_baseline",
+                    "feedback_final"
+                  ]
+                }
+              },
+              "required": [
+                "questionnaire_id"
+              ]
+            },
+            "then": {
+              "properties": {
+                "questionnaire_version": {
+                  "const": "1.0.0"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "maxItems": 100,
+      "description": "List of questionnaire submissions and skips"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "timestamp",
+          "type"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Unique sequential event number"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+            "description": "UTC timestamp of event"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "reflection_prepared",
+              "analytics_requested",
+              "analytics_succeeded",
+              "analytics_failed",
+              "analytics_interrupted",
+              "analytics_confirmed",
+              "analytics_rejected",
+              "feedback_requested",
+              "feedback_succeeded",
+              "feedback_failed",
+              "feedback_interrupted",
+              "feedback_revision_recorded",
+              "feedback_approved",
+              "feedback_rejected",
+              "evaluation_submitted",
+              "evaluation_updated",
+              "evaluation_skipped"
+            ],
+            "description": "Semantic event type"
+          },
+          "details": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Type-specific event details (see documentation)"
+          }
+        }
+      },
+      "maxItems": 10000,
+      "description": "Ordered semantic research events"
+    },
+    "bundle_position": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Zero-based position in the original bundle, or null if unknown"
+    }
+  }
+}

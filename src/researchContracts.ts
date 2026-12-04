@@ -19,11 +19,15 @@
 import Ajv from 'ajv'
 import type { ValidateFunction } from 'ajv'
 import addFormats from 'ajv-formats'
+import { canonicalJson } from './ratingValidation'
 import reflectionBundleSchema from '../schemas/g1.1/reflection-bundle-1.0.0.schema.json'
 import reflectionAnalyticsSchema from '../schemas/g1.1/reflection-analytics-1.0.0.schema.json'
 import researchSessionSchema from '../schemas/g1.1/research-session-1.0.0.schema.json'
 import workspaceExportSchema from '../schemas/g1.1/workspace-export-1.0.0.schema.json'
+import researchSessionSchema11 from '../schemas/g1.1/research-session-1.1.0.schema.json'
+import workspaceExportSchema11 from '../schemas/g1.1/workspace-export-1.1.0.schema.json'
 import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.0.0.json'
+import analyticsReviewQuestionnaire11 from '../questionnaires/g1.1/analytics-review-1.1.0.json'
 import feedbackBaselineQuestionnaire from '../questionnaires/g1.1/feedback-baseline-1.0.0.json'
 import feedbackFinalQuestionnaire from '../questionnaires/g1.1/feedback-final-1.0.0.json'
 
@@ -107,7 +111,7 @@ export interface EvaluationResponses {
 
 export interface Evaluation {
   questionnaire_id: QuestionnaireId
-  questionnaire_version: '1.0.0'
+  questionnaire_version: '1.0.0' | '1.1.0'
   status: EvaluationStatus
   artifact: ArtifactReference
   timestamp: string // ISO 8601 UTC
@@ -156,13 +160,13 @@ export interface AnalyticsContainer {
   source_schema_version: string
   source_model_version: string
   source_commit: string
+  generation_backend_commit?: string | null
   uncertainty_explanations?: Record<string, unknown> | null
   segment_edit_history?: unknown[]
 }
 
-export interface ResearchSession {
+interface ResearchSessionBase {
   kind: 'prebi_research_session'
-  schema_version: '1.0.0'
   session_id: SessionId
   lecturer_id: LecturerId
   bundle_id: BundleId
@@ -173,7 +177,6 @@ export interface ResearchSession {
   created_at: string // ISO 8601 UTC
   updated_at: string // ISO 8601 UTC
   stage: SessionStage
-  analytics: AnalyticsContainer | null
   feedback: FeedbackContainer | null
   analytics_request?: TechnicalRequestState
   feedback_request?: TechnicalRequestState
@@ -183,9 +186,14 @@ export interface ResearchSession {
   events: ResearchEvent[]
 }
 
+export type ResearchSession = ResearchSessionBase & (
+  | { schema_version: '1.0.0'; bundle_position?: never; analytics: (Omit<AnalyticsContainer, 'generation_backend_commit'> & { generation_backend_commit?: never }) | null }
+  | { schema_version: '1.1.0'; bundle_position: number | null; analytics: (AnalyticsContainer & { generation_backend_commit: string | null }) | null }
+)
+
 export interface WorkspaceExport {
   kind: 'prebi_workspace_export'
-  schema_version: '1.0.0'
+  schema_version: '1.0.0' | '1.1.0'
   exported_at: string // ISO 8601 UTC
   lecturer_id: LecturerId
   application_version: string
@@ -201,6 +209,10 @@ addFormats(ajv)
 
 function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
 function brandUUID<T>(value: string): T {
@@ -228,6 +240,8 @@ function requireUUID(value: string, label: string): void {
 let reflectionBundleValidator: ValidateFunction<ReflectionBundle> | undefined
 let researchSessionValidator: ValidateFunction<ResearchSession> | undefined
 let workspaceExportValidator: ValidateFunction<WorkspaceExport> | undefined
+let researchSessionValidator11: ValidateFunction<ResearchSession> | undefined
+let workspaceExportValidator11: ValidateFunction<WorkspaceExport> | undefined
 let reflectionAnalyticsValidator: ValidateFunction<Record<string, unknown>> | undefined
 
 function getReflectionBundleValidator(): ValidateFunction<ReflectionBundle> {
@@ -235,17 +249,32 @@ function getReflectionBundleValidator(): ValidateFunction<ReflectionBundle> {
   return reflectionBundleValidator!
 }
 
-function getResearchSessionValidator(): ValidateFunction<ResearchSession> {
+function getResearchSessionValidator(version: unknown): ValidateFunction<ResearchSession> {
+  if (version === '1.1.0') {
+    if (!researchSessionValidator11) researchSessionValidator11 = ajv.compile(researchSessionSchema11) as ValidateFunction<ResearchSession>
+    return researchSessionValidator11
+  }
+  requireThat(version === '1.0.0', 'Unsupported research session schema version.')
   if (!researchSessionValidator) researchSessionValidator = ajv.compile(researchSessionSchema) as ValidateFunction<ResearchSession>
   return researchSessionValidator!
 }
 
-function getWorkspaceExportValidator(): ValidateFunction<WorkspaceExport> {
+function getWorkspaceExportValidator(version: unknown): ValidateFunction<WorkspaceExport> {
+  if (version === '1.1.0') {
+    if (!workspaceExportValidator11) workspaceExportValidator11 = ajv.compile(workspaceExportSchema11) as ValidateFunction<WorkspaceExport>
+    return workspaceExportValidator11
+  }
+  requireThat(version === '1.0.0', 'Unsupported workspace export schema version.')
   if (!workspaceExportValidator) workspaceExportValidator = ajv.compile(workspaceExportSchema) as ValidateFunction<WorkspaceExport>
   return workspaceExportValidator!
 }
 
-function getReflectionAnalyticsValidator(): ValidateFunction<Record<string, unknown>> {
+function questionnaireVersionValid(id: unknown, version: unknown): boolean {
+  return (id === 'analytics_review' && (version === '1.0.0' || version === '1.1.0'))
+    || ((id === 'feedback_baseline' || id === 'feedback_final') && version === '1.0.0')
+}
+
+export function getReflectionAnalyticsValidator(): ValidateFunction<Record<string, unknown>> {
   if (!reflectionAnalyticsValidator) reflectionAnalyticsValidator = ajv.compile(reflectionAnalyticsSchema) as ValidateFunction<Record<string, unknown>>
   return reflectionAnalyticsValidator!
 }
@@ -276,7 +305,7 @@ export function parseReflectionBundle(value: unknown): ReflectionBundle {
   return structuredClone(bundle)
 }
 
-function validateSessionEvents(events: ResearchEvent[]): void {
+function validateSessionEvents(events: ResearchEvent[], version: ResearchSession['schema_version']): void {
   const sequences = new Set<number>()
   let lastSequence = 0
   
@@ -285,11 +314,11 @@ function validateSessionEvents(events: ResearchEvent[]): void {
     requireThat(event.sequence > lastSequence, 'Event sequences must be monotonically increasing.')
     sequences.add(event.sequence)
     lastSequence = event.sequence
-    validateEventPayload(event)
+    validateEventPayload(event, version)
   }
 }
 
-function validateEventPayload(event: ResearchEvent): void {
+function validateEventPayload(event: ResearchEvent, version: ResearchSession['schema_version']): void {
   const details = event.details as Record<string, unknown> | null | undefined
   const type = event.type
   if (type === 'reflection_prepared') {
@@ -315,8 +344,8 @@ function validateEventPayload(event: ResearchEvent): void {
   } else if (type === 'analytics_confirmed' || type === 'analytics_rejected') {
     requireThat(details == null, `${type} must not carry a payload.`)
   } else if (type === 'evaluation_submitted' || type === 'evaluation_updated' || type === 'evaluation_skipped') {
-    requireThat(typeof details?.questionnaire_id === 'string', `${type} requires questionnaire_id.`)
-    requireThat(details?.questionnaire_version === '1.0.0', `${type} requires questionnaire_version 1.0.0.`)
+    requireThat(questionnaireVersionValid(details?.questionnaire_id, details?.questionnaire_version), `${type} requires a supported questionnaire identity and version.`)
+    requireThat(version !== '1.0.0' || details?.questionnaire_version === '1.0.0', `${type} requires questionnaire_version 1.0.0.`)
   }
 }
 
@@ -405,6 +434,9 @@ function validateAnalyticsState(session: ResearchSession): void {
       const reviewed = session.analytics.reviewed as { original_text: string; metadata: unknown; state: string }
       requireThat(reviewed.original_text === original.original_text, 'Reviewed analytics must preserve original_text.')
       requireThat(JSON.stringify(reviewed.metadata) === JSON.stringify(original.metadata), 'Reviewed analytics must preserve original metadata.')
+      if (session.analytics.generation_backend_commit) {
+        requireThat(!isAnalyticsReviewReadOnly(session), 'New reviewed analytics must preserve the prepared text.')
+      }
       if (session.analytics.confirmed_at) requireThat(reviewed.state === 'confirmed', 'Confirmed analytics must reference a confirmed reviewed artifact.')
     }
     if (session.analytics.rejection) {
@@ -462,6 +494,7 @@ function validateFeedbackRevisions(feedback: FeedbackContainer): void {
 
 function validateEvaluations(session: ResearchSession): void {
   for (const evaluation of session.evaluations) {
+    requireThat(questionnaireVersionValid(evaluation.questionnaire_id, evaluation.questionnaire_version), 'Unsupported questionnaire identity or version.')
     // Validate that artifact references are consistent with session state
     if (evaluation.artifact.type === 'analytics') {
       requireThat(session.analytics, `Evaluation references analytics but session has none.`)
@@ -495,18 +528,21 @@ function validateEvaluations(session: ResearchSession): void {
       requireThat(responses?.segmentation_quality == null && responses?.classification_quality == null,
         'feedback_final uses only overall_quality, satisfaction, and comment.')
     }
-    requireThat(!responses?.comment || responses.comment.length <= 5000, 'Evaluation comment exceeds 5000 characters.')
+    requireThat(!responses?.comment || (evaluation.questionnaire_version === '1.1.0'
+      ? Array.from(responses.comment).length : responses.comment.length) <= 5000, 'Evaluation comment exceeds 5000 characters.')
   }
 }
 
 export function parseResearchSession(value: unknown): ResearchSession {
-  const validate = getResearchSessionValidator()
+  const version = typeof value === 'object' && value !== null && 'schema_version' in value ? value.schema_version : undefined
+  const validate = getResearchSessionValidator(version)
   requireThat(validate(value), `Invalid research session: ${ajv.errorsText(validate.errors)}`)
   
   const session = value as ResearchSession
   requireUUID(session.session_id, 'Session ID')
   requireUUID(session.bundle_id, 'Bundle ID')
   requireUUID(session.reflection_id, 'Reflection ID')
+  if (session.bundle_position != null) requireThat(Number.isSafeInteger(session.bundle_position), 'Bundle position must be a safe integer.')
   
   // Domain validations
   validateAnalyticsState(session)
@@ -517,7 +553,7 @@ export function parseResearchSession(value: unknown): ResearchSession {
   }
   
   validateEvaluations(session)
-  validateSessionEvents(session.events)
+  validateSessionEvents(session.events, session.schema_version)
   
   return structuredClone(session)
 }
@@ -525,21 +561,31 @@ export function parseResearchSession(value: unknown): ResearchSession {
 function validateSessionConsistency(workspace: WorkspaceExport): void {
   const lecturerIds = new Set<string>()
   const sessionPairs = new Set<string>()
+  const sessionIds = new Set<string>()
+  const positions = new Set<string>()
   
   for (const session of workspace.sessions) {
+    requireThat(!sessionIds.has(session.session_id), 'Session IDs must be unique within a workspace.')
+    sessionIds.add(session.session_id)
     requireThat(session.lecturer_id === workspace.lecturer_id, 'All sessions must have same lecturer_id as workspace.')
     lecturerIds.add(session.lecturer_id)
     
     const pairKey = `${session.lecturer_id}::${session.reflection_id}`
     requireThat(!sessionPairs.has(pairKey), `Duplicate lecturer-reflection pair found: ${pairKey}`)
     sessionPairs.add(pairKey)
+    if (session.bundle_position != null) {
+      const positionKey = `${session.bundle_id}:${session.bundle_position}`
+      requireThat(!positions.has(positionKey), 'Known bundle positions must be unique within a bundle.')
+      positions.add(positionKey)
+    }
   }
   
   requireThat(lecturerIds.size <= 1, 'All sessions must share the same lecturer_id.')
 }
 
 export function parseWorkspaceExport(value: unknown): WorkspaceExport {
-  const validate = getWorkspaceExportValidator()
+  const version = typeof value === 'object' && value !== null && 'schema_version' in value ? value.schema_version : undefined
+  const validate = getWorkspaceExportValidator(version)
   requireThat(validate(value), `Invalid workspace export: ${ajv.errorsText(validate.errors)}`)
   
   const workspace = value as WorkspaceExport
@@ -552,6 +598,52 @@ export function parseWorkspaceExport(value: unknown): WorkspaceExport {
   validateSessionConsistency(workspace)
   
   return structuredClone(workspace)
+}
+
+export function migrateResearchSession(value: unknown): ResearchSession {
+  const session = parseResearchSession(value)
+  if (session.schema_version === '1.1.0') return session
+  return parseResearchSession({
+    ...session,
+    schema_version: '1.1.0',
+    bundle_position: null,
+    analytics: session.analytics ? { ...session.analytics, generation_backend_commit: null } : null,
+  })
+}
+
+export function migrateWorkspaceExport(value: unknown): WorkspaceExport {
+  const workspace = parseWorkspaceExport(value)
+  if (workspace.schema_version === '1.1.0') return workspace
+  return parseWorkspaceExport({
+    ...workspace,
+    schema_version: '1.1.0',
+    sessions: workspace.sessions.map(migrateResearchSession),
+  })
+}
+
+export function isAnalyticsReviewReadOnly(session: ResearchSession): boolean {
+  const reviewed = session.analytics?.reviewed
+  if (!reviewed || typeof reviewed !== 'object' || !('document_text' in reviewed)) return false
+  return reviewed.document_text !== session.prepared_text
+}
+
+export function orderResearchSessions(sessions: ResearchSession[]): ResearchSession[] {
+  const earliest = new Map<string, number>()
+  for (const session of sessions) {
+    const time = Date.parse(session.created_at)
+    earliest.set(session.bundle_id, Math.min(earliest.get(session.bundle_id) ?? time, time))
+  }
+  const lexical = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+  return [...sessions].sort((a, b) => {
+    const group = earliest.get(a.bundle_id)! - earliest.get(b.bundle_id)! || lexical(a.bundle_id, b.bundle_id)
+    if (group) return group
+    if (a.bundle_position != null && b.bundle_position != null) return a.bundle_position - b.bundle_position
+    if (a.bundle_position != null) return -1
+    if (b.bundle_position != null) return 1
+    const aNumber = BigInt(a.reflection_label.slice(1))
+    const bNumber = BigInt(b.reflection_label.slice(1))
+    return (aNumber < bNumber ? -1 : aNumber > bNumber ? 1 : 0) || lexical(a.reflection_id, b.reflection_id)
+  })
 }
 
 // ============================================================================
@@ -586,7 +678,8 @@ export function createResearchSession(
   bundleId: BundleId,
   reflection: Reflection,
   sessionId?: string,
-  createdAt?: string
+  createdAt?: string,
+  bundlePosition: number | null = null
 ): ResearchSession {
   if (sessionId) requireUUID(sessionId, 'Session ID')
   requireUUID(bundleId, 'Bundle ID')
@@ -596,12 +689,13 @@ export function createResearchSession(
   
   const session: ResearchSession = {
     kind: 'prebi_research_session',
-    schema_version: '1.0.0',
+    schema_version: '1.1.0',
     session_id: brandUUID(sessionId || browserRandomUUID()),
     lecturer_id: lecturerId,
     bundle_id: bundleId,
     reflection_id: reflection.reflection_id,
     reflection_label: reflection.reflection_label,
+    bundle_position: bundlePosition,
     prepared_text: reflection.prepared_text,
     revision: 0,
     created_at: now,
@@ -625,7 +719,7 @@ export function createResearchSession(
 // ============================================================================
 
 const terminalStages: SessionStage[] = ['approved', 'analytics_rejected', 'feedback_rejected']
-function nextSession(session: ResearchSession, patch: Partial<ResearchSession>, timestamp = new Date().toISOString(), revisionIncrement = 1): ResearchSession {
+function nextSession(session: ResearchSession, patch: Partial<ResearchSessionBase> & { analytics?: AnalyticsContainer | null }, timestamp = new Date().toISOString(), revisionIncrement = 1): ResearchSession {
   requireThat(!terminalStages.includes(session.stage), 'Terminal sessions are read-only.')
   const next = structuredClone({ ...session, ...patch, revision: session.revision + revisionIncrement, updated_at: timestamp })
   return parseResearchSession(next)
@@ -659,12 +753,17 @@ export function finishAnalyticsRequest(session: ResearchSession, attemptId: stri
   requireThat(session.analytics_request?.state === 'pending', 'No pending analytics request.')
   requireThat(['prepared', 'analytics_review'].includes(session.stage), 'Analytics request completion is not allowed from this stage.')
   requireThat(result !== 'succeeded' || analytics !== undefined, 'Successful analytics completion requires an analytics artifact.')
+  if (result === 'succeeded' && session.schema_version === '1.1.0') {
+    requireThat(typeof analytics === 'object' && analytics !== null && 'generation_backend_commit' in analytics
+      && typeof analytics.generation_backend_commit === 'string' && /^[0-9a-f]{40}$/.test(analytics.generation_backend_commit),
+    'Successful analytics requires a backend generation provenance commit in the expected format.')
+  }
   const state = result
   const eventType: ResearchEventType = result === 'succeeded' ? 'analytics_succeeded' : result === 'failed' ? 'analytics_failed' : 'analytics_interrupted'
   const eventDetails = result === 'failed'
     ? { attempt_id: attemptId, safe_error_category: safeErrorCategory ?? 'unknown_error' }
     : { attempt_id: attemptId }
-  const next: ResearchSession = structuredClone({
+  const next = structuredClone({
     ...session,
     stage: result === 'succeeded' ? 'analytics_review' : 'prepared',
     ...(result === 'succeeded' && analytics !== undefined ? {
@@ -681,21 +780,30 @@ export function finishAnalyticsRequest(session: ResearchSession, attemptId: stri
   return parseResearchSession(next)
 }
 
-export function confirmAnalytics(session: ResearchSession, timestamp = new Date().toISOString(), reviewed?: unknown): ResearchSession {
-  requireThat(session.analytics, 'Analytics are required before confirmation.')
-  requireThat(session.stage === 'analytics_review', 'Analytics confirmation is not allowed from this source stage.')
-  requireThat(session.analytics_request?.state === 'succeeded', 'Analytics must complete successfully before confirmation.')
-  requireThat(session.analytics.locked_at == null, 'Locked analytics cannot be reconfirmed.')
+function validateAnalyticsReviewSource(session: ResearchSession): void {
+  requireThat(session.analytics, 'Analytics are required before review completion.')
+  requireThat(session.stage === 'analytics_review', 'Analytics review completion is not allowed from this source stage.')
+  requireThat(session.analytics_request?.state === 'succeeded', 'Analytics must complete successfully before review completion.')
+  requireThat(session.analytics.locked_at == null, 'Locked analytics cannot be completed.')
   requireThat(session.analytics.confirmed_at == null, 'Analytics are already confirmed.')
+  requireThat(session.analytics.rejection == null, 'Rejected analytics cannot be completed again.')
+  requireThat(isRecord(session.analytics.original) && session.analytics.original.state === 'original',
+    'Original analytics must be in the original state.')
+  requireThat(session.analytics.reviewed == null
+    || (isRecord(session.analytics.reviewed) && session.analytics.reviewed.state === 'working'),
+    'Reviewed analytics must be in the working state.')
+}
+
+export function confirmAnalytics(session: ResearchSession, timestamp = new Date().toISOString()): ResearchSession {
+  validateAnalyticsReviewSource(session)
+  requireThat(session.analytics, 'Analytics are required before confirmation.')
   const analytics = structuredClone(session.analytics!)
   analytics.source_commit = G1_BACKEND_COMMIT
-  const selected = reviewed !== undefined
-    ? reviewed
-    : analytics.reviewed ?? analytics.original
-  const reviewedArtifact = structuredClone(selected as Record<string, unknown>)
-  requireThat(typeof reviewedArtifact === 'object' && reviewedArtifact !== null, 'Reviewed analytics must be an object.')
+  const reviewedArtifact = structuredClone(analytics.reviewed ?? analytics.original)
+  requireThat(isRecord(reviewedArtifact), 'Reviewed analytics must be an object.')
+  requireThat(reviewedArtifact.state === 'working' || reviewedArtifact.state === 'original',
+    'Reviewed analytics must be working or original before confirmation.')
   reviewedArtifact.state = 'confirmed'
-  requireThat(reviewedArtifact.state === 'working' || reviewedArtifact.state === 'confirmed', 'Reviewed analytics must be working or confirmed.')
   analytics.reviewed = reviewedArtifact
   analytics.confirmed_at = timestamp
   const next = nextSession(session, { analytics, stage: 'analytics_confirmed', events: appendEvent(session, 'analytics_confirmed', timestamp) }, timestamp)
@@ -704,10 +812,7 @@ export function confirmAnalytics(session: ResearchSession, timestamp = new Date(
 }
 
 export function rejectAnalytics(session: ResearchSession, timestamp = new Date().toISOString(), explanation?: string): ResearchSession {
-  requireThat(session.analytics, 'Analytics are required before rejection.')
-  requireThat(session.stage === 'analytics_review', 'Analytics rejection is not allowed from this source stage.')
-  requireThat(session.analytics_request?.state === 'succeeded', 'Analytics must complete successfully before rejection.')
-  requireThat(session.analytics.locked_at == null, 'Locked analytics cannot be rejected.')
+  validateAnalyticsReviewSource(session)
   const analytics = structuredClone(session.analytics!)
   analytics.rejection = { timestamp, ...(explanation !== undefined ? { explanation } : {}) }
   analytics.confirmed_at = null
@@ -750,7 +855,7 @@ export function finishFeedbackRequest(session: ResearchSession, attemptId: strin
   const eventDetails = result === 'failed'
     ? { attempt_id: attemptId, safe_error_category: safeErrorCategory ?? 'unknown_error' }
     : { attempt_id: attemptId }
-  const next: ResearchSession = structuredClone({
+  const next = structuredClone({
     ...session,
     ...(result === 'succeeded' && feedback !== undefined ? { feedback: feedback as FeedbackContainer } : {}),
     stage: result === 'succeeded' ? 'feedback_review' : 'analytics_confirmed',
@@ -840,11 +945,19 @@ export function rejectFeedback(session: ResearchSession, reasons: RejectionReaso
   }, timestamp)
 }
 
-export function recordEvaluation(session: ResearchSession, evaluation: Evaluation, timestamp = new Date().toISOString(), status: 'submitted' | 'updated' | 'skipped' = 'submitted'): ResearchSession {
+export function recordEvaluation(
+  session: ResearchSession,
+  evaluation: Evaluation,
+  timestamp = new Date().toISOString(),
+  status: 'submitted' | 'updated' | 'skipped' = 'submitted',
+  options: { preserveHistory?: boolean } = {},
+): ResearchSession {
   requireThat(!terminalStages.includes(session.stage), 'Terminal sessions are read-only; evaluations cannot be changed.')
+  requireThat(evaluation.questionnaire_id !== 'analytics_review' || session.stage === 'analytics_review',
+    'Analytics review evaluations cannot be changed after review completion.')
   const evaluations = structuredClone(session.evaluations)
   const existingIndex = evaluations.findIndex(item => item.questionnaire_id === evaluation.questionnaire_id)
-  if (existingIndex >= 0) evaluations[existingIndex] = structuredClone(evaluation)
+  if (existingIndex >= 0 && !options.preserveHistory) evaluations[existingIndex] = structuredClone(evaluation)
   else evaluations.push(structuredClone(evaluation))
   const eventType: ResearchEventType = status === 'updated'
     ? 'evaluation_updated'
@@ -898,6 +1011,7 @@ export interface RestoreConflict {
 }
 
 export function detectRestoreConflict(currentSessions: ResearchSession[], importedSession: ResearchSession): RestoreConflict | null {
+  const normalizedImported = migrateResearchSession(importedSession)
   // Check if current workspace is empty
   if (currentSessions.length === 0) {
     return null // No conflict, can restore
@@ -905,8 +1019,8 @@ export function detectRestoreConflict(currentSessions: ResearchSession[], import
   
   // Find matching session by lecturer_id + reflection_id
   const matching = currentSessions.find(s => 
-    s.lecturer_id === importedSession.lecturer_id && 
-    s.reflection_id === importedSession.reflection_id
+    s.lecturer_id === normalizedImported.lecturer_id &&
+    s.reflection_id === normalizedImported.reflection_id
   )
   
   if (!matching) {
@@ -914,7 +1028,7 @@ export function detectRestoreConflict(currentSessions: ResearchSession[], import
   }
   
   // Check if identical
-  if (JSON.stringify(matching) === JSON.stringify(importedSession)) {
+  if (canonicalJson(migrateResearchSession(matching)) === canonicalJson(normalizedImported)) {
     return { type: 'identical', message: 'Imported session is identical to existing session' }
   }
   
@@ -958,19 +1072,19 @@ export function classifyWorkspaceRestore(
   if (candidate.kind !== 'prebi_workspace_export') {
     return { type: 'invalid', message: 'Imported kind is invalid.', replacement_confirmed: false }
   }
-  if (candidate.schema_version !== '1.0.0') {
+  if (candidate.schema_version !== '1.0.0' && candidate.schema_version !== '1.1.0') {
     return { type: 'unsupported', message: 'Imported workspace schema version is unsupported.', replacement_confirmed: false }
   }
   let importedWorkspace: WorkspaceExport
   try {
-    importedWorkspace = parseWorkspaceExport(imported)
+    importedWorkspace = migrateWorkspaceExport(imported)
   } catch {
     return { type: 'invalid', message: 'Imported workspace is malformed.', replacement_confirmed: false }
   }
 
   const currentWorkspace: WorkspaceExport = Array.isArray(current)
-    ? { kind: 'prebi_workspace_export', schema_version: '1.0.0', exported_at: new Date(0).toISOString(), lecturer_id: (current[0]?.lecturer_id ?? '') as LecturerId, application_version: 'unknown', sessions: current }
-    : current
+    ? { kind: 'prebi_workspace_export', schema_version: '1.1.0', exported_at: new Date(0).toISOString(), lecturer_id: (current[0]?.lecturer_id ?? '') as LecturerId, application_version: 'unknown', sessions: current.map(migrateResearchSession) }
+    : migrateWorkspaceExport(current)
   if (currentWorkspace.sessions.length === 0) {
     return { type: 'empty-workspace', message: 'Existing workspace is empty.', replacement_confirmed: false }
   }
@@ -994,8 +1108,9 @@ export function validateImportedSession(value: unknown): ResearchSession {
   }
 }
 
-export function getQuestionnaireDefinition(questionnaireId: QuestionnaireId): unknown {
-  if (questionnaireId === 'analytics_review') return structuredClone(analyticsReviewQuestionnaire)
+export function getQuestionnaireDefinition(questionnaireId: QuestionnaireId, version = questionnaireId === 'analytics_review' ? '1.1.0' : '1.0.0'): unknown {
+  requireThat(questionnaireVersionValid(questionnaireId, version), 'Unsupported questionnaire identity or version.')
+  if (questionnaireId === 'analytics_review') return structuredClone(version === '1.0.0' ? analyticsReviewQuestionnaire : analyticsReviewQuestionnaire11)
   if (questionnaireId === 'feedback_baseline') return structuredClone(feedbackBaselineQuestionnaire)
   return structuredClone(feedbackFinalQuestionnaire)
 }

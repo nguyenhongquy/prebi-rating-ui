@@ -1,15 +1,23 @@
-.app-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 28px; background: var(--ph-white); border-bottom: 1px solid var(--rating-line); }
-.app-identity { display: flex; align-items: center; gap: 24px; min-width: 0; }
-.institution-logo { display: block; width: 230px; height: 90px; object-fit: contain; flex-shrink: 0; }
-.app-name { min-width: 0; border-left: 1px solid var(--rating-line); padding-left: 24px; }
-.project-logo { display: block; width: 150px; max-width: 100%; height: auto; }
-.app-context { display: grid; gap: 6px; text-align: right; font-size: 13px; }
+.app-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 10px 24px; background: var(--ph-white); border-bottom: 1px solid var(--rating-line); }
+.app-identity { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.institution-logo { display: block; width: 190px; height: 64px; object-fit: contain; flex-shrink: 0; }
+.app-name { min-width: 0; border-left: 1px solid var(--rating-line); padding-left: 18px; }
+.project-logo { display: block; width: 124px; max-width: 100%; height: auto; }
+.app-context { display: grid; justify-items: end; gap: 8px; min-width: 0; text-align: right; font-size: 13px; }
+.app-context-summary { display: grid; gap: 3px; }
 .app-context strong { color: var(--ph-moss); }
 .app-context span { line-height: 1.5; }
-.workflow-navigation { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; }
-.workflow-navigation a { color: var(--ph-moss); padding: 6px 0; text-underline-offset: 4px; }
+.application-navigation { display: grid; justify-items: end; gap: 4px; }
+.user-area-navigation, .workflow-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.user-area-navigation { padding: 3px; border-radius: 6px; background: var(--ph-offwhite); }
+.user-area-navigation a { display: inline-flex; align-items: center; min-height: 34px; padding: 6px 12px; border-radius: 4px; color: var(--ph-moss); font-size: 12px; font-weight: 600; text-decoration: none; }
+.user-area-navigation a[aria-current="page"] { background: var(--ph-moss); color: var(--ph-white); }
+.workflow-navigation { gap: 14px; font-size: 12px; }
+.workflow-navigation a, .workflow-navigation button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 6px 2px; color: var(--ph-moss); text-underline-offset: 4px; }
 .workflow-navigation a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 2px; }
-.workflow-navigation a:focus-visible { outline: 3px solid var(--ph-purple); outline-offset: 3px; }
+.workflow-navigation button { border: 0; background: transparent; color: #595959; cursor: not-allowed; }
+.workflow-navigation button small { font-size: 10px; font-weight: 400; }
+.user-area-navigation a:focus-visible, .workflow-navigation a:focus-visible { outline: 3px solid var(--ph-purple); outline-offset: 2px; }
 .evaluation-start { min-height: calc(100svh - 131px); padding: 56px 24px; background: linear-gradient(180deg, var(--ph-white) 0%, var(--ph-offwhite) 100%); }
 .start-content { width: min(100%, 540px); margin: 0 auto; }
 .start-content h1 { margin: 0; color: var(--ph-moss); font-size: 32px; line-height: 1.2; }
@@ -29,16 +37,21 @@
 @media (max-width: 760px) {
   .app-header { align-items: flex-start; flex-direction: column; padding: 16px; gap: 16px; }
   .app-identity { gap: 16px; width: 100%; }
-  .institution-logo { width: 170px; height: 68px; }
+  .institution-logo { width: 170px; height: 58px; }
   .app-name { padding-left: 16px; }
   .app-identity .project-logo { width: 110px; }
-  .app-context { text-align: left; }
+  .app-context { justify-items: start; width: 100%; text-align: left; }
+  .application-navigation { justify-items: start; width: 100%; }
+  .user-area-navigation, .workflow-navigation { justify-content: flex-start; }
   .evaluation-start { padding: 36px 20px; }
 }
 @media (max-width: 380px) {
-  .institution-logo { width: 135px; height: 54px; }
+  .institution-logo { width: 125px; height: 50px; }
   .app-identity { gap: 12px; }
   .app-name { padding-left: 12px; }
+  .app-identity .project-logo { width: 92px; }
+  .workflow-navigation { gap: 8px; }
+  .workflow-navigation button { flex-wrap: wrap; }
 }
 @media (max-width: 700px) {
   .file-management { width: 100%; }

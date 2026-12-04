@@ -1,0 +1,219 @@
+{
+  "kind": "prebi_workspace_export",
+  "schema_version": "1.1.0",
+  "exported_at": "2026-11-29T14:22:30.000Z",
+  "lecturer_id": "L03",
+  "application_version": "0.1.0",
+  "sessions": [
+    {
+      "kind": "prebi_research_session",
+      "schema_version": "1.1.0",
+      "session_id": "660e8400-e29b-41d4-a716-446655440001",
+      "lecturer_id": "L03",
+      "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
+      "reflection_id": "550e8400-e29b-41d4-a716-446655440001",
+      "reflection_label": "R001",
+      "prepared_text": "Während meines Unterrichts habe ich beobachtet, dass viele Schülerinnen und Schüler Schwierigkeiten mit der Bruchrechnung haben.",
+      "revision": 2,
+      "created_at": "2026-11-29T13:00:00.000Z",
+      "updated_at": "2026-11-29T14:00:00.000Z",
+      "stage": "prepared",
+      "analytics": null,
+      "feedback": null,
+      "evaluations": [],
+      "events": [
+        {
+          "sequence": 1,
+          "timestamp": "2026-11-29T13:00:00.000Z",
+          "type": "reflection_prepared",
+          "details": null
+        }
+      ],
+      "bundle_position": null
+    },
+    {
+      "kind": "prebi_research_session",
+      "schema_version": "1.1.0",
+      "session_id": "660e8400-e29b-41d4-a716-446655440002",
+      "lecturer_id": "L03",
+      "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
+      "reflection_id": "550e8400-e29b-41d4-a716-446655440002",
+      "reflection_label": "R002",
+      "prepared_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
+      "revision": 3,
+      "created_at": "2026-11-29T12:00:00.000Z",
+      "updated_at": "2026-11-29T14:10:00.000Z",
+      "stage": "analytics_confirmed",
+      "analytics": {
+        "original": {
+          "document_id": "550e8400-e29b-41d4-a716-446655440002",
+          "original_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
+          "document_text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [],
+              "segment_id": "s1",
+              "text": "In dieser Lektion habe ich versucht, die Schülerinnen und Schüler zur Selbstreflexion zu ermutigen.",
+              "char_offset_start": 0,
+              "char_offset_end": 99,
+              "order": 0,
+              "edit_history": []
+            }
+          ],
+          "state": "original",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "test-model",
+            "analysis_timestamp": "2026-11-29T14:10:00.000Z"
+          },
+          "next_segment_number": 2
+        },
+        "confirmed_at": "2026-11-29T14:10:00.000Z",
+        "source_commit": "25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98",
+        "source_schema_version": "1.0.0",
+        "source_model_version": "0.2.0",
+        "generation_backend_commit": null
+      },
+      "feedback": null,
+      "evaluations": [
+        {
+          "questionnaire_id": "analytics_review",
+          "questionnaire_version": "1.0.0",
+          "status": "submitted",
+          "artifact": {
+            "type": "analytics",
+            "revision": 0
+          },
+          "timestamp": "2026-11-29T14:10:00.000Z",
+          "responses": {
+            "segmentation_quality": 3,
+            "classification_quality": 3
+          }
+        }
+      ],
+      "events": [
+        {
+          "sequence": 1,
+          "timestamp": "2026-11-29T12:00:00.000Z",
+          "type": "reflection_prepared",
+          "details": null
+        },
+        {
+          "sequence": 2,
+          "timestamp": "2026-11-29T13:00:00.000Z",
+          "type": "analytics_requested",
+          "details": {
+            "attempt_id": "a2-001"
+          }
+        },
+        {
+          "sequence": 3,
+          "timestamp": "2026-11-29T13:01:00.000Z",
+          "type": "analytics_succeeded",
+          "details": {
+            "attempt_id": "a2-001"
+          }
+        },
+        {
+          "sequence": 4,
+          "timestamp": "2026-11-29T14:10:00.000Z",
+          "type": "analytics_confirmed",
+          "details": null
+        }
+      ],
+      "bundle_position": null
+    },
+    {
+      "kind": "prebi_research_session",
+      "schema_version": "1.1.0",
+      "session_id": "660e8400-e29b-41d4-a716-446655440003",
+      "lecturer_id": "L03",
+      "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
+      "reflection_id": "550e8400-e29b-41d4-a716-446655440003",
+      "reflection_label": "R003",
+      "prepared_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
+      "revision": 1,
+      "created_at": "2026-11-29T14:00:00.000Z",
+      "updated_at": "2026-11-29T14:00:00.000Z",
+      "stage": "analytics_rejected",
+      "analytics": {
+        "original": {
+          "document_id": "550e8400-e29b-41d4-a716-446655440003",
+          "original_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
+          "document_text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
+          "segments": [
+            {
+              "scope": "in_scope",
+              "scope_confidence": "confirmed",
+              "scope_explanation": null,
+              "boundary_uncertainty": null,
+              "process_labels": [],
+              "segment_id": "s1",
+              "text": "Meine Schülerinnen und Schüler zeigen verschiedene Lernstile.",
+              "char_offset_start": 0,
+              "char_offset_end": 61,
+              "order": 0,
+              "edit_history": []
+            }
+          ],
+          "state": "original",
+          "metadata": {
+            "schema_version": "1.0.0",
+            "codebook_version": "0.2.0",
+            "prompt_version": "1.1.0",
+            "model_identifier": "test-model",
+            "analysis_timestamp": "2026-11-29T14:00:00.000Z"
+          },
+          "next_segment_number": 2
+        },
+        "rejection": {
+          "timestamp": "2026-11-29T14:00:00.000Z",
+          "explanation": "Segmentierung war nicht angemessen"
+        },
+        "source_commit": "25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98",
+        "source_schema_version": "1.0.0",
+        "source_model_version": "0.2.0",
+        "generation_backend_commit": null
+      },
+      "feedback": null,
+      "evaluations": [],
+      "events": [
+        {
+          "sequence": 1,
+          "timestamp": "2026-11-29T14:00:00.000Z",
+          "type": "reflection_prepared",
+          "details": null
+        },
+        {
+          "sequence": 2,
+          "timestamp": "2026-11-29T14:00:30.000Z",
+          "type": "analytics_requested",
+          "details": {
+            "attempt_id": "a3-001"
+          }
+        },
+        {
+          "sequence": 3,
+          "timestamp": "2026-11-29T14:01:00.000Z",
+          "type": "analytics_succeeded",
+          "details": {
+            "attempt_id": "a3-001"
+          }
+        },
+        {
+          "sequence": 4,
+          "timestamp": "2026-11-29T14:00:00.000Z",
+          "type": "analytics_rejected",
+          "details": null
+        }
+      ],
+      "bundle_position": null
+    }
+  ]
+}

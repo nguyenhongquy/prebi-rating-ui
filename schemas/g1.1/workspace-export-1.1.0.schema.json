@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "WorkspaceExport v1.1.0",
+  "description": "Unified JSON export for research submission and recovery. Contains lecturer identity and all sessions with artifacts, evaluations, history and provenance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "schema_version",
+    "exported_at",
+    "lecturer_id",
+    "application_version",
+    "sessions"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "prebi_workspace_export",
+      "description": "Artifact type identifier"
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.1.0",
+      "description": "Version of this schema"
+    },
+    "exported_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$",
+      "description": "UTC timestamp when export was created"
+    },
+    "lecturer_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Manually entered lecturer pseudonym"
+    },
+    "application_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Frontend application version at export time"
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "schema_version"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "prebi_research_session",
+            "description": "Artifact type identifier"
+          },
+          "schema_version": {
+            "type": "string",
+            "const": "1.1.0",
+            "description": "Version of this schema"
+          }
+        },
+        "description": "ResearchSession - full definition in research-session-1.1.0.schema.json"
+      },
+      "maxItems": 10000,
+      "description": "All sessions in workspace (prepared, incomplete, rejected, approved). Do not duplicate input bundle."
+    }
+  }
+}
