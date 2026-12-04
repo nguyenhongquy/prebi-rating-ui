@@ -1,12 +1,12 @@
 # M6 WP7 Synthetic Verification — Stages A–C
 
-**Status:** Stage A–C verification is complete. V01–V15 have evidence within the authorized synthetic scope; WP7/M6 remain pending independent review and human acceptance. Stage D was not run and still requires separate explicit authorization.
+**Status:** Stage A–C verification is complete. V01–V15 have evidence within the authorized synthetic scope. Stage D was explicitly authorized on 2026-12-04 but blocked at preflight before dispatch; V16 is **Blocked**. WP7/M6 remain pending independent review and human acceptance.
 
 ## Scope and safety
 
 Executed the authorized Stage A–C synthetic verification from WP7 issue [#26](https://github.com/nguyenhongquy/prebi-rating-ui/issues/26), against the parent requirements in [#14](https://github.com/nguyenhongquy/prebi-rating-ui/issues/14). This report maps the V01–V15 checks in issue #26 to the parent FR-01–08, AC-01–06, TC1–TC3 and operational safeguards where applicable.
 
-Only generated synthetic reflections, a synthetic pairwise example, and mocked generation responses were used. The loopback backend replaced both analytics and G1 provider services with deterministic synthetic implementations. Provider credentials and tracing configuration were unset/disabled. No real research data, provider calls, external tracing, public backend, remote deployment, M7 implementation, merge, or issue closure occurred.
+Stages A–C used only generated synthetic reflections, a synthetic pairwise example, and mocked generation responses. The loopback backend replaced both analytics and G1 provider services with deterministic synthetic implementations. Stage D used no provider credentials and dispatched no requests. No real research data, external tracing, public backend, remote deployment, M7 implementation, merge, or issue closure occurred.
 
 ## Revisions and environment
 
@@ -154,18 +154,39 @@ Each row below accounts for every mandatory checklist item in that V group. V15 
 | V14 | **Passed** | R01 above records actual keyboard-only reflection selection, original/working review, classification native-select type-ahead, split, merge and final completion; both correction and decision dialogs restored focus on Escape. Actual browser labels/status text and source `role=status`/`aria-live` checks cover non-color status/uncertainty; viewport, long text, wrapping and near-limit selector observations are specified above. No broader conformance claim is made. |
 | V15 | **Passed** | Existing browser evidence covers G1 pairwise, expert pairwise, lecturer demo, preparation/PDF/bundles and G1.1 persistence/export/recovery. The feedback-review route was opened with the synthetic fixture; review annotation, text edit, approval, transition to the next packet, local save, navigation away/back, resume and persisted edit/approval were verified in the browser above. `lecturerApi.test.mjs` and `lecturerPersistence.test.mjs` provide synthetic mocked API-mode coverage; live-provider integration was intentionally not attempted. |
 
-## Stage A–C completion and Stage D readiness
+## Stage A–C completion and Stage D outcome
 
-Stage A–C are complete within the approved synthetic-only restrictions. V01–V15 have Passed evidence; there are no remaining Stage A–C verification blockers. Stage D is **ready for consideration for separate explicit human authorization**, subject to independent review and human acceptance of WP7/M6. This is a readiness assessment only: Stage D has not been authorized or executed.
+Stage A–C are complete within the approved synthetic-only restrictions. V01–V15 have Passed evidence. Stage D was authorized for one bounded Google Gemini smoke test, but preflight blockers prevented dispatch. No Stage E finalization, merge, issue closure, M6 completion declaration, or M7 implementation occurred.
 
-## Stage D proposal — not authorized or executed
+## Stage D — Authorized preflight and result
 
-Only after separate explicit human authorization, use one short synthetic reflection with no names or identifiers, for example: “Synthetic smoke-test reflection: Two learners had difficulty with a group task. Next time I will ask each group to restate the instructions.”
+**Authorization:** The user explicitly authorized Stage D on 2026-12-04, limited to Google Gemini `gemini-3.5-flash-lite`, at most one frontend generation request, at most three backend provider attempts, no frontend retries or batch generation, tracing disabled, loopback-only backend access through the supported same-origin proxy, and the approved synthetic reflection below. This authorizes this smoke test only.
 
-- **Provider/model:** Google Gemini, backend default `gemini-3.5-flash-lite`.
-- **Request bound:** at most one frontend POST to `/api/g1.1/analytics`; do not run batch or retries from the frontend.
-- **Backend retry exposure:** allow the configured backend retry behavior, up to three provider attempts for that single submitted request; report the attempt count and stop afterward.
-- **Tracing:** disabled (`G1_ENABLE_TRACING=false`; tracing credentials and exporters unset).
-- **Data/output:** synthetic text only; inspect the returned artifact and provenance locally; no external tracing or deployment.
+**Approved input:** “Synthetic smoke-test reflection: Two learners had difficulty with a group task. Next time I will ask each group to restate the instructions.”
 
-This is a proposal only. Do not execute without separate authorization.
+| Preflight item | Result |
+|---|---|
+| Frontend baseline | **Passed:** branch `copilot/g11-implement-multi-session-persistence`, HEAD `1204b0e7888b3e5f8f20d705b3efff4d00aa4876`. The pre-existing untracked `docs/user-guide/` directory was preserved. |
+| Backend baseline and worktree | **Blocked:** the backend worktree was clean but checked out at `89ca0d8e5f67e0035da09a4a9cb4f81339ac51b6` on `m3-public-pilot`, not the authorized `5318316482c4861be4746ce28545746cc21eda65`. The pinned commit object is locally available but was not checked out or run. |
+| Provider credentials | **Blocked:** neither supported Gemini credential was available in the backend launch environment. Credential values were not read or recorded. |
+| Provider/model defaults | The pinned source defines Google Gemini with default model `gemini-3.5-flash-lite`; `G1_ANALYTICS_MODEL` was unset in the inspected launch environment. No backend process ran, so no effective runtime provider/model configuration was established. |
+| Retry bound | Pinned source sets `MAX_INFERENCE_ATTEMPTS = 3`; its provider adapter is configured for one transport attempt per invocation, with pinned tests asserting that setting. The configured source limit is therefore within the authorized maximum; no live attempt was made. |
+| Tracing and exporters | `G1_ENABLE_TRACING` was unset in the launch environment; pinned source defaults it to false. The inspected LangSmith and OTEL exporter credential/endpoint variables were unset. No backend process ran, so the effective runtime tracing state was not independently exercised. |
+| Loopback and proxy | Frontend Vite configuration binds to `127.0.0.1` and routes `/api/g1.1` to its configured backend target. No backend or frontend server was started for Stage D; runtime loopback binding and proxy routing were not exercised. |
+| Synthetic browser workspace | **Not created:** preflight stopped before browser setup or generation dispatch. |
+
+**Block reason and stop:** Stage D stopped before dispatch because the required credential was unavailable and the backend checkout was not at the pinned revision. No attempt was made to retrieve credentials, switch revisions, relax limits, or bypass validation. No provider request was sent.
+
+| V16 evidence | Result |
+|---|---|
+| Frontend generation requests | **0** |
+| Backend provider attempts | **0**; there was no request. This is a count of observed attempts, not an estimate of attempts from a timed-out request. |
+| HTTP outcome / end-to-end latency | **Not applicable:** no request was dispatched. |
+| Request payload and exact input preparation | **Not run:** no browser workspace or prepared reflection was created. |
+| Artifact schema, identity, reconstruction, segment coverage and Unicode offsets | **Not run:** no provider artifact was returned. |
+| Generation metadata, prompt/codebook metadata, schema provenance and runtime provenance | **Not run:** no artifact or runtime provenance header was observed. |
+| IndexedDB persistence and review/correction | **Not run:** no generation artifact was persisted and no annotation correction was applied. |
+| Provider calls during correction | **Not exercised:** no review or correction workflow ran; no additional provider calls occurred. |
+| **V16 status** | **Blocked** |
+
+This smoke test was not completed; no latency, schema, runtime provenance, persistence, or correction acceptance is claimed. A single operational smoke test, even if passed, would not establish scientific analytics quality, representative latency, production reliability, or remote deployment readiness.
