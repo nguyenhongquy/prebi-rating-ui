@@ -306,16 +306,49 @@ test('a failed extraction cannot be finalized even with an inconsistent stored c
   assert.throws(() => domain.createFinalizedPreparation(draft), /Extraktionsfehler/)
 })
 
-test('readiness enforces the bundle text limit using Unicode code points', () => {
+test('confirmation and readiness enforce the bundle text limit using Unicode code points', () => {
   const added = addDocument(domain.createPreparationDraft())
-  let draft = domain.recordExtraction(added.draft, added.document.reflection_id, 1, [1], '😀'.repeat(100000))
-  draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, added.document.reflection_id, true), added.document.reflection_id)
+  for (const character of ['a', '😀']) {
+    let draft = domain.recordExtraction(added.draft, added.document.reflection_id, 1, [1], character.repeat(100000))
+    assert.equal(canConfirmReview(draft, draft.documents[0]), true)
+    draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, added.document.reflection_id, true), added.document.reflection_id)
+    assert.equal(domain.preparationFinalizationError(draft), null)
+    assert.equal(domain.createFinalizedPreparation(draft).pending_finalization.bundle.reflections[0].prepared_text, character.repeat(100000))
+    const legacy = domain.parsePreparationDraft({
+      ...draft, documents: [{ ...draft.documents[0], prepared_text: character.repeat(100001) }],
+    })
+    assert.equal(reviewStatus(legacy, legacy.documents[0], new Set()), 'outstanding')
+    assert.equal(findNextReview(legacy, legacy.documents[0].reflection_id).reflection_id, legacy.documents[0].reflection_id)
+    assert.match(domain.preparationFinalizationError(legacy), /zu lang/)
+    draft = domain.updatePreparedText(draft, added.document.reflection_id, character.repeat(100001))
+    assert.equal(canConfirmReview(draft, draft.documents[0]), false)
+    assert.match(domain.preparedTextError(draft.documents[0]), /zu lang.*100.000/)
+    assert.equal(reviewStatus(draft, draft.documents[0], new Set()), 'outstanding')
+    assert.deepEqual(reviewProgress(draft, new Set()), { confirmed: 0, deferred: 0, outstanding: 1, total: 1 })
+    assert.match(domain.preparationFinalizationError(draft), /zu lang/)
+    const acknowledged = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
+    assert.throws(() => domain.confirmPreparedText(acknowledged, added.document.reflection_id), /zu lang/)
+    assert.throws(() => domain.createFinalizedPreparation(draft), /zu lang/)
+    assert.equal(draft.documents[0].prepared_text, character.repeat(100001))
+  }
+})
+
+test('draft document limit bounds active bundle size, including deferred documents', () => {
+  const added = addDocument(domain.createPreparationDraft())
+  const ready = domain.confirmPreparedText(manuallyPrepare(added.draft, added.document.reflection_id), added.document.reflection_id)
+  const documents = Array.from({ length: 1000 }, (_, index) => ({
+    ...ready.documents[0],
+    reflection_id: crypto.randomUUID(),
+    reflection_label: `R${String(index + 1).padStart(3, '0')}`,
+    content_sha256: index.toString(16).padStart(64, '0'),
+  }))
+  const draft = domain.parsePreparationDraft({ ...ready, documents, next_label: 1001 })
   assert.equal(domain.preparationFinalizationError(draft), null)
-  assert.doesNotThrow(() => domain.createFinalizedPreparation(draft))
-  draft = domain.updatePreparedText(draft, added.document.reflection_id, '😀'.repeat(100001))
-  draft = domain.confirmPreparedText(domain.setDocumentPseudonymized(draft, added.document.reflection_id, true), added.document.reflection_id)
-  assert.match(domain.preparationFinalizationError(draft), /zu lang/)
-  assert.throws(() => domain.createFinalizedPreparation(draft), /zu lang/)
+  assert.equal(domain.createFinalizedPreparation(draft).pending_finalization.bundle.reflections.length, 1000)
+  const deferred = domain.setDocumentDeferred(draft, documents[0].reflection_id, true)
+  assert.equal(domain.createFinalizedPreparation(deferred).pending_finalization.bundle.reflections.length, 999)
+  assert.throws(() => addDocument(deferred, 'extra.pdf', 'f'.repeat(64)), /höchstens 1.000/)
+  assert.throws(() => domain.parsePreparationDraft({ ...draft, documents: [...documents, documents[0]] }), /ungültig/)
 })
 
 test('validation feedback is derived and resolves without clearing unrelated reflection errors', () => {

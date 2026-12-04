@@ -3,6 +3,7 @@ import {
   documentFinalizationError,
   isDocumentConfirmationFresh,
   isDocumentSelectionFresh,
+  preparedTextError,
   setDocumentPseudonymized,
   type PreparationDocument,
   type PreparationDraft,
@@ -15,7 +16,7 @@ export type ConfirmationRetry = {
 }
 
 export function canConfirmReview(draft: PreparationDraft, document: PreparationDocument): boolean {
-  return Boolean(document.prepared_text.trim())
+  return !preparedTextError(document)
     && isDocumentSelectionFresh(draft, document)
     && !document.extraction_error
 }

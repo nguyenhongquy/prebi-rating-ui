@@ -168,7 +168,10 @@ its validation share the same individual checks, including current pages,
 pseudonymization, nonblank text, the bundle schema's text limit and absence of
 an extraction failure. An all-deferred batch cannot produce an empty bundle.
 Validation guidance is derived from the current draft, while persistence and
-per-document action errors remain separately visible until resolved.
+action-specific errors remain separately visible until resolved. Confirmation
+also checks the bundle's Unicode code-point text limit before saving; the text
+is never truncated. The draft parser and add operation cap the entire draft at
+1,000 documents, so its non-deferred bundle cannot exceed the schema's limit.
 
 Store the effective page set used for the last confirmation. Resolve batch
 defaults and per-document overrides before comparing; invalidate confirmation

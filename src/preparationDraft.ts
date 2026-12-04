@@ -345,18 +345,24 @@ export function isDocumentConfirmationFresh(draft: PreparationDraft, document: P
     && samePages(document.confirmed_pages, effectivePages(document, draft.batch_page_selection))
 }
 
-export function documentFinalizationError(draft: PreparationDraft, document: PreparationDocument): string | null {
-  if (!isDocumentConfirmationFresh(draft, document)) return `${document.reflection_label}: Prüfen und bestätigen Sie den Text mit der aktuellen Seitenauswahl.`
-  if (document.extraction_error) return `${document.reflection_label}: Beheben Sie den Extraktionsfehler vor dem Abschluss.`
-  if (!document.pseudonymized) return `${document.reflection_label}: Bestätigen Sie die Prüfung und Pseudonymisierung vor dem Abschluss.`
+export function preparedTextError(document: PreparationDocument): string | null {
   if (!document.prepared_text.trim()) return `${document.reflection_label}: Der vorbereitete Text darf nicht leer sein.`
   const maxLength = reflectionBundleSchema.properties.reflections.items.properties.prepared_text.maxLength
   if (document.prepared_text.length > maxLength) {
     let length = 0
     for (const _character of document.prepared_text) {
-      if (++length > maxLength) return `${document.reflection_label}: Der vorbereitete Text ist für das Reflexionspaket zu lang.`
+      if (++length > maxLength) return `${document.reflection_label}: Der vorbereitete Text ist für das Reflexionspaket zu lang (höchstens ${maxLength.toLocaleString('de-DE')} Zeichen).`
     }
   }
+  return null
+}
+
+export function documentFinalizationError(draft: PreparationDraft, document: PreparationDocument): string | null {
+  const textError = preparedTextError(document)
+  if (textError) return textError
+  if (!isDocumentConfirmationFresh(draft, document)) return `${document.reflection_label}: Prüfen und bestätigen Sie den Text mit der aktuellen Seitenauswahl.`
+  if (document.extraction_error) return `${document.reflection_label}: Beheben Sie den Extraktionsfehler vor dem Abschluss.`
+  if (!document.pseudonymized) return `${document.reflection_label}: Bestätigen Sie die Prüfung und Pseudonymisierung vor dem Abschluss.`
   return null
 }
 
@@ -397,7 +403,8 @@ export function confirmPreparedText(draft: PreparationDraft, reflectionId: strin
   requireThat(!draft.pending_finalization, 'Ein Abschlussstand ist noch offen; bearbeiten Sie ihn zuerst.')
   const document = draft.documents.find(item => item.reflection_id === reflectionId)
   requireThat(document, 'Das Dokument ist nicht vorhanden.')
-  requireThat(document.prepared_text.trim().length > 0, 'Der vorbereitete Text darf nicht leer sein.')
+  const textError = preparedTextError(document)
+  requireThat(!textError, textError ?? '')
   requireThat(document.pseudonymized, 'Bestätigen Sie zuerst, dass identifizierende Angaben pseudonymisiert wurden.')
   requireThat(isDocumentSelectionFresh(draft, document), 'Die Seitenauswahl hat sich geändert. Extrahieren Sie die aktuellen Seiten erneut, bevor Sie bestätigen.')
   requireThat(!document.extraction_error, 'Beheben Sie den Extraktionsfehler, bevor Sie bestätigen.')
