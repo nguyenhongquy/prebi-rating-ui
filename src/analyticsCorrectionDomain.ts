@@ -455,7 +455,7 @@ function deriveAttribution(
 // No-op detection (F02 fix: compare by label identity, confidence, explanation only)
 // ============================================================================
 
-function classificationEquals(a: SegmentClassification, b: SegmentClassification): boolean {
+export function classificationEquals(a: SegmentClassification, b: SegmentClassification): boolean {
   if (a.scope !== b.scope) return false
   if (a.scope_confidence !== b.scope_confidence) return false
   if (a.scope_explanation !== b.scope_explanation) return false

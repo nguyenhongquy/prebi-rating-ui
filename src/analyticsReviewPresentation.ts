@@ -56,46 +56,82 @@ export function createReflectionDisplayLabels(sessions: ReflectionLabelSource[])
       continue
     }
 
-    const sameImportTime = new Set(collisions.map(item => item.created_at)).size < collisions.length
+    const renderedCollisions = new Map<string, ReflectionLabelSource[]>()
     for (const session of collisions) {
       const importedAt = new Date(session.created_at).toLocaleString('de-DE', {
         dateStyle: 'short',
         timeStyle: 'short',
         timeZone: 'Europe/Berlin',
       })
-      const suffix = sameImportTime
-        ? ` · Paketkennung ${uniqueBundlePrefix(session.bundle_id, collisions)}`
-        : ` · importiert ${importedAt}`
-      labels.set(session.session_id, `${reflectionLabel}${suffix}`)
+      const baseLabel = `${reflectionLabel} · importiert ${importedAt}`
+      renderedCollisions.set(baseLabel, [...(renderedCollisions.get(baseLabel) ?? []), session])
+    }
+
+    for (const [baseLabel, sameRenderedLabel] of renderedCollisions) {
+      for (const session of sameRenderedLabel) {
+        const suffix = sameRenderedLabel.length > 1
+          ? ` · Paketkennung ${uniqueBundlePrefix(session.bundle_id, sameRenderedLabel)}`
+          : ''
+        labels.set(session.session_id, `${baseLabel}${suffix}`)
+      }
     }
   }
   return labels
 }
 
+export function createCurrentGenerationOutcomeSessionIds(
+  queueSessionIds: string[],
+  completedSessionIds: string[],
+  currentSessionId: string | null = null,
+): Set<string> {
+  const queue = new Set(queueSessionIds)
+  return new Set([
+    ...completedSessionIds.filter(sessionId => queue.has(sessionId)),
+    ...(currentSessionId && queue.has(currentSessionId) ? [currentSessionId] : []),
+  ])
+}
+
 function uniqueBundlePrefix(bundleId: string, collisions: ReflectionLabelSource[]): string {
+  requireThat(
+    collisions.filter(item => item.bundle_id === bundleId).length === 1,
+    'Colliding reflection labels cannot be distinguished by their stored bundle metadata.',
+  )
   let length = 6
   while (length < bundleId.length
     && collisions.some(item => item.bundle_id !== bundleId && item.bundle_id.slice(0, length) === bundleId.slice(0, length))) {
     length++
   }
-  return bundleId.slice(0, length)
+  const prefix = bundleId.slice(0, length)
+  requireThat(
+    collisions.every(item => item.bundle_id === bundleId || !item.bundle_id.startsWith(prefix)),
+    'Colliding reflection labels cannot be distinguished by their stored bundle metadata.',
+  )
+  return prefix
 }
 
 export function createGenerationOutcomeSummary(
   queueSessionIds: string[],
   completedSessionIds: string[],
   sessions: GenerationOutcomeSource[],
+  currentSessionId: string | null = null,
 ): GenerationOutcomeSummary {
   const queue = new Set(queueSessionIds)
   const completed = new Set(completedSessionIds.filter(sessionId => queue.has(sessionId)))
+  const currentOutcomes = createCurrentGenerationOutcomeSessionIds(
+    queueSessionIds,
+    completedSessionIds,
+    currentSessionId,
+  )
   const outcomes = sessions.filter(session => queue.has(session.session_id))
   return {
     eligibleRequests: queue.size,
     completedRequests: completed.size,
     durableSuccesses: outcomes.filter(session => completed.has(session.session_id)
       && session.analyticsRequestState === 'succeeded').length,
-    failedRequests: outcomes.filter(session => session.analyticsRequestState === 'failed').length,
-    interruptedRequests: outcomes.filter(session => session.analyticsRequestState === 'interrupted').length,
+    failedRequests: outcomes.filter(session => currentOutcomes.has(session.session_id)
+      && session.analyticsRequestState === 'failed').length,
+    interruptedRequests: outcomes.filter(session => currentOutcomes.has(session.session_id)
+      && session.analyticsRequestState === 'interrupted').length,
   }
 }
 

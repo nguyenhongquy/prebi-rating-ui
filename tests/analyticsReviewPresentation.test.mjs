@@ -5,6 +5,7 @@ import test from 'node:test'
 const require = createRequire(import.meta.url)
 const {
   createAnalyticsReviewEvaluationSummary,
+  createCurrentGenerationOutcomeSessionIds,
   createGenerationOutcomeSummary,
   createReflectionDisplayLabels,
   analyticsFailureGuidance,
@@ -20,6 +21,7 @@ test('generation summary distinguishes persisted outcomes from durable successes
       { session_id: 'session-c', analyticsRequestState: 'interrupted', persistenceState: 'failed' },
       { session_id: 'session-d', analyticsRequestState: 'pending', persistenceState: 'saved' },
     ],
+    'session-c',
   )
 
   assert.deepEqual(summary, {
@@ -29,6 +31,65 @@ test('generation summary distinguishes persisted outcomes from durable successes
     failedRequests: 1,
     interruptedRequests: 1,
   })
+})
+
+test('generation summary excludes prior failures while retrying and counts an active interruption before persistence', () => {
+  const queue = ['historical-failure', 'historical-interruption', 'active-retry', 'current-failure', 'durable-success', 'save-pending']
+  const sessions = [
+    { session_id: 'historical-failure', analyticsRequestState: 'failed' },
+    { session_id: 'historical-interruption', analyticsRequestState: 'interrupted' },
+    { session_id: 'active-retry', analyticsRequestState: 'pending' },
+    { session_id: 'current-failure', analyticsRequestState: 'failed' },
+    { session_id: 'durable-success', analyticsRequestState: 'succeeded' },
+    { session_id: 'save-pending', analyticsRequestState: 'succeeded' },
+  ]
+  const summary = createGenerationOutcomeSummary(
+    queue,
+    ['current-failure', 'durable-success'],
+    sessions,
+    'active-retry',
+  )
+
+  assert.deepEqual(summary, {
+    eligibleRequests: 6,
+    completedRequests: 2,
+    durableSuccesses: 1,
+    failedRequests: 1,
+    interruptedRequests: 0,
+  })
+
+  assert.deepEqual(createGenerationOutcomeSummary(
+    ['active-interruption'],
+    [],
+    [{ session_id: 'active-interruption', analyticsRequestState: 'interrupted' }],
+    'active-interruption',
+  ), {
+    eligibleRequests: 1,
+    completedRequests: 0,
+    durableSuccesses: 0,
+    failedRequests: 0,
+    interruptedRequests: 1,
+  })
+
+  assert.deepEqual(createGenerationOutcomeSummary(
+    ['failure-a', 'failure-b'],
+    ['failure-a', 'failure-b'],
+    [
+      { session_id: 'failure-a', analyticsRequestState: 'failed' },
+      { session_id: 'failure-b', analyticsRequestState: 'interrupted' },
+    ],
+  ), {
+    eligibleRequests: 2,
+    completedRequests: 2,
+    durableSuccesses: 0,
+    failedRequests: 1,
+    interruptedRequests: 1,
+  })
+
+  assert.deepEqual(
+    [...createCurrentGenerationOutcomeSessionIds(['queued', 'current'], ['completed', 'queued'], 'current')].sort(),
+    ['current', 'queued'],
+  )
 })
 
 test('generation recovery guidance uses safe categories and flags uncertain outcomes without raw details', () => {
@@ -61,8 +122,33 @@ test('reflection label collisions with identical import timestamps use stable bu
 
   const labels = createReflectionDisplayLabels(sessions)
 
-  assert.equal(labels.get('session-a'), 'R001 · Paketkennung bundle-a')
-  assert.equal(labels.get('session-b'), 'R001 · Paketkennung bundle-b')
+  assert.equal(labels.get('session-a'), 'R001 · importiert 05.12.26, 20:00 · Paketkennung bundle-a')
+  assert.equal(labels.get('session-b'), 'R001 · importiert 05.12.26, 20:00 · Paketkennung bundle-b')
+})
+
+test('reflection labels disambiguate rendered same-minute collisions and remain stable across order changes', () => {
+  const sessions = [
+    { session_id: 'session-a', reflection_label: 'R001', bundle_id: 'bundle-aaaaaa-one', created_at: '2026-12-05T19:00:01.000Z' },
+    { session_id: 'session-b', reflection_label: 'R001', bundle_id: 'bundle-aaaaaa-two', created_at: '2026-12-05T19:00:59.000Z' },
+  ]
+
+  const labels = createReflectionDisplayLabels(sessions)
+  const reversedLabels = createReflectionDisplayLabels([...sessions].reverse())
+  const output = [...labels.values()]
+
+  assert.equal(new Set(output).size, 2)
+  assert.ok(output.every(label => label.startsWith('R001 · importiert 05.12.26, 20:00 · Paketkennung ')))
+  assert.ok(output.every(label => label.length > 'R001 · importiert 05.12.26, 20:00 · Paketkennung bundle-'.length))
+  assert.deepEqual([...labels.entries()].sort(), [...reversedLabels.entries()].sort())
+})
+
+test('reflection labels fail clearly when stored metadata cannot distinguish an actual collision', () => {
+  const sessions = [
+    { session_id: 'session-a', reflection_label: 'R001', bundle_id: 'same-bundle', created_at: '2026-12-05T19:00:00.000Z' },
+    { session_id: 'session-b', reflection_label: 'R001', bundle_id: 'same-bundle', created_at: '2026-12-05T19:00:30.000Z' },
+  ]
+
+  assert.throws(() => createReflectionDisplayLabels(sessions), /cannot be distinguished by their stored bundle metadata/)
 })
 
 test('historical analytics review summaries use the recorded questionnaire version without rewriting responses', () => {

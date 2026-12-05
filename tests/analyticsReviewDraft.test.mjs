@@ -133,6 +133,79 @@ test('WP5 split drafts use grapheme boundaries and reject an interior combining-
   assert.equal(updated.analytics.reviewed.segments[1].process_labels[0].source, 'lecturer')
 })
 
+test('WP5 split review acknowledgements reset only when their boundary or classification changes', () => {
+  const text = 'e\u0301x 👩‍👩‍👧‍👦 stays exact.\nSecond line.'
+  const session = sessionWith(artifact(text))
+  const boundaries = review.splitBoundaryData(text).boundaries.filter(position => position > 0 && position < Array.from(text).length)
+  let draft = review.createSplitDraft(session, 's1')
+
+  assert.equal(review.updateSplitClassificationReview(draft, 'first', true, boundaries), draft)
+  draft = review.updateSplitPositionDraft(draft, boundaries[0], boundaries)
+  draft = review.updateSplitClassificationReview(draft, 'first', true, boundaries)
+  draft = review.updateSplitClassificationReview(draft, 'second', true, boundaries)
+  assert.equal(draft.firstClassificationReviewed, true)
+  assert.equal(draft.secondClassificationReviewed, true)
+
+  const sameBoundary = review.updateSplitPositionDraft(draft, boundaries[0], boundaries)
+  assert.equal(sameBoundary, draft)
+
+  draft = review.updateSplitPositionDraft(draft, boundaries[1], boundaries)
+  assert.equal(draft.firstClassificationReviewed, false)
+  assert.equal(draft.secondClassificationReviewed, false)
+
+  draft = review.updateSplitClassificationReview(draft, 'first', true, boundaries)
+  draft = review.updateSplitClassificationReview(draft, 'second', true, boundaries)
+  const changedClassification = { ...draft.firstClassification, scope: 'out_of_scope' }
+  draft = review.updateSplitClassificationDraft(draft, 'first', changedClassification)
+  assert.equal(draft.firstClassificationReviewed, false)
+  assert.equal(draft.secondClassificationReviewed, true)
+
+  draft = review.updateSplitClassificationReview(draft, 'first', true, boundaries)
+  const semanticNoOp = {
+    ...draft.firstClassification,
+    process_labels: [...draft.firstClassification.process_labels].reverse().map(label => ({ ...label, source: 'llm' })),
+  }
+  draft = review.updateSplitClassificationDraft(draft, 'first', semanticNoOp)
+  assert.equal(draft.firstClassificationReviewed, true)
+
+  draft = review.updateSplitPositionDraft(draft, Number.MAX_SAFE_INTEGER, boundaries)
+  assert.equal(draft.position, null)
+  assert.equal(draft.firstClassificationReviewed, false)
+  assert.equal(draft.secondClassificationReviewed, false)
+  const cannotReviewWithoutBoundary = review.updateSplitClassificationReview(draft, 'first', true, boundaries)
+  assert.equal(cannotReviewWithoutBoundary.firstClassificationReviewed, false)
+})
+
+test('WP5 split boundaries preserve combining marks, emoji sequences, whitespace, and multiline text exactly', () => {
+  const text = 'e\u0301 👩‍👩‍👧‍👦\t first line.\n second  line.'
+  const session = sessionWith(artifact(text))
+  const data = review.splitBoundaryData(text)
+  const codePoints = Array.from(text)
+  const emojiStart = codePoints.indexOf('👩')
+  const emojiEnd = emojiStart + Array.from('👩‍👩‍👧‍👦').length
+
+  assert.equal(data.available, true)
+  assert.ok(data.boundaries.includes(2), 'the combining sequence has a boundary only after the combined grapheme')
+  assert.ok(data.boundaries.includes(emojiStart))
+  assert.ok(data.boundaries.includes(emojiEnd))
+  assert.ok(!data.boundaries.some(position => position > emojiStart && position < emojiEnd))
+
+  for (const position of [2, emojiEnd, codePoints.indexOf('\n') + 1]) {
+    const draft = review.createSplitDraft(session, 's1')
+    draft.position = position
+    draft.firstClassificationReviewed = true
+    draft.secondClassificationReviewed = true
+    const updated = review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
+    assert.equal(updated.analytics.reviewed.segments.map(item => item.text).join(''), text)
+  }
+
+  const invalidBoundary = review.createSplitDraft(session, 's1')
+  invalidBoundary.position = 1
+  invalidBoundary.firstClassificationReviewed = true
+  invalidBoundary.secondClassificationReviewed = true
+  assert.throws(() => review.applyAnalyticsReviewDraft(session, invalidBoundary, actor, timestamp), /grapheme-sichere Teilungsstelle/)
+})
+
 test('WP5 splitting preserves CRLF, repeated whitespace, combining marks, emoji, and long segment text', () => {
   const text = 'A\r\n  e\u0301 😀 👨‍👩‍👧‍👦Z'
   const session = sessionWith(artifact(text))

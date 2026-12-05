@@ -17,6 +17,9 @@ import {
   resolveSegmentHistory,
   sentenceBoundarySuggestions,
   splitBoundaryData,
+  updateSplitClassificationDraft,
+  updateSplitClassificationReview,
+  updateSplitPositionDraft,
   type AnalyticsReviewDraft,
   type AnalyticsReviewView,
   type SplitBoundaryData,
@@ -262,6 +265,8 @@ function DraftEditor({ draft, analytics, splitData, onChange }: {
     () => splitData ? sentenceBoundarySuggestions(splitData) : [],
     [splitData],
   )
+  const validSplitPositions = splitBoundaryOptions.map(option => option.position)
+  const validSplitPosition = splitPosition !== null && validSplitPositions.includes(splitPosition)
   const [pointerSelectionUnavailable, setPointerSelectionUnavailable] = useState(false)
   const splitPreview = useMemo(() => {
     if (!splitData || splitPosition === null) {
@@ -277,7 +282,7 @@ function DraftEditor({ draft, analytics, splitData, onChange }: {
     && splitPreview.first + splitPreview.second === splitData.sourceText
 
   function setSplitPosition(position: number | null) {
-    if (draft.kind === 'split') onChange({ ...draft, position })
+    if (draft.kind === 'split') onChange(updateSplitPositionDraft(draft, position, validSplitPositions))
   }
 
   function chooseBoundaryFromPointer(event: MouseEvent<HTMLPreElement>) {
@@ -361,26 +366,28 @@ function DraftEditor({ draft, analytics, splitData, onChange }: {
         <ClassificationEditor
           title="Klassifikation des ersten Segments"
           value={draft.firstClassification}
-          onChange={firstClassification => onChange({ ...draft, firstClassification })}
+          onChange={firstClassification => onChange(updateSplitClassificationDraft(draft, 'first', firstClassification))}
         />
         <label className="analytics-inherited-review">
           <input
             type="checkbox"
             checked={draft.firstClassificationReviewed}
-            onChange={event => onChange({ ...draft, firstClassificationReviewed: event.target.checked })}
+            disabled={!validSplitPosition}
+            onChange={event => onChange(updateSplitClassificationReview(draft, 'first', event.target.checked, validSplitPositions))}
           />
           <span>Übernommene Klassifikation des ersten Segments ausdrücklich geprüft</span>
         </label>
         <ClassificationEditor
           title="Klassifikation des zweiten Segments"
           value={draft.secondClassification}
-          onChange={secondClassification => onChange({ ...draft, secondClassification })}
+          onChange={secondClassification => onChange(updateSplitClassificationDraft(draft, 'second', secondClassification))}
         />
         <label className="analytics-inherited-review">
           <input
             type="checkbox"
             checked={draft.secondClassificationReviewed}
-            onChange={event => onChange({ ...draft, secondClassificationReviewed: event.target.checked })}
+            disabled={!validSplitPosition}
+            onChange={event => onChange(updateSplitClassificationReview(draft, 'second', event.target.checked, validSplitPositions))}
           />
           <span>Übernommene Klassifikation des zweiten Segments ausdrücklich geprüft</span>
         </label>
@@ -414,7 +421,7 @@ function DraftEditor({ draft, analytics, splitData, onChange }: {
             </section>}
           </div>}
         <details className="analytics-technical-details">
-          <summary>Technische Segmentkennungen</summary>
+          <summary>Segmentkennungen</summary>
           <p>Erstes Segment: {draft.firstId} · Nächstes Segment: {draft.secondId}</p>
         </details>
         {draft.conflicts.length > 0 && <fieldset className="analytics-merge-conflicts">
@@ -487,7 +494,7 @@ function SegmentCard({ segment, index, analytics, view, draft, canEdit, busy, se
     <header>
       <h4 ref={segmentHeadingRef} tabIndex={-1}>Segment {index + 1}</h4>
       <details className="analytics-technical-details">
-        <summary>Technische Details</summary>
+        <summary>Weitere Segmentinformationen</summary>
         <dl>
           <div><dt>Segment-ID</dt><dd>{segment.segment_id}</dd></div>
           <div><dt>Codepoint-Offsets</dt><dd>{segment.char_offset_start}–{segment.char_offset_end}</dd></div>
@@ -616,7 +623,7 @@ export default function AnalyticsReviewPanel({
               : 'Die Arbeitsversion ist schreibgeschützt.')}
         </p>}
         <details className="analytics-technical-details">
-          <summary>Technische Analysedetails</summary>
+          <summary>Details zur Analyse</summary>
           <dl className="analytics-metadata">
             <div><dt>Analysezustand</dt><dd>{analytics.state === 'original' ? 'Originalanalyse' : analytics.state === 'working' ? 'Arbeitsversion' : 'Bestätigt'}</dd></div>
             <div><dt>Modellkennung</dt><dd>{analytics.metadata.model_identifier}</dd></div>

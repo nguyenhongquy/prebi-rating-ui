@@ -1,6 +1,7 @@
 import { canonicalJson } from './ratingValidation'
 import {
   codePointLength,
+  classificationEquals,
   graphemeBoundaryData,
   isGraphemeBoundary,
   supportsGraphemeSegmentation,
@@ -174,6 +175,60 @@ export function createSplitDraft(
     firstClassificationReviewed: false,
     secondClassificationReviewed: false,
   }
+}
+
+export function updateSplitPositionDraft(
+  draft: AnalyticsReviewDraft,
+  position: number | null,
+  validPositions: readonly number[],
+): AnalyticsReviewDraft {
+  if (draft.kind !== 'split') return draft
+  const nextPosition = position !== null && validPositions.includes(position) ? position : null
+  if (draft.position === nextPosition) return draft
+  return {
+    ...draft,
+    position: nextPosition,
+    firstClassificationReviewed: false,
+    secondClassificationReviewed: false,
+  }
+}
+
+export function updateSplitClassificationDraft(
+  draft: AnalyticsReviewDraft,
+  side: 'first' | 'second',
+  classification: SegmentClassification,
+): AnalyticsReviewDraft {
+  if (draft.kind !== 'split') return draft
+  const currentClassification = side === 'first' ? draft.firstClassification : draft.secondClassification
+  if (classificationEquals(currentClassification, classification)) return draft
+  if (side === 'first') {
+    return {
+      ...draft,
+      firstClassification: structuredClone(classification),
+      firstClassificationReviewed: false,
+    }
+  }
+  return {
+    ...draft,
+    secondClassification: structuredClone(classification),
+    secondClassificationReviewed: false,
+  }
+}
+
+export function updateSplitClassificationReview(
+  draft: AnalyticsReviewDraft,
+  side: 'first' | 'second',
+  reviewed: boolean,
+  validPositions: readonly number[],
+): AnalyticsReviewDraft {
+  if (draft.kind !== 'split') return draft
+  if (reviewed && (draft.position === null || !validPositions.includes(draft.position))) return draft
+  if (side === 'first') {
+    if (draft.firstClassificationReviewed === reviewed) return draft
+    return { ...draft, firstClassificationReviewed: reviewed }
+  }
+  if (draft.secondClassificationReviewed === reviewed) return draft
+  return { ...draft, secondClassificationReviewed: reviewed }
 }
 
 export function splitAvailability(text: string): { available: boolean; reason: string } {

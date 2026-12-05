@@ -10,6 +10,7 @@ import { completeAnalyticsReview, type AnalyticsReviewDecision, type AnalyticsRe
 import {
   analyticsFailureGuidance,
   createAnalyticsReviewEvaluationSummary,
+  createCurrentGenerationOutcomeSessionIds,
   createGenerationOutcomeSummary,
   createReflectionDisplayLabels,
 } from './analyticsReviewPresentation'
@@ -783,7 +784,18 @@ export default function G11Workbench() {
     generationProgress.queueSessionIds,
     generationProgress.completed,
     sessions,
+    generationProgress.currentSessionId,
   )
+  const currentGenerationOutcomeSessionIds = createCurrentGenerationOutcomeSessionIds(
+    generationProgress.queueSessionIds,
+    generationProgress.completed,
+    generationProgress.currentSessionId,
+  )
+  const showGenerationFailureGuidance = (item: SessionSummary) => {
+    const failed = item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'
+    const queued = generationProgress.queueSessionIds.includes(item.session_id)
+    return failed && (!queued || currentGenerationOutcomeSessionIds.has(item.session_id))
+  }
   const visibleSessions = sessions.filter(item => {
     if (statusFilter === 'needs-analysis') return item.stage === 'prepared' && item.analyticsRequestState !== 'succeeded'
     if (statusFilter === 'review') return item.stage === 'analytics_review' && item.analyticsRequestState === 'succeeded'
@@ -867,7 +879,7 @@ export default function G11Workbench() {
                   ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
                   : ''
   const generationRequestedCount = generationProgress.queueSessionIds.length + Object.keys(generationProgress.exclusions).length
-  const affectedGenerationSessions = sessions.filter(item => generationProgress.queueSessionIds.includes(item.session_id)
+  const affectedGenerationSessions = sessions.filter(item => currentGenerationOutcomeSessionIds.has(item.session_id)
     && (item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'))
 
   return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}>
@@ -963,8 +975,10 @@ export default function G11Workbench() {
                         <span>Für Analyse auswählen</span>
                       </label>
                       {!eligibility?.eligible && <small className="g11-disabled-reason">{eligibility?.reason ?? 'Auswahl wird geprüft.'}</small>}
-                      {item.analyticsRequestState === 'failed' && <small className="g11-row-error">{analyticsFailureGuidance(item.analyticsErrorCategory, 'failed')}</small>}
-                      {item.analyticsRequestState === 'interrupted' && <small className="g11-row-error">{analyticsFailureGuidance(item.analyticsErrorCategory, 'interrupted')}</small>}
+                      {showGenerationFailureGuidance(item) && <small className="g11-row-error">{analyticsFailureGuidance(
+                        item.analyticsErrorCategory,
+                        item.analyticsRequestState === 'interrupted' ? 'interrupted' : 'failed',
+                      )}</small>}
                     </li>
                   })}
                 </ul>
@@ -1382,7 +1396,7 @@ function EvaluationSummary({ evaluation, index }: { evaluation: Evaluation; inde
     <p>{summary.commentLabel}</p>
     <pre>{summary.comment ?? 'Kein Kommentar'}</pre>
     <p>Erfasst: <time dateTime={summary.timestamp}>{new Date(summary.timestamp).toLocaleString('de-DE')}</time></p>
-    <p>Bezieht sich auf Analytik Revision 0.</p>
+    <p>Bezieht sich auf die Originalanalyse.</p>
   </section>
 }
 
