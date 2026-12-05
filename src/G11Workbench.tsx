@@ -7,7 +7,12 @@ import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-revie
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
 import { applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
 import { completeAnalyticsReview, type AnalyticsReviewDecision, type AnalyticsReviewEvaluationInput } from './analyticsReviewCompletion'
-import { createAnalyticsReviewEvaluationSummary, createReflectionDisplayLabels } from './analyticsReviewPresentation'
+import {
+  analyticsFailureGuidance,
+  createAnalyticsReviewEvaluationSummary,
+  createGenerationOutcomeSummary,
+  createReflectionDisplayLabels,
+} from './analyticsReviewPresentation'
 import { consumeWorkspaceTransferReceipt, localTransferReceiptStorage } from './preparationFinalization'
 import { PreparationStore } from './preparationPersistence'
 import './G11Workbench.css'
@@ -746,6 +751,8 @@ export default function G11Workbench() {
     && hasEvaluationDraftContent(evaluationDraft))
   const completedReviewEvaluations = session?.evaluations.filter(item => item.questionnaire_id === 'analytics_review') ?? []
   const reviewCompleted = session?.stage === 'analytics_confirmed' || session?.stage === 'analytics_rejected'
+  const selectedRequestState = session?.analytics_request?.state ?? 'idle'
+  const selectedErrorCategory = session?.analytics_request?.safe_error_category ?? null
   useEffect(() => {
     if (workspaceSaveState === 'saved' && !hasCorrectionDraft && !hasEvaluationDraft) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
@@ -759,6 +766,11 @@ export default function G11Workbench() {
     reason,
   }))
   const reflectionDisplayLabels = useMemo(() => createReflectionDisplayLabels(sessions), [sessions])
+  const generationOutcomeSummary = createGenerationOutcomeSummary(
+    generationProgress.queueSessionIds,
+    generationProgress.completed,
+    sessions,
+  )
   const visibleSessions = sessions.filter(item => {
     if (statusFilter === 'needs-analysis') return item.stage === 'prepared' && item.analyticsRequestState !== 'succeeded'
     if (statusFilter === 'review') return item.stage === 'analytics_review' && item.analyticsRequestState === 'succeeded'
@@ -781,9 +793,69 @@ export default function G11Workbench() {
     if (generationProgress.queueSessionIds.includes(item.session_id)
       && !generationProgress.completed.includes(item.session_id)
       && item.session_id !== generationProgress.currentSessionId) return 'Wartend'
-    if (item.session_id === generationProgress.currentSessionId && generationProgress.running) return 'Anfrage läuft'
+    if (item.session_id === generationProgress.currentSessionId && generationProgress.running) return 'Ausstehend'
+    if (item.analyticsRequestState === 'succeeded'
+      && !generationProgress.completed.includes(item.session_id)
+      && (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved') return 'Ergebnis noch nicht dauerhaft gespeichert'
     return requestStateLabels[item.analyticsRequestState]
   }
+  const generationStateClass = (item: SessionSummary) => {
+    const state = generationStateLabel(item)
+    if (state === 'Wartend') return 'waiting'
+    if (state === 'Ausstehend') return 'pending'
+    if (state === 'Erfolgreich') return 'succeeded'
+    if (state === 'Fehlgeschlagen' || state === 'Unterbrochen' || state.startsWith('Ergebnis noch')) return 'failed'
+    return 'idle'
+  }
+  const selectedSessionSummary = session
+    ? sessions.find(item => item.session_id === session.session_id)
+    : undefined
+  const selectedIsQueued = Boolean(session
+    && generationProgress.queueSessionIds.includes(session.session_id)
+    && !generationProgress.completed.includes(session.session_id))
+  const selectedActionReason = !session
+    ? 'Wählen Sie eine Reflexion aus.'
+    : selectedRequestState === 'pending'
+      ? 'Die Anfrage ist ausstehend. Es wird keine automatische Wiederholung ausgelöst.'
+      : selectedRequestState === 'succeeded'
+        ? session.stage === 'analytics_review' ? 'Die Analyse steht zur Prüfung bereit.' : 'Die Reflexion ist abgeschlossen und schreibgeschützt.'
+        : selectedIsQueued
+          ? 'Diese Reflexion wartet in der aktuellen Warteschlange.'
+          : generationProgress.running
+            ? 'Die aktuelle Warteschlange muss zuerst abgeschlossen oder ausdrücklich pausiert werden.'
+            : generationProgress.paused
+              ? 'Die Warteschlange ist angehalten. Setzen Sie sie ausdrücklich fort, bevor Sie eine weitere Anfrage starten.'
+              : hasCorrectionDraft
+                ? 'Wenden Sie den Korrekturentwurf an oder verwerfen Sie ihn, bevor Sie eine Analyse starten.'
+                : pendingFinalization
+                  ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
+                  : !writable
+                    ? 'Der Arbeitsbereich ist schreibgeschützt.'
+                    : !consent
+                      ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+                      : selectedEligibility?.eligible
+                        ? 'Analyse kann gestartet werden.'
+                        : selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'
+  const batchActionReason = !writable
+    ? 'Der Arbeitsbereich ist schreibgeschützt.'
+    : !consent
+      ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+      : !batchSelection.length
+        ? 'Wählen Sie mindestens eine analysierbare Reflexion aus.'
+        : !batchSelection.some(id => eligibleBatchIds.includes(id))
+          ? 'In der aktuellen Auswahl gibt es keine analysierbare Reflexion.'
+          : generationProgress.running
+            ? 'Die aktuelle Warteschlange muss zuerst abgeschlossen oder ausdrücklich pausiert werden.'
+            : generationProgress.paused
+              ? 'Setzen Sie die angehaltene Warteschlange ausdrücklich fort, bevor Sie eine neue starten.'
+              : hasCorrectionDraft
+                ? 'Wenden Sie den Korrekturentwurf an oder verwerfen Sie ihn, bevor Sie eine Analyse starten.'
+                : pendingFinalization
+                  ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
+                  : ''
+  const generationRequestedCount = generationProgress.queueSessionIds.length + Object.keys(generationProgress.exclusions).length
+  const affectedGenerationSessions = sessions.filter(item => generationProgress.queueSessionIds.includes(item.session_id)
+    && (item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'))
 
   return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}>
     <main className="g11-workspace">
@@ -861,8 +933,9 @@ export default function G11Workbench() {
                         disabled={!writable || busy || Boolean(pendingFinalization)}
                       >
                         <strong>{displayLabel}</strong>
-                        <span className={`g11-status g11-status-${generationStateLabel(item).toLowerCase().replaceAll(' ', '-')}`}>
-                          <span aria-hidden="true">●</span> Analyse {generationStateLabel(item)}
+                        <span className={`g11-status g11-status-${generationStateClass(item)}`}>
+                          <span aria-hidden="true">{generationStateClass(item) === 'succeeded' ? '✓' : generationStateClass(item) === 'failed' ? '!' : '●'}</span>
+                          Analyse {generationStateLabel(item)}
                         </span>
                         <span className="g11-row-persistence">{stateLabels[persistence]}</span>
                       </button>
@@ -877,8 +950,8 @@ export default function G11Workbench() {
                         <span>Für Analyse auswählen</span>
                       </label>
                       {!eligibility?.eligible && <small className="g11-disabled-reason">{eligibility?.reason ?? 'Auswahl wird geprüft.'}</small>}
-                      {item.analyticsRequestState === 'failed' && item.analyticsErrorCategory && <small className="g11-row-error">Die Analyse ist fehlgeschlagen. Öffnen Sie die Reflexion für Hinweise und eine ausdrückliche Wiederholung.</small>}
-                      {item.analyticsRequestState === 'interrupted' && <small className="g11-row-error">Der Ausgang des letzten Versuchs ist ungewiss. Öffnen Sie die Reflexion, bevor Sie eine Wiederholung erwägen.</small>}
+                      {item.analyticsRequestState === 'failed' && <small className="g11-row-error">{analyticsFailureGuidance(item.analyticsErrorCategory, 'failed')}</small>}
+                      {item.analyticsRequestState === 'interrupted' && <small className="g11-row-error">{analyticsFailureGuidance(item.analyticsErrorCategory, 'interrupted')}</small>}
                     </li>
                   })}
                 </ul>
@@ -915,8 +988,10 @@ export default function G11Workbench() {
                     Ich stimme der externen Verarbeitung der ausgewählten vorbereiteten Reflexionstexte durch den Analysedienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
                   </label>
                   <p className="g11-selected-status">
-                    Status: <strong>{requestStateLabels[session.analytics_request?.state ?? 'idle']}</strong>
-                    {' · '}{selectedEligibility?.eligible ? 'Analyse kann gestartet werden.' : selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'}
+                    Status: <strong>{selectedSessionSummary
+                      ? generationStateLabel(selectedSessionSummary)
+                      : requestStateLabels[selectedRequestState]}</strong>
+                    {' · '}{selectedActionReason}
                   </p>
                   <div className="g11-generation-actions">
                     <button
@@ -926,23 +1001,43 @@ export default function G11Workbench() {
                     >
                       Ausgewählte Reflexionen nacheinander analysieren ({batchSelection.length})
                     </button>
-                    <button
-                      type="button"
-                      disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
-                      onClick={() => void startIndividualGeneration(session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted')}
-                    >
-                      {session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted'
-                        ? 'Analyse ausdrücklich erneut versuchen'
-                        : 'Analyse für diese Reflexion starten'}
-                    </button>
+                    {selectedRequestState === 'idle' || selectedRequestState === 'failed' || selectedRequestState === 'interrupted'
+                      ? <button
+                        type="button"
+                        disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                        onClick={() => void startIndividualGeneration(selectedRequestState === 'failed' || selectedRequestState === 'interrupted')}
+                      >
+                        {selectedRequestState === 'failed'
+                          ? 'Fehlgeschlagene Analyse ausdrücklich erneut versuchen'
+                          : selectedRequestState === 'interrupted'
+                            ? 'Unterbrochene Analyse ausdrücklich erneut starten'
+                            : 'Analyse für diese Reflexion starten'}
+                      </button>
+                      : selectedRequestState === 'succeeded' && session.stage === 'analytics_review'
+                        ? <a className="g11-review-link" href="#g11-analytics-review">Zur Analytikprüfung</a>
+                        : selectedRequestState === 'pending'
+                          ? <p role="status">Die Anfrage ist ausstehend. Es wird keine automatische Wiederholung ausgelöst.</p>
+                          : <p role="status">Diese Reflexion ist abgeschlossen und schreibgeschützt.</p>}
                     {saveState === 'failed' && <button type="button" disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
                   </div>
-                  {!selectedEligibility?.eligible && <p className="g11-disabled-reason" role="status">
-                    Start nicht möglich: {selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'}
+                  {batchActionReason && <p className="g11-disabled-reason" role="status">Stapelaktion nicht verfügbar: {batchActionReason}</p>}
+                  {(selectedRequestState === 'idle' || selectedRequestState === 'failed' || selectedRequestState === 'interrupted')
+                    && selectedActionReason !== 'Analyse kann gestartet werden.' && <p className="g11-disabled-reason" role="status">
+                      Einzelaktion nicht verfügbar: {selectedActionReason}
+                    </p>}
+                  {(selectedRequestState === 'failed' || selectedRequestState === 'interrupted') && <p className="g11-row-error" role="alert">
+                    {analyticsFailureGuidance(selectedErrorCategory, selectedRequestState)}
                   </p>}
                   {(generationProgress.running || generationProgress.paused || generationProgress.queueSessionIds.length > 0) && <div className="g11-generation-progress" role="status" aria-live="polite">
+                    <ul className="g11-generation-counts" aria-label="Zusammenfassung der Analysewarteschlange">
+                      <li>Für die Warteschlange ausgewählt: {generationRequestedCount}</li>
+                      <li>Generierungsfähig: {generationOutcomeSummary.eligibleRequests}</li>
+                      <li>Abgeschlossene Anfragen mit gespeichertem Ausgang: {generationOutcomeSummary.completedRequests}</li>
+                      <li>Erfolgreiche Analysen dauerhaft gespeichert: {generationOutcomeSummary.durableSuccesses}</li>
+                      <li>Fehlgeschlagene Anfragen: {generationOutcomeSummary.failedRequests}</li>
+                      <li>Unterbrochen oder ungewiss: {generationOutcomeSummary.interruptedRequests}</li>
+                    </ul>
                     <p>
-                      Warteschlange: {generationProgress.completed.length}/{generationProgress.queueSessionIds.length} abgeschlossene Anfragen
                       {generationProgress.currentSessionId
                         ? ` · Aktiv: ${reflectionDisplayLabels.get(generationProgress.currentSessionId) ?? 'Reflexion'}`
                         : ''}
@@ -951,6 +1046,15 @@ export default function G11Workbench() {
                     <p>{generationProgress.message}</p>
                     {generationProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
                     {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
+                    {affectedGenerationSessions.length > 0 && <div className="g11-generation-attention">
+                      <h3>Betroffene Reflexionen</h3>
+                      <ul>{affectedGenerationSessions.map(item => <li key={item.session_id}>
+                        <button type="button" onClick={() => requestSessionSelection(item.session_id)}>
+                          {reflectionDisplayLabels.get(item.session_id) ?? item.reflection_label} öffnen · {generationStateLabel(item)}
+                        </button>
+                        <p>{analyticsFailureGuidance(item.analyticsErrorCategory, item.analyticsRequestState)}</p>
+                      </li>)}</ul>
+                    </div>}
                   </div>}
                   {generationExclusions.length > 0 && <div className="g11-generation-exclusions" role="status">
                     <h3>Nicht gestartet</h3>

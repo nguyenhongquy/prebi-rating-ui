@@ -5,8 +5,38 @@ import test from 'node:test'
 const require = createRequire(import.meta.url)
 const {
   createAnalyticsReviewEvaluationSummary,
+  createGenerationOutcomeSummary,
   createReflectionDisplayLabels,
+  analyticsFailureGuidance,
 } = require(process.env.PREBI_ANALYTICS_REVIEW_PRESENTATION_MODULE)
+
+test('generation summary distinguishes persisted outcomes from durable successes and failures', () => {
+  const summary = createGenerationOutcomeSummary(
+    ['session-a', 'session-b', 'session-c', 'session-d'],
+    ['session-a', 'session-b'],
+    [
+      { session_id: 'session-a', analyticsRequestState: 'succeeded', persistenceState: 'saved' },
+      { session_id: 'session-b', analyticsRequestState: 'failed', persistenceState: 'saved' },
+      { session_id: 'session-c', analyticsRequestState: 'interrupted', persistenceState: 'failed' },
+      { session_id: 'session-d', analyticsRequestState: 'pending', persistenceState: 'saved' },
+    ],
+  )
+
+  assert.deepEqual(summary, {
+    eligibleRequests: 4,
+    completedRequests: 2,
+    durableSuccesses: 1,
+    failedRequests: 1,
+    interruptedRequests: 1,
+  })
+})
+
+test('generation recovery guidance uses safe categories and flags uncertain outcomes without raw details', () => {
+  assert.match(analyticsFailureGuidance('credentials_unavailable', 'failed'), /Administration/)
+  assert.match(analyticsFailureGuidance('timeout', 'interrupted'), /Ausgang des letzten Versuchs ist ungewiss/)
+  assert.match(analyticsFailureGuidance('dispatch_guard_failed', 'interrupted'), /wurde nicht gesendet/)
+  assert.doesNotMatch(analyticsFailureGuidance('provider_failure', 'failed'), /502|Provider|credential/i)
+})
 
 test('reflection labels remain recognizable and collisions use stable existing import metadata', () => {
   const sessions = [

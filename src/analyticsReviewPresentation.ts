@@ -25,7 +25,19 @@ export interface AnalyticsReviewEvaluationSummary {
   comment: string | null
 }
 
+export interface GenerationOutcomeSummary {
+  eligibleRequests: number
+  completedRequests: number
+  durableSuccesses: number
+  failedRequests: number
+  interruptedRequests: number
+}
+
 type ReflectionLabelSource = Pick<ResearchSession, 'session_id' | 'reflection_label' | 'bundle_id' | 'created_at'>
+type GenerationOutcomeSource = {
+  session_id: string
+  analyticsRequestState: NonNullable<ResearchSession['analytics_request']>['state']
+}
 
 function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -67,6 +79,55 @@ function uniqueBundlePrefix(bundleId: string, collisions: ReflectionLabelSource[
     length++
   }
   return bundleId.slice(0, length)
+}
+
+export function createGenerationOutcomeSummary(
+  queueSessionIds: string[],
+  completedSessionIds: string[],
+  sessions: GenerationOutcomeSource[],
+): GenerationOutcomeSummary {
+  const queue = new Set(queueSessionIds)
+  const completed = new Set(completedSessionIds.filter(sessionId => queue.has(sessionId)))
+  const outcomes = sessions.filter(session => queue.has(session.session_id))
+  return {
+    eligibleRequests: queue.size,
+    completedRequests: completed.size,
+    durableSuccesses: outcomes.filter(session => completed.has(session.session_id)
+      && session.analyticsRequestState === 'succeeded').length,
+    failedRequests: outcomes.filter(session => session.analyticsRequestState === 'failed').length,
+    interruptedRequests: outcomes.filter(session => session.analyticsRequestState === 'interrupted').length,
+  }
+}
+
+export function analyticsFailureGuidance(
+  category: string | null,
+  state: NonNullable<ResearchSession['analytics_request']>['state'],
+): string {
+  if (state === 'interrupted') {
+    if (category === 'dispatch_guard_failed') {
+      return 'Die Sicherheitsprüfung vor dem Versand wurde nicht abgeschlossen; diese Anfrage wurde nicht gesendet. Beheben Sie zuerst die angezeigte Voraussetzung.'
+    }
+    return 'Der Ausgang des letzten Versuchs ist ungewiss. Es erfolgte keine automatische Wiederholung; eine manuelle Wiederholung kann die externe Verarbeitung erneut auslösen.'
+  }
+
+  const guidance: Record<string, string> = {
+    invalid_request: 'Die Anfrage erfüllte die zulässigen Eingabebedingungen nicht. Prüfen Sie den vorbereiteten Text und die Reflexion, bevor Sie erneut starten.',
+    invalid_analytics: 'Die erzeugte Analyse konnte nicht übernommen werden. Prüfen Sie den Status und starten Sie nur nach eigener Prüfung ausdrücklich erneut.',
+    provider_failure: 'Der Analysedienst war vorübergehend nicht verfügbar. Prüfen Sie den Dienststatus und starten Sie den Versuch bei Bedarf ausdrücklich erneut.',
+    credentials_unavailable: 'Die Zugangsdaten des Analysedienstes sind nicht verfügbar. Wenden Sie sich an die zuständige Administration; starten Sie bis zur Klärung nicht erneut.',
+    limiter_unavailable: 'Die Anfragesteuerung des Analysedienstes ist nicht verfügbar. Wenden Sie sich an die zuständige Administration, bevor Sie fortfahren.',
+    tracing_configuration_error: 'Die Datenschutzkonfiguration verhindert die Anfrage. Stoppen Sie die Verarbeitung und klären Sie die Konfiguration, bevor Sie fortfahren.',
+    provenance_unavailable: 'Die Backend-Version konnte nicht verifiziert werden. Es wurde keine Analyse übernommen. Klären Sie die Version, bevor Sie erneut starten.',
+    internal_error: 'Im Analysedienst ist ein interner Fehler aufgetreten. Prüfen Sie den Dienststatus und starten Sie nur nach eigener Prüfung ausdrücklich erneut.',
+    malformed_success: 'Die Antwort entsprach nicht dem erwarteten Analyseschema. Es wurde kein Ergebnis übernommen; klären Sie den Fehler, bevor Sie erneut starten.',
+    malformed_error_response: 'Die Fehlerantwort des Analysedienstes war ungültig. Die Ursache ist nicht sicher bestimmbar; klären Sie den Dienststatus, bevor Sie erneut starten.',
+    transport_uncertain: 'Die Verbindung wurde unterbrochen; der Ausgang ist ungewiss. Eine manuelle Wiederholung kann die externe Verarbeitung erneut auslösen.',
+    response_body_transport_uncertain: 'Die Antwortübertragung wurde unterbrochen; der Ausgang ist ungewiss. Eine manuelle Wiederholung kann die externe Verarbeitung erneut auslösen.',
+    timeout: 'Die Antwort traf nicht rechtzeitig ein; der Ausgang ist ungewiss. Eine manuelle Wiederholung kann die externe Verarbeitung erneut auslösen.',
+    unknown_backend_error: 'Der Analysedienst meldete einen nicht unterstützten Fehler. Die Ursache ist nicht sicher bestimmbar; klären Sie den Dienststatus, bevor Sie erneut starten.',
+    unknown_error: 'Die Anfrage ist fehlgeschlagen; die Ursache ist nicht sicher bestimmbar. Prüfen Sie den gespeicherten Stand, bevor Sie ausdrücklich erneut starten.',
+  }
+  return guidance[category ?? ''] ?? 'Die Anfrage ist fehlgeschlagen; die Ursache ist nicht sicher bestimmbar. Prüfen Sie den gespeicherten Stand, bevor Sie ausdrücklich erneut starten.'
 }
 
 export function createAnalyticsReviewEvaluationSummary(evaluation: Evaluation): AnalyticsReviewEvaluationSummary {
