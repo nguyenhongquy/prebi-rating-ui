@@ -1,4 +1,4 @@
-import { getQuestionnaireDefinition, type Evaluation } from './researchContracts'
+import { getQuestionnaireDefinition, type Evaluation, type ResearchSession } from './researchContracts'
 
 type ScaleQuestion = {
   id: 'segmentation_quality' | 'classification_quality'
@@ -25,8 +25,48 @@ export interface AnalyticsReviewEvaluationSummary {
   comment: string | null
 }
 
+type ReflectionLabelSource = Pick<ResearchSession, 'session_id' | 'reflection_label' | 'bundle_id' | 'created_at'>
+
 function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
+}
+
+export function createReflectionDisplayLabels(sessions: ReflectionLabelSource[]): Map<string, string> {
+  const grouped = new Map<string, ReflectionLabelSource[]>()
+  for (const session of sessions) {
+    grouped.set(session.reflection_label, [...(grouped.get(session.reflection_label) ?? []), session])
+  }
+
+  const labels = new Map<string, string>()
+  for (const [reflectionLabel, collisions] of grouped) {
+    if (collisions.length === 1) {
+      labels.set(collisions[0].session_id, reflectionLabel)
+      continue
+    }
+
+    const sameImportTime = new Set(collisions.map(item => item.created_at)).size < collisions.length
+    for (const session of collisions) {
+      const importedAt = new Date(session.created_at).toLocaleString('de-DE', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+        timeZone: 'Europe/Berlin',
+      })
+      const suffix = sameImportTime
+        ? ` · Paketkennung ${uniqueBundlePrefix(session.bundle_id, collisions)}`
+        : ` · importiert ${importedAt}`
+      labels.set(session.session_id, `${reflectionLabel}${suffix}`)
+    }
+  }
+  return labels
+}
+
+function uniqueBundlePrefix(bundleId: string, collisions: ReflectionLabelSource[]): string {
+  let length = 6
+  while (length < bundleId.length
+    && collisions.some(item => item.bundle_id !== bundleId && item.bundle_id.slice(0, length) === bundleId.slice(0, length))) {
+    length++
+  }
+  return bundleId.slice(0, length)
 }
 
 export function createAnalyticsReviewEvaluationSummary(evaluation: Evaluation): AnalyticsReviewEvaluationSummary {

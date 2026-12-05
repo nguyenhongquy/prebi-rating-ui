@@ -20,7 +20,7 @@ export function AppShell({ workflow, context, children, onNavigate }: {
   const lecturerArea = lecturer || g1 || g11 || preparation || workflow === 'Lecturer review'
   const expertEvaluation = workflow === 'Pairwise evaluation' || workflow === 'Expert evaluation'
   const title = preparation ? 'Reflexionen vorbereiten'
-    : g11 ? 'G1.1 Forschungsarbeitsbereich'
+    : g11 ? 'Reflexionsanalyse'
       : g1 ? 'G1 Feedback erstellen'
         : lecturer ? lecturerApi ? 'Lokale API-Integration' : 'Dozierenden-Demo'
           : workflow === 'Pairwise evaluation' ? 'PReBi Expertenevaluation'
@@ -48,7 +48,8 @@ export function AppShell({ workflow, context, children, onNavigate }: {
             {lecturerArea
               ? <>
                 <a href="?workflow=preparation" onClick={handleNavigation} aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>
-                <a href="?workflow=g1.1" onClick={handleNavigation} aria-current={g11 ? 'page' : undefined}>Feedback</a>
+                <a href="?workflow=g1.1" onClick={handleNavigation} aria-current={g11 ? 'page' : undefined}>Analyse</a>
+                <button type="button" disabled title="Wird mit M7 verfügbar">Feedback <small>in Entwicklung</small></button>
                 <button type="button" disabled title="Wird mit M9 verfügbar">Export <small>in Entwicklung</small></button>
               </>
               : <a href="?workflow=pairwise" onClick={handleNavigation} aria-current={expertEvaluation ? 'page' : undefined}>Expertenevaluation</a>}

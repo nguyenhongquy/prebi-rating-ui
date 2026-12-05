@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
-import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, parseResearchSession, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
-import { brandId, createReflectionBundle, createResearchSession, isAnalyticsReviewReadOnly, type Evaluation } from './researchContracts'
+import { isAnalyticsReviewReadOnly, type Evaluation } from './researchContracts'
 import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.1.0.json'
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
 import { applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
 import { completeAnalyticsReview, type AnalyticsReviewDecision, type AnalyticsReviewEvaluationInput } from './analyticsReviewCompletion'
-import { createAnalyticsReviewEvaluationSummary } from './analyticsReviewPresentation'
+import { createAnalyticsReviewEvaluationSummary, createReflectionDisplayLabels } from './analyticsReviewPresentation'
 import { consumeWorkspaceTransferReceipt, localTransferReceiptStorage } from './preparationFinalization'
 import { PreparationStore } from './preparationPersistence'
 import './G11Workbench.css'
@@ -29,10 +29,13 @@ type PendingFinalization = {
   lecturerId: string
 }
 
-type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'stage' | 'revision'> & {
+type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'reflection_label' | 'bundle_id' | 'created_at' | 'stage' | 'revision'> & {
   analyticsRequestState: NonNullable<ResearchSession['analytics_request']>['state']
+  analyticsErrorCategory: string | null
   persistenceState: PersistenceState
 }
+
+type ReflectionStatusFilter = 'all' | 'needs-analysis' | 'review' | 'completed' | 'attention'
 
 const stateLabels: Record<PersistenceState, string> = {
   unsaved: 'Änderungen noch nicht gespeichert',
@@ -53,10 +56,6 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'Die Aktion ist fehlgeschlagen.'
 }
 
-function displayReflection(session: ResearchSession) {
-  return session.prepared_text
-}
-
 const reviewScaleQuestions = analyticsReviewQuestionnaire.items.slice(0, 2) as Array<{
   id: 'segmentation_quality' | 'classification_quality'
   label: string
@@ -74,7 +73,9 @@ export default function G11Workbench() {
   const [consent, setConsent] = useState(false)
   const consentRef = useRef(false)
   const preparationComplete = useRef(new URLSearchParams(window.location.search).get('preparationComplete') === '1')
-  const [batchSelection, setBatchSelection] = useState<string[]>([])
+  const [batchSelection, setBatchSelection] = useState<ResearchSession['session_id'][]>([])
+  const [batchEligibility, setBatchEligibility] = useState<Record<string, AnalyticsEligibility>>({})
+  const [statusFilter, setStatusFilter] = useState<ReflectionStatusFilter>('all')
   const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
   const selectedId = useRef<string | null>(null)
   const correctionDraftRef = useRef<AnalyticsReviewDraft | null>(null)
@@ -139,12 +140,16 @@ export default function G11Workbench() {
       setSaveState('saved')
       return
     }
-    const summaries = snapshot.sessions.map(({ session_id, reflection_id, stage, revision, analytics_request }) => ({
+    const summaries = snapshot.sessions.map(({ session_id, reflection_id, reflection_label, bundle_id, created_at, stage, revision, analytics_request }) => ({
       session_id,
       reflection_id,
+      reflection_label,
+      bundle_id,
+      created_at,
       stage,
       revision,
       analyticsRequestState: analytics_request?.state ?? 'idle',
+      analyticsErrorCategory: analytics_request?.safe_error_category ?? null,
       persistenceState: workspace.current.persistenceState(session_id),
     }))
     const id = snapshot.selectedSessionId
@@ -167,6 +172,22 @@ export default function G11Workbench() {
     })
     return () => { active = false }
   }, [session?.session_id, consent, writable, saveState, persistenceBySession])
+
+  useEffect(() => {
+    let active = true
+    if (!metadata || !sessions.length) {
+      setBatchEligibility({})
+      return () => { active = false }
+    }
+    void Promise.all(sessions.map(async item => [item.session_id, await coordinator.current.eligibility(item.session_id)] as const))
+      .then(entries => {
+        if (active) setBatchEligibility(Object.fromEntries(entries))
+      })
+      .catch(caught => {
+        if (active) setError(message(caught))
+      })
+    return () => { active = false }
+  }, [metadata?.lecturer_id, sessions, consent, writable, persistenceBySession])
 
   useEffect(() => {
     setReviewView(session?.analytics?.reviewed ? 'working' : 'original')
@@ -288,6 +309,7 @@ export default function G11Workbench() {
   }
 
   async function selectSession(id: string) {
+    setNotice(current => current.startsWith('Die Reflexionen wurden erfolgreich') ? '' : current)
     const previousId = selectedId.current
     const requestedId = id || null
     refreshCoordinator.current.setIntendedSelection(requestedId)
@@ -609,10 +631,21 @@ export default function G11Workbench() {
     setConsent(value)
   }
 
-  function toggleBatchSelection(sessionId: string) {
+  function toggleBatchSelection(sessionId: ResearchSession['session_id']) {
     setBatchSelection(current => current.includes(sessionId)
       ? current.filter(id => id !== sessionId)
       : [...current, sessionId])
+  }
+
+  function toggleEligibleBatchSelection() {
+    const eligibleIds = sessions
+      .filter(item => batchEligibility[item.session_id]?.eligible)
+      .map(item => item.session_id)
+    if (eligibleIds.length && eligibleIds.every(id => batchSelection.includes(id))) {
+      setBatchSelection(current => current.filter(id => !eligibleIds.includes(id)))
+    } else {
+      setBatchSelection(current => [...new Set([...current, ...eligibleIds])])
+    }
   }
 
   async function startIndividualGeneration(retry = false) {
@@ -701,30 +734,6 @@ export default function G11Workbench() {
     finally { setBusy(false) }
   }
 
-  async function testSyntheticAutosave() {
-    setBusy(true)
-    setError('')
-    try {
-      const bundle = createReflectionBundle([{ reflection_label: 'R001', prepared_text: 'Synthetischer Text für den isolierten Autosave-Test.' }])
-      const prepared = createResearchSession(brandId<ResearchSession['lecturer_id']>('synthetic-test'), bundle.bundle_id, bundle.reflections[0])
-      let persisted: ResearchSession | undefined
-      const isolatedPersistence = {
-        markUnsaved() {},
-        async save(value: ResearchSession) { persisted = parseResearchSession(value) },
-        async flush() {},
-        async retry() {},
-      }
-      const isolatedAutosaver = createAutosaver(isolatedPersistence, 5)
-      isolatedAutosaver.schedule({ ...prepared, revision: 1, updated_at: new Date().toISOString() })
-      await new Promise(resolve => setTimeout(resolve, 20))
-      if (!persisted || persisted.prepared_text !== prepared.prepared_text || persisted.revision !== 1) {
-        throw new Error('Der isolierte Autosave-Test hat den synthetischen Stand nicht unverändert gespeichert.')
-      }
-      setNotice('Synthetischer Autosave erfolgreich. Der Test war isoliert im Arbeitsspeicher; echte Sitzungen und der vorbereitete Text wurden nicht verändert.')
-    } catch (caught) { setError(message(caught)) }
-    finally { setBusy(false) }
-  }
-
   const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions, metadata.last_exported_schema_version))
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
   const workspaceSaveState = workspace.current.workspacePersistenceState(sessions.map(item => item.session_id))
@@ -746,22 +755,41 @@ export default function G11Workbench() {
 
   const generationExclusions = Object.entries(generationProgress.exclusions).map(([id, reason]) => ({
     id,
-    reflectionId: sessions.find(item => item.session_id === id)?.reflection_id ?? id,
+    reflectionId: sessions.find(item => item.session_id === id)?.reflection_label ?? 'Unbekannte Reflexion',
     reason,
   }))
+  const reflectionDisplayLabels = useMemo(() => createReflectionDisplayLabels(sessions), [sessions])
+  const visibleSessions = sessions.filter(item => {
+    if (statusFilter === 'needs-analysis') return item.stage === 'prepared' && item.analyticsRequestState !== 'succeeded'
+    if (statusFilter === 'review') return item.stage === 'analytics_review' && item.analyticsRequestState === 'succeeded'
+    if (statusFilter === 'completed') return item.stage === 'analytics_confirmed' || item.stage === 'analytics_rejected'
+    if (statusFilter === 'attention') return item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'
+      || (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved'
+    return true
+  })
+  const eligibleBatchIds = sessions
+    .filter(item => batchEligibility[item.session_id]?.eligible)
+    .map(item => item.session_id)
+  const currentSessionIndex = session ? sessions.findIndex(item => item.session_id === session.session_id) : -1
+  const previousSession = currentSessionIndex > 0 ? sessions[currentSessionIndex - 1] : undefined
+  const nextSession = currentSessionIndex >= 0 ? sessions[currentSessionIndex + 1] : undefined
+  const nextReadySession = currentSessionIndex >= 0
+    ? [...sessions.slice(currentSessionIndex + 1), ...sessions.slice(0, currentSessionIndex)]
+      .find(item => item.stage === 'analytics_review' && item.analyticsRequestState === 'succeeded')
+    : undefined
   const generationStateLabel = (item: SessionSummary) => {
     if (generationProgress.queueSessionIds.includes(item.session_id)
       && !generationProgress.completed.includes(item.session_id)
       && item.session_id !== generationProgress.currentSessionId) return 'Wartend'
-    if (item.session_id === generationProgress.currentSessionId && generationProgress.running) return 'Ausstehend'
+    if (item.session_id === generationProgress.currentSessionId && generationProgress.running) return 'Anfrage läuft'
     return requestStateLabels[item.analyticsRequestState]
   }
 
   return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}>
     <main className="g11-workspace">
-      <header>
-        <h1>G1.1 · Forschungsarbeitsbereich</h1>
-        <p>Reflexionen werden lokal in diesem Browser gespeichert. Nicht gespeicherte Änderungen sowie Browserdatenlöschung, Speicherbereinigung oder Geräteausfall sind nicht abgesichert.</p>
+      <header className="g11-page-heading">
+        <h1>Reflexionsanalyse</h1>
+        <p>Der Arbeitsbereich wird lokal in diesem Browser gespeichert. Lokale Daten sind keine externe Sicherung und können durch Browserdatenlöschung oder Geräteausfall verloren gehen.</p>
       </header>
       {!writable && <section className="g11-warning" role="status">
         <p>{error || 'Der Arbeitsbereich ist schreibgeschützt. Nur ein Fenster kann gleichzeitig bearbeiten.'}</p>
@@ -769,206 +797,306 @@ export default function G11Workbench() {
       </section>}
       {metadata === undefined && <section>
         <h2>Arbeitsbereich einrichten</h2>
-        <label>Dozierendenpseudonym <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={!writable} /></label>
+        <label>Arbeitsbereichscode <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={!writable} /></label>
         <button disabled={!writable || !lecturerId.trim()} onClick={() => void initialize()}>Arbeitsbereich initialisieren</button>
       </section>}
       {metadata && <>
-        <section className="g11-actions" aria-label="Arbeitsbereich verwalten">
-          <label>Dozierendenpseudonym <input value={metadata.lecturer_id} readOnly /></label>
-          <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'import' })}>Reflexionspaket importieren</button>
-          <input ref={bundleInput} hidden type="file" accept="application/json,.json" onChange={event => void importBundle(event)} />
-          <button disabled={!writable || busy || Boolean(pendingFinalization)} onClick={() => requestDestination({ kind: 'export' })}>Arbeitsstand exportieren</button>
-          <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'restore' })}>Arbeitsstand wiederherstellen</button>
-          <input ref={restoreInput} hidden type="file" accept="application/json,.json" onChange={event => void restoreWorkspace(event)} />
-          <span>{changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'} · {latestExport} · Externe Sicherung nicht überprüft</span>
-        </section>
-        <section>
-          <h2>Reflexionen</h2>
-          {sessions.length
-            ? <label>Sitzung auswählen <select value={session?.session_id ?? ''} onChange={event => requestSessionSelection(event.target.value)} disabled={!writable || busy || Boolean(pendingFinalization)}>
-              <option value="">Keine Sitzung ausgewählt</option>
-              {sessions.map(item => <option key={item.session_id} value={item.session_id}>{item.reflection_id} · {item.stage} · Revision {item.revision}</option>)}
-            </select></label>
-            : <p>Noch keine vorbereiteten Reflexionen importiert.</p>}
-          {sessions.length > 0 && <fieldset className="g11-session-list">
-            <legend>Reflexionen für die sequenzielle Analyse auswählen</legend>
-            {sessions.map(item => <label key={item.session_id} className="g11-session-choice">
-              <input
-                type="checkbox"
-                checked={batchSelection.includes(item.session_id)}
-                onChange={() => toggleBatchSelection(item.session_id)}
-                disabled={!writable || busy || Boolean(pendingFinalization)}
-              />
-              <span>
-                {item.reflection_id} · {item.stage} · Analyse {generationStateLabel(item)} · {stateLabels[persistenceBySession[item.session_id] ?? item.persistenceState]}
-              </span>
-            </label>)}
-            <button disabled={!writable || !consent || !batchSelection.length || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void startBatchGeneration()}>
-              Ausgewählte Reflexionen nacheinander analysieren
-            </button>
-          </fieldset>}
-        </section>
-        <section aria-label="Analytikgenerierung">
-          <h2>Analytikgenerierung</h2>
-          <label className="g11-consent">
-            <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
-            Ich stimme der externen Verarbeitung der ausgewählten vorbereiteten Reflexionstexte durch den Analysedienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
-          </label>
-          <p>Es werden nur Reflexionskennung und der unveränderte vorbereitete Text übertragen. Anfragen laufen einzeln und nacheinander; nach einem Neustart wird nichts automatisch erneut gesendet.</p>
-          {session && <div>
-            <p>Reflexion {session.reflection_id}: {requestStateLabels[session.analytics_request?.state ?? 'idle']} · {selectedEligibility?.eligible ? 'generierungsfähig' : selectedEligibility?.reason ?? 'Prüfung läuft'}</p>
-            <button
-              disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
-              onClick={() => void startIndividualGeneration(session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted')}
-            >
-              {session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted'
-                ? 'Fehlgeschlagene Analyse ausdrücklich erneut versuchen'
-                : 'Analyse für diese Reflexion starten'}
-            </button>
-          </div>}
-          {(generationProgress.running || generationProgress.paused || generationProgress.queueSessionIds.length > 0) && <div className="g11-generation-progress" role="status" aria-live="polite">
-            <p>
-              Warteschlange: {generationProgress.completed.length}/{generationProgress.queueSessionIds.length} abgeschlossen
-              {generationProgress.currentSessionId
-                ? ` · Aktiv: ${sessions.find(item => item.session_id === generationProgress.currentSessionId)?.reflection_id ?? generationProgress.currentSessionId}`
-                : ''}
-              {generationProgress.paused ? ' · angehalten' : ''}
-            </p>
-            <p>{generationProgress.message}</p>
-            {generationProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
-            {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
-          </div>}
-          {generationExclusions.length > 0 && <div role="status">
-            <h3>Nicht generiert</h3>
-            <ul>{generationExclusions.map(item => <li key={item.id}>{item.reflectionId}: {item.reason}</li>)}</ul>
-          </div>}
-        </section>
-        {workspaceSaveState !== 'saved' && <section className="g11-warning" role="status" aria-live="polite">
-          <h2>Speicherstatus des Arbeitsbereichs: {stateLabels[workspaceSaveState]}</h2>
-          <ul>
-            {sessions.filter(item => (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved').map(item => {
-              const status = persistenceBySession[item.session_id] ?? item.persistenceState
-              return <li key={item.session_id}>
-                {item.reflection_id}: {stateLabels[status]}
-                {status === 'failed' && <button onClick={() => void retrySessionSave(item.session_id)}>Exakten Stand erneut speichern</button>}
-              </li>
-            })}
-          </ul>
-          <p>Speichern und erneutes Generieren sind getrennte Aktionen. Eine Speicherwiederholung sendet keine Anfrage.</p>
-        </section>}
-        <section className="g11-actions" aria-label="Autosave testen">
-          <button disabled={!writable || busy} onClick={() => void testSyntheticAutosave()}>Synthetischen Autosave testen</button>
-          <small>Testet das Speichern mit einer isolierten synthetischen Sitzung im Arbeitsspeicher. Es werden keine Forschungsdaten verändert.</small>
-        </section>
-        {session && <section className="g11-detail">
-          <h2>Reflexion {session.reflection_id}</h2>
-          {isAnalyticsReviewReadOnly(session) && <p role="status">Die historische Analyse enthält geänderten Reflexionstext und ist schreibgeschützt.</p>}
-          <p>Arbeitsphase: {session.stage} · Analyse: {requestStateLabels[session.analytics_request?.state ?? 'idle']} · Feedback: {session.feedback_request?.state ?? 'idle'}</p>
-          <pre>{displayReflection(session)}</pre>
-          <label>Vorbereiteter Reflexionstext
-            <textarea value={session.prepared_text} readOnly />
-          </label>
-          <label>Feedback
-            <textarea value={typeof session.feedback?.draft === 'string' ? session.feedback.draft : session.feedback?.draft ? JSON.stringify(session.feedback.draft, null, 2) : typeof session.feedback?.original === 'string' ? session.feedback.original : session.feedback?.original ? JSON.stringify(session.feedback.original, null, 2) : ''} readOnly />
-          </label>
-          <p role="status">{stateLabels[saveState]}</p>
-          {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
-        </section>}
-        {session && <AnalyticsReviewPanel
-          session={session}
-          view={reviewView}
-          draft={correctionDraft}
-          writable={writable}
-          persistenceReady={workspaceSaveState === 'saved'}
-          busy={busy || resolvingDraftDestination || applyingCorrectionState}
-          onViewChange={requestReviewView}
-          onDraftChange={setCorrectionDraft}
-          onError={caught => setError(message(caught))}
-          onApply={() => void applyCurrentCorrection()}
-        />}
-        {session?.stage === 'analytics_review' && session.analytics_request?.state === 'succeeded' && activeEvaluationDraft && <>
-          <section className="g11-evaluation" aria-labelledby="g11-evaluation-title">
-            <h2 id="g11-evaluation-title">Rückblickende Bewertung der ursprünglichen Analytik</h2>
-            <p>Die optionalen Antworten bewerten ausschließlich die ursprüngliche automatische Segmentierung und Klassifikation, nicht die korrigierte Arbeitsversion. Die Originalanalyse bleibt oben über „Original anzeigen“ zugänglich.</p>
-            {completedReviewEvaluations.length > 0 && <div className="g11-evaluation-history" aria-label="Vorhandene historische Bewertungen">
-              <h3>Vorhandene Bewertungseinträge (schreibgeschützt)</h3>
-              {completedReviewEvaluations.map((item, index) => <EvaluationSummary key={`${item.timestamp}-${index}`} evaluation={item} index={index} />)}
-            </div>}
-            {reviewScaleQuestions.map(question => {
-              const value = question.id === 'segmentation_quality'
-                ? activeEvaluationDraft.segmentationQuality
-                : activeEvaluationDraft.classificationQuality
-              return <label key={question.id} htmlFor={`g11-${question.id}`}>
-                {question.label}
-                <select
-                  id={`g11-${question.id}`}
-                  value={value === null ? '' : String(value)}
-                  disabled={!writable || busy || Boolean(pendingFinalization)}
-                  onChange={event => {
-                    const rating = event.target.value ? Number(event.target.value) : null
-                    if (question.id === 'segmentation_quality') updateEvaluationDraft({ segmentationQuality: rating })
-                    else updateEvaluationDraft({ classificationQuality: rating })
-                  }}
-                >
-                  <option value="">Keine Angabe</option>
-                  {Array.from({ length: question.scale.max - question.scale.min + 1 }, (_, index) => question.scale.min + index)
-                    .map(rating => <option value={rating} key={rating}>{rating} · {question.scale.labels[String(rating)]}</option>)}
-                </select>
-              </label>
-            })}
-            <label htmlFor="g11-analytics-review-comment">{reviewCommentQuestion.label}
-              <textarea
-                id="g11-analytics-review-comment"
-                value={activeEvaluationDraft.comment}
-                disabled={!writable || busy || Boolean(pendingFinalization)}
-                onChange={event => updateEvaluationDraft({ comment: event.target.value })}
-              />
-            </label>
-            <p aria-live="polite">
-              {Array.from(activeEvaluationDraft.comment).length} / 5000 Unicode-Codepoints
-              {Array.from(activeEvaluationDraft.comment).length > 5000 ? ' · Bitte kürzen Sie den Kommentar; er wird nicht automatisch abgeschnitten.' : ''}
-            </p>
-            <h3>Abschlussentscheidung</h3>
-            <p>Bestätigen Sie nur, wenn die Analytik überprüft wurde. Eine Bestätigung ist auch ohne Korrekturen und bei verbleibender Unsicherheit möglich. Erhebliche Fehler in der Reflexionsvorbereitung erfordern eine Ablehnung. Bei möglichen Datenschutzproblemen stoppen Sie die weitere Verarbeitung und folgen Sie dem geltenden Verfahren.</p>
-            <p>Bestätigung oder Ablehnung ist endgültig. Sie können die Entscheidung aufschieben, indem Sie in dieser Prüfphase bleiben.</p>
-            <div className="g11-finalization-actions">
-              <button
-                type="button"
-                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(pendingFinalization)}
-                onClick={event => {
-                  finalizationDialogReturnFocus.current = event.currentTarget
-                  void requestDestination({ kind: 'finalize', decision: 'confirm' })
-                }}
-              >Analytik bestätigen</button>
-              <button
-                type="button"
-                disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(pendingFinalization)}
-                onClick={event => {
-                  finalizationDialogReturnFocus.current = event.currentTarget
-                  void requestDestination({ kind: 'finalize', decision: 'reject' })
-                }}
-              >Analytik ablehnen</button>
+        <details className="g11-management">
+          <summary>Arbeitsbereich verwalten</summary>
+          <div className="g11-management-content">
+            <p>Arbeitsbereichscode: <strong>{metadata.lecturer_id}</strong></p>
+            <div className="g11-actions">
+              <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'import' })}>Reflexionspaket importieren</button>
+              <input ref={bundleInput} hidden type="file" accept="application/json,.json" onChange={event => void importBundle(event)} />
+              <button disabled={!writable || busy || Boolean(pendingFinalization)} onClick={() => requestDestination({ kind: 'export' })}>Arbeitsstand exportieren</button>
+              <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'restore' })}>Arbeitsstand wiederherstellen</button>
+              <input ref={restoreInput} hidden type="file" accept="application/json,.json" onChange={event => void restoreWorkspace(event)} />
             </div>
-            {workspaceSaveState !== 'saved' && <p role="status">Die Entscheidung ist gesperrt, bis alle Arbeitsstände im Arbeitsbereich gespeichert sind.</p>}
-          </section>
-        </>}
-        {session && reviewCompleted && <section className="g11-completed-review" aria-labelledby="g11-completed-review-title">
-          <h2 id="g11-completed-review-title" ref={completedReviewHeading} tabIndex={-1}>
-            Analytikprüfung {session.stage === 'analytics_confirmed' ? 'bestätigt' : 'abgelehnt'}
-          </h2>
-          <p>
-            {saveState === 'saved'
-              ? 'Der Abschluss ist lokal gespeichert.'
-              : 'Der vollständige Abschluss ist angewendet, aber noch nicht dauerhaft gespeichert.'}
-          </p>
-          {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>
-            Exakten vollständigen Abschluss erneut speichern
-          </button>}
-          <h3>Bewertung (schreibgeschützt)</h3>
-          {completedReviewEvaluations.length
-            ? completedReviewEvaluations.map((item, index) => <EvaluationSummary key={`${item.timestamp}-${index}`} evaluation={item} index={index} />)
-            : <p>Für diesen historischen Abschluss ist kein Bewertungseintrag vorhanden.</p>}
-        </section>}
+            <p role="status">
+              {changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'}
+              {' · Letzter Export: '}{latestExport}. Eine externe oder sichere Aufbewahrung ist nicht bestätigt.
+            </p>
+            <p>Vor einem Austausch oder einer Wiederherstellung exportieren Sie bei Bedarf den aktuellen Stand. Ein heruntergeladener Export bestätigt keine externe sichere Aufbewahrung.</p>
+          </div>
+        </details>
+
+        <div className="g11-workspace-grid">
+          <aside className="g11-overview-column" aria-label="Reflexionsübersicht">
+            <details className="g11-overview" open>
+              <summary>Reflexionsübersicht ({sessions.length})</summary>
+              {sessions.length ? <>
+                <label>Statusfilter
+                  <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as ReflectionStatusFilter)}>
+                    <option value="all">Alle Reflexionen</option>
+                    <option value="needs-analysis">Analyse ausstehend</option>
+                    <option value="review">Prüfung bereit</option>
+                    <option value="attention">Benötigt Aufmerksamkeit</option>
+                    <option value="completed">Abgeschlossen</option>
+                  </select>
+                </label>
+                <div className="g11-overview-selection-actions">
+                  <button type="button" disabled={!writable || busy || !eligibleBatchIds.length || Boolean(pendingFinalization)} onClick={toggleEligibleBatchSelection}>
+                    {eligibleBatchIds.length && eligibleBatchIds.every(id => batchSelection.includes(id))
+                      ? 'Auswahl analysierbarer Reflexionen aufheben'
+                      : 'Alle analysierbaren auswählen'}
+                  </button>
+                  <button type="button" disabled={busy || !batchSelection.length} onClick={() => setBatchSelection([])}>Gesamte Auswahl aufheben</button>
+                </div>
+                <p className="g11-overview-selection-count" aria-live="polite">
+                  {batchSelection.length} für die sequenzielle Analyse ausgewählt. Die Filterung ändert diese Auswahl nicht.
+                </p>
+                <ul className="g11-reflection-list">
+                  {visibleSessions.map(item => {
+                    const displayLabel = reflectionDisplayLabels.get(item.session_id) ?? item.reflection_label
+                    const selected = session?.session_id === item.session_id
+                    const persistence = persistenceBySession[item.session_id] ?? item.persistenceState
+                    const eligibility = batchEligibility[item.session_id]
+                    return <li className={selected ? 'g11-reflection-row is-active' : 'g11-reflection-row'} key={item.session_id}>
+                      <button
+                        type="button"
+                        className="g11-reflection-open"
+                        aria-current={selected ? 'true' : undefined}
+                        aria-label={`Reflexion ${displayLabel} öffnen`}
+                        onClick={() => requestSessionSelection(item.session_id)}
+                        disabled={!writable || busy || Boolean(pendingFinalization)}
+                      >
+                        <strong>{displayLabel}</strong>
+                        <span className={`g11-status g11-status-${generationStateLabel(item).toLowerCase().replaceAll(' ', '-')}`}>
+                          <span aria-hidden="true">●</span> Analyse {generationStateLabel(item)}
+                        </span>
+                        <span className="g11-row-persistence">{stateLabels[persistence]}</span>
+                      </button>
+                      <label className="g11-batch-choice">
+                        <input
+                          type="checkbox"
+                          checked={batchSelection.includes(item.session_id)}
+                          onChange={() => toggleBatchSelection(item.session_id)}
+                          disabled={!writable || busy || Boolean(pendingFinalization) || !eligibility?.eligible}
+                          aria-label={`${displayLabel} für die Analyse auswählen`}
+                        />
+                        <span>Für Analyse auswählen</span>
+                      </label>
+                      {!eligibility?.eligible && <small className="g11-disabled-reason">{eligibility?.reason ?? 'Auswahl wird geprüft.'}</small>}
+                      {item.analyticsRequestState === 'failed' && item.analyticsErrorCategory && <small className="g11-row-error">Die Analyse ist fehlgeschlagen. Öffnen Sie die Reflexion für Hinweise und eine ausdrückliche Wiederholung.</small>}
+                      {item.analyticsRequestState === 'interrupted' && <small className="g11-row-error">Der Ausgang des letzten Versuchs ist ungewiss. Öffnen Sie die Reflexion, bevor Sie eine Wiederholung erwägen.</small>}
+                    </li>
+                  })}
+                </ul>
+                {!visibleSessions.length && <p>Für diesen Filter gibt es keine Reflexionen.</p>}
+              </> : <p>Noch keine vorbereiteten Reflexionen importiert.</p>}
+            </details>
+          </aside>
+
+          <div className="g11-detail-column">
+            {!session
+              ? <section className="g11-empty-detail">
+                <h2>Reflexion auswählen</h2>
+                <p>Wählen Sie eine Reflexion aus der Übersicht, um ihren Status und die nächsten zulässigen Schritte zu sehen.</p>
+              </section>
+              : <>
+                <header className="g11-selected-reflection">
+                  <div>
+                    <p className="g11-eyebrow">Aktive Reflexion</p>
+                    <h2>{reflectionDisplayLabels.get(session.session_id) ?? session.reflection_label}</h2>
+                    {isAnalyticsReviewReadOnly(session) && <p role="status">Die historische Analyse enthält geänderten Reflexionstext und ist schreibgeschützt.</p>}
+                  </div>
+                  <p className="g11-save-status" role="status">{stateLabels[saveState]}</p>
+                </header>
+                <nav className="g11-reflection-navigation" aria-label="Reflexionen durchgehen">
+                  <button type="button" disabled={!previousSession || busy} onClick={() => previousSession && requestSessionSelection(previousSession.session_id)}>Vorherige Reflexion</button>
+                  <button type="button" disabled={!nextSession || busy} onClick={() => nextSession && requestSessionSelection(nextSession.session_id)}>Nächste Reflexion</button>
+                </nav>
+
+                <section className="g11-generation" aria-labelledby="g11-generation-title">
+                  <h2 id="g11-generation-title">Analyse starten</h2>
+                  <p>Es werden nur die Reflexionskennung und der unveränderte vorbereitete Text übertragen. Anfragen werden einzeln und nacheinander verarbeitet; nach einem Neustart erfolgt keine automatische Wiederholung.</p>
+                  <label className="g11-consent">
+                    <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
+                    Ich stimme der externen Verarbeitung der ausgewählten vorbereiteten Reflexionstexte durch den Analysedienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+                  </label>
+                  <p className="g11-selected-status">
+                    Status: <strong>{requestStateLabels[session.analytics_request?.state ?? 'idle']}</strong>
+                    {' · '}{selectedEligibility?.eligible ? 'Analyse kann gestartet werden.' : selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'}
+                  </p>
+                  <div className="g11-generation-actions">
+                    <button
+                      type="button"
+                      disabled={!writable || !consent || !batchSelection.length || !batchSelection.some(id => eligibleBatchIds.includes(id)) || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      onClick={() => void startBatchGeneration()}
+                    >
+                      Ausgewählte Reflexionen nacheinander analysieren ({batchSelection.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || coordinator.current.snapshot().paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      onClick={() => void startIndividualGeneration(session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted')}
+                    >
+                      {session.analytics_request?.state === 'failed' || session.analytics_request?.state === 'interrupted'
+                        ? 'Analyse ausdrücklich erneut versuchen'
+                        : 'Analyse für diese Reflexion starten'}
+                    </button>
+                    {saveState === 'failed' && <button type="button" disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
+                  </div>
+                  {!selectedEligibility?.eligible && <p className="g11-disabled-reason" role="status">
+                    Start nicht möglich: {selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'}
+                  </p>}
+                  {(generationProgress.running || generationProgress.paused || generationProgress.queueSessionIds.length > 0) && <div className="g11-generation-progress" role="status" aria-live="polite">
+                    <p>
+                      Warteschlange: {generationProgress.completed.length}/{generationProgress.queueSessionIds.length} abgeschlossene Anfragen
+                      {generationProgress.currentSessionId
+                        ? ` · Aktiv: ${reflectionDisplayLabels.get(generationProgress.currentSessionId) ?? 'Reflexion'}`
+                        : ''}
+                      {generationProgress.paused ? ' · angehalten' : ''}
+                    </p>
+                    <p>{generationProgress.message}</p>
+                    {generationProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
+                    {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
+                  </div>}
+                  {generationExclusions.length > 0 && <div className="g11-generation-exclusions" role="status">
+                    <h3>Nicht gestartet</h3>
+                    <ul>{generationExclusions.map(item => <li key={item.id}>{item.reflectionId}: {item.reason}</li>)}</ul>
+                  </div>}
+                </section>
+
+                {workspaceSaveState !== 'saved' && <section className="g11-warning" role="status" aria-live="polite">
+                  <h2>Speicherstatus des Arbeitsbereichs: {stateLabels[workspaceSaveState]}</h2>
+                  <ul>
+                    {sessions.filter(item => (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved').map(item => {
+                      const status = persistenceBySession[item.session_id] ?? item.persistenceState
+                      return <li key={item.session_id}>
+                        {reflectionDisplayLabels.get(item.session_id) ?? item.reflection_label}: {stateLabels[status]}
+                        {status === 'failed' && <button onClick={() => void retrySessionSave(item.session_id)}>Exakten Stand erneut speichern</button>}
+                      </li>
+                    })}
+                  </ul>
+                  <p>Speichern und erneutes Generieren sind getrennte Aktionen. Eine Speicherwiederholung sendet keine Anfrage.</p>
+                  <button disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport aller betroffenen Arbeitsstände</button>
+                </section>}
+
+                {session && session.analytics_request?.state === 'succeeded' && <AnalyticsReviewPanel
+                  session={session}
+                  view={reviewView}
+                  draft={correctionDraft}
+                  writable={writable}
+                  persistenceReady={workspaceSaveState === 'saved'}
+                  busy={busy || resolvingDraftDestination || applyingCorrectionState}
+                  onViewChange={requestReviewView}
+                  onDraftChange={setCorrectionDraft}
+                  onError={caught => setError(message(caught))}
+                  onApply={() => void applyCurrentCorrection()}
+                />}
+
+                {session.stage === 'analytics_review' && session.analytics_request?.state === 'succeeded' && activeEvaluationDraft && <>
+                  <section className="g11-evaluation" aria-labelledby="g11-evaluation-title">
+                    <h2 id="g11-evaluation-title">Prüfung abschließen</h2>
+                    <p>Die optionale Bewertung bezieht sich ausschließlich auf die ursprüngliche automatische Segmentierung und Klassifikation. Sie wird gemeinsam mit der endgültigen Entscheidung gespeichert.</p>
+                    {completedReviewEvaluations.length > 0 && <details className="g11-evaluation-history">
+                      <summary>Vorhandene historische Bewertungen ({completedReviewEvaluations.length})</summary>
+                      {completedReviewEvaluations.map((item, index) => <EvaluationSummary key={`${item.timestamp}-${index}`} evaluation={item} index={index} />)}
+                    </details>}
+                    {reviewScaleQuestions.map(question => {
+                      const value = question.id === 'segmentation_quality'
+                        ? activeEvaluationDraft.segmentationQuality
+                        : activeEvaluationDraft.classificationQuality
+                      return <label key={question.id} htmlFor={`g11-${question.id}`}>
+                        {question.label}
+                        <select
+                          id={`g11-${question.id}`}
+                          value={value === null ? '' : String(value)}
+                          disabled={!writable || busy || Boolean(pendingFinalization)}
+                          onChange={event => {
+                            const rating = event.target.value ? Number(event.target.value) : null
+                            if (question.id === 'segmentation_quality') updateEvaluationDraft({ segmentationQuality: rating })
+                            else updateEvaluationDraft({ classificationQuality: rating })
+                          }}
+                        >
+                          <option value="">Keine Angabe</option>
+                          {Array.from({ length: question.scale.max - question.scale.min + 1 }, (_, index) => question.scale.min + index)
+                            .map(rating => <option value={rating} key={rating}>{rating} · {question.scale.labels[String(rating)]}</option>)}
+                        </select>
+                      </label>
+                    })}
+                    <label htmlFor="g11-analytics-review-comment">{reviewCommentQuestion.label}
+                      <textarea
+                        id="g11-analytics-review-comment"
+                        value={activeEvaluationDraft.comment}
+                        disabled={!writable || busy || Boolean(pendingFinalization)}
+                        onChange={event => updateEvaluationDraft({ comment: event.target.value })}
+                      />
+                    </label>
+                    <p aria-live="polite">
+                      {Array.from(activeEvaluationDraft.comment).length} / 5000 Unicode-Codepoints
+                      {Array.from(activeEvaluationDraft.comment).length > 5000 ? ' · Bitte kürzen Sie den Kommentar; er wird nicht automatisch abgeschnitten.' : ''}
+                    </p>
+                    <p>Bestätigen oder lehnen Sie nur nach Prüfung ab. Die Entscheidung ist endgültig. Bei möglichen Datenschutzproblemen stoppen Sie die weitere Verarbeitung und folgen Sie dem geltenden Verfahren.</p>
+                    <div className="g11-finalization-actions">
+                      <button
+                        type="button"
+                        disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(pendingFinalization)}
+                        onClick={event => {
+                          finalizationDialogReturnFocus.current = event.currentTarget
+                          void requestDestination({ kind: 'finalize', decision: 'confirm' })
+                        }}
+                      >Analytik bestätigen</button>
+                      <button
+                        type="button"
+                        disabled={!writable || busy || workspaceSaveState !== 'saved' || Boolean(pendingFinalization)}
+                        onClick={event => {
+                          finalizationDialogReturnFocus.current = event.currentTarget
+                          void requestDestination({ kind: 'finalize', decision: 'reject' })
+                        }}
+                      >Analytik ablehnen</button>
+                    </div>
+                    {workspaceSaveState !== 'saved' && <p role="status">Die Entscheidung ist gesperrt, bis alle Arbeitsstände gespeichert sind.</p>}
+                  </section>
+                </>}
+
+                {reviewCompleted && <section className="g11-completed-review" aria-labelledby="g11-completed-review-title">
+                  <h2 id="g11-completed-review-title" ref={completedReviewHeading} tabIndex={-1}>
+                    Analytikprüfung {session.stage === 'analytics_confirmed' ? 'bestätigt' : 'abgelehnt'}
+                  </h2>
+                  <p>
+                    {saveState === 'saved'
+                      ? 'Der Abschluss ist lokal gespeichert.'
+                      : 'Der vollständige Abschluss ist angewendet, aber noch nicht dauerhaft gespeichert.'}
+                  </p>
+                  {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>
+                    Exakten vollständigen Abschluss erneut speichern
+                  </button>}
+                  <h3>Bewertung (schreibgeschützt)</h3>
+                  {completedReviewEvaluations.length
+                    ? completedReviewEvaluations.map((item, index) => <EvaluationSummary key={`${item.timestamp}-${index}`} evaluation={item} index={index} />)
+                    : <p>Für diesen historischen Abschluss ist kein Bewertungseintrag vorhanden.</p>}
+                  <div className="g11-completion-next">
+                    {saveState === 'saved' && nextReadySession
+                      ? <button type="button" onClick={() => requestSessionSelection(nextReadySession.session_id)}>
+                        Nächste Reflexion prüfen: {reflectionDisplayLabels.get(nextReadySession.session_id) ?? nextReadySession.reflection_label}
+                      </button>
+                      : <button type="button" disabled={busy} onClick={() => requestSessionSelection('')}>Zur Reflexionsübersicht</button>}
+                  </div>
+                </section>}
+
+                <details className="g11-research-record">
+                  <summary>Vorbereiteter Text und historischer Arbeitsstand</summary>
+                  <p>Diese Forschungsdaten werden schreibgeschützt angezeigt. Die Originalanalyse und Korrekturhistorie bleiben in der Analyseansicht zugänglich.</p>
+                  <h3>Vorbereiteter Reflexionstext</h3>
+                  <pre>{session.prepared_text}</pre>
+                  {session.feedback && <div>
+                    <h3>Vorhandener Feedback-Datensatz (schreibgeschützt)</h3>
+                    <pre>{typeof session.feedback.draft === 'string'
+                      ? session.feedback.draft
+                      : session.feedback.draft
+                        ? JSON.stringify(session.feedback.draft, null, 2)
+                        : typeof session.feedback.original === 'string'
+                          ? session.feedback.original
+                          : session.feedback.original
+                            ? JSON.stringify(session.feedback.original, null, 2)
+                            : 'Kein Feedback gespeichert.'}</pre>
+                  </div>}
+                </details>
+              </>}
+          </div>
+        </div>
       </>}
       {pendingDraftDestination && correctionDraft && <div className="g11-draft-dialog-backdrop">
         <section
@@ -1085,9 +1213,8 @@ export default function G11Workbench() {
           </div>
         </section>
       </div>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p className="g11-notice" role="status">{notice}</p>}
       {error && <p className="g11-error" role="alert">{error}</p>}
-      {workspaceSaveState !== 'saved' && <button disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport aller betroffenen Arbeitsstände</button>}
     </main>
   </AppShell>
 }

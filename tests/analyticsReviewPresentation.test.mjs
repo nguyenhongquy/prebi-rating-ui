@@ -3,7 +3,37 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 
 const require = createRequire(import.meta.url)
-const { createAnalyticsReviewEvaluationSummary } = require(process.env.PREBI_ANALYTICS_REVIEW_PRESENTATION_MODULE)
+const {
+  createAnalyticsReviewEvaluationSummary,
+  createReflectionDisplayLabels,
+} = require(process.env.PREBI_ANALYTICS_REVIEW_PRESENTATION_MODULE)
+
+test('reflection labels remain recognizable and collisions use stable existing import metadata', () => {
+  const sessions = [
+    { session_id: 'session-a', reflection_label: 'R001', bundle_id: 'bundle-aaaaaa', created_at: '2026-12-05T19:00:00.000Z' },
+    { session_id: 'session-b', reflection_label: 'R001', bundle_id: 'bundle-bbbbbb', created_at: '2026-12-05T20:00:00.000Z' },
+    { session_id: 'session-c', reflection_label: 'R002', bundle_id: 'bundle-cccccc', created_at: '2026-12-05T20:00:00.000Z' },
+  ]
+
+  const labels = createReflectionDisplayLabels(sessions)
+
+  assert.equal(labels.get('session-a'), 'R001 · importiert 05.12.26, 20:00')
+  assert.equal(labels.get('session-b'), 'R001 · importiert 05.12.26, 21:00')
+  assert.equal(labels.get('session-c'), 'R002')
+  assert.equal([...labels.values()].some(label => label.includes('session-')), false)
+})
+
+test('reflection label collisions with identical import timestamps use stable bundle identifiers', () => {
+  const sessions = [
+    { session_id: 'session-a', reflection_label: 'R001', bundle_id: 'bundle-aaaaaa', created_at: '2026-12-05T19:00:00.000Z' },
+    { session_id: 'session-b', reflection_label: 'R001', bundle_id: 'bundle-bbbbbb', created_at: '2026-12-05T19:00:00.000Z' },
+  ]
+
+  const labels = createReflectionDisplayLabels(sessions)
+
+  assert.equal(labels.get('session-a'), 'R001 · Paketkennung bundle-a')
+  assert.equal(labels.get('session-b'), 'R001 · Paketkennung bundle-b')
+})
 
 test('historical analytics review summaries use the recorded questionnaire version without rewriting responses', () => {
   const timestamp10 = '2024-06-01T10:00:00.000Z'

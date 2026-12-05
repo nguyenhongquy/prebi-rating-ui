@@ -17,7 +17,7 @@
 .workflow-navigation a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 2px; }
 .workflow-navigation button { border: 0; background: transparent; color: #595959; cursor: not-allowed; }
 .workflow-navigation button small { font-size: 10px; font-weight: 400; }
-.user-area-navigation a:focus-visible, .workflow-navigation a:focus-visible { outline: 3px solid var(--ph-purple); outline-offset: 2px; }
+.user-area-navigation a:focus-visible, .workflow-navigation a:focus-visible, .workflow-navigation button:focus-visible { outline: 3px solid var(--ph-purple); outline-offset: 2px; }
 .evaluation-start { min-height: calc(100svh - 131px); padding: 56px 24px; background: linear-gradient(180deg, var(--ph-white) 0%, var(--ph-offwhite) 100%); }
 .start-content { width: min(100%, 540px); margin: 0 auto; }
 .start-content h1 { margin: 0; color: var(--ph-moss); font-size: 32px; line-height: 1.2; }
