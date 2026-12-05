@@ -38,6 +38,7 @@ type PendingFinalization = {
 
 type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'reflection_label' | 'bundle_id' | 'created_at' | 'stage' | 'revision'> & {
   analyticsRequestState: NonNullable<ResearchSession['analytics_request']>['state']
+  analyticsAttemptId: string | null
   analyticsErrorCategory: string | null
   persistenceState: PersistenceState
 }
@@ -157,6 +158,7 @@ export default function G11Workbench() {
       stage,
       revision,
       analyticsRequestState: analytics_request?.state ?? 'idle',
+      analyticsAttemptId: analytics_request?.attempt_id ?? null,
       analyticsErrorCategory: analytics_request?.safe_error_category ?? null,
       persistenceState: workspace.current.persistenceState(session_id),
     }))
@@ -785,11 +787,14 @@ export default function G11Workbench() {
     generationProgress.completed,
     sessions,
     generationProgress.currentSessionId,
+    coordinator.current.currentAttemptId,
   )
   const currentGenerationOutcomeSessionIds = createCurrentGenerationOutcomeSessionIds(
     generationProgress.queueSessionIds,
     generationProgress.completed,
     generationProgress.currentSessionId,
+    coordinator.current.currentAttemptId,
+    sessions,
   )
   const showGenerationFailureGuidance = (item: SessionSummary) => {
     const failed = item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'

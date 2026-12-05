@@ -88,6 +88,10 @@ export class AnalyticsGenerationCoordinator {
     return structuredClone(this.progress)
   }
 
+  get currentAttemptId(): string | null {
+    return this.requestContext?.attemptId ?? null
+  }
+
   private update(patch: Partial<GenerationProgress>) {
     this.progress = { ...this.progress, ...patch }
     this.options.onChange?.(this.snapshot())

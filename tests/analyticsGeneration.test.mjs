@@ -64,6 +64,7 @@ const { G11Workspace, createAutosaver } = require(modulePath)
 const { AnalyticsApiError } = require(process.env.PREBI_ANALYTICS_API_MODULE)
 const { AnalyticsGenerationCoordinator } = require(process.env.PREBI_ANALYTICS_GENERATION_MODULE)
 const { applyAnalyticsReviewDraft, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
+const { createGenerationOutcomeSummary } = require(process.env.PREBI_ANALYTICS_REVIEW_PRESENTATION_MODULE)
 const contracts = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE)
 
 const locks = {
@@ -328,6 +329,99 @@ test('reflection-specific errors continue; systemic errors pause without automat
   assert.equal(systemicCalls, 2)
   assert.equal((await secondWorkspace.workspace.load(secondWorkspace.sessions[0].session_id)).analytics_attempt_ids.length, 1)
   assert.equal((await secondWorkspace.workspace.load(secondWorkspace.sessions[1].session_id)).analytics_request.state, 'succeeded')
+})
+
+test('active retry ignores its prior failure until the new attempt produces an outcome', async () => {
+  const { workspace, sessions } = await setupWorkspace(['Synthetic retry outcome.'])
+  const sessionId = sessions[0].session_id
+  const sessionKey = `g1.1::session::${sessionId}`
+  const prior = coordinator(workspace, async () => {
+    throw new AnalyticsApiError('invalid_analytics', 'continue', 'Invalid synthetic result.')
+  })
+  await prior.startIndividual(sessionId)
+  const previousOutcome = await workspace.load(sessionId)
+  assert.equal(previousOutcome.analytics_request.state, 'failed')
+
+  let releasePending
+  let pendingWriteStarted = false
+  const pendingWriteGate = new Promise(resolve => { releasePending = resolve })
+  const originalWrite = storage.writeSession
+  storage.writeSession = async (key, value) => {
+    if (key === sessionKey && value.analytics_request?.state === 'pending') {
+      pendingWriteStarted = true
+      await pendingWriteGate
+    }
+    return originalWrite(key, value)
+  }
+
+  let retryCalls = 0
+  const retry = coordinator(workspace, async () => {
+    retryCalls++
+    throw new AnalyticsApiError('invalid_analytics', 'continue', 'Invalid synthetic retry result.')
+  })
+  writeFailure = new Error('Synthetic retry outcome save failure')
+  failWriteWhen = (key, value) => key === sessionKey && value.analytics_request?.state === 'failed'
+  const starting = retry.startIndividual(sessionId)
+  try {
+    await waitFor(() => pendingWriteStarted)
+    const currentAttemptId = retry.currentAttemptId
+    assert.ok(currentAttemptId)
+    assert.notEqual(currentAttemptId, previousOutcome.analytics_request.attempt_id)
+
+    const persistedWhilePending = entries.get(sessionKey)
+    assert.equal(persistedWhilePending.analytics_request.state, 'failed')
+    assert.deepEqual(createGenerationOutcomeSummary(
+      [sessionId],
+      [],
+      [{
+        session_id: sessionId,
+        analyticsRequestState: persistedWhilePending.analytics_request.state,
+        analyticsAttemptId: persistedWhilePending.analytics_request.attempt_id,
+      }],
+      sessionId,
+      currentAttemptId,
+    ), {
+      eligibleRequests: 1,
+      completedRequests: 0,
+      durableSuccesses: 0,
+      failedRequests: 0,
+      interruptedRequests: 0,
+    })
+
+    releasePending()
+    await starting
+    const retryOutcome = await workspace.load(sessionId)
+    assert.equal(retryOutcome.analytics_request.state, 'failed')
+    assert.equal(retryOutcome.analytics_request.attempt_id, currentAttemptId)
+    assert.equal(workspace.persistenceState(sessionId), 'failed')
+    assert.deepEqual(createGenerationOutcomeSummary(
+      [sessionId],
+      [],
+      [{
+        session_id: sessionId,
+        analyticsRequestState: retryOutcome.analytics_request.state,
+        analyticsAttemptId: retryOutcome.analytics_request.attempt_id,
+      }],
+      sessionId,
+      currentAttemptId,
+    ), {
+      eligibleRequests: 1,
+      completedRequests: 0,
+      durableSuccesses: 0,
+      failedRequests: 1,
+      interruptedRequests: 0,
+    })
+
+    writeFailure = undefined
+    await workspace.retry(sessionId)
+    await retry.resume()
+    assert.equal(retryCalls, 1)
+    assert.equal(retry.currentAttemptId, null)
+    assert.deepEqual(retry.snapshot().completed, [sessionId])
+  } finally {
+    releasePending()
+    storage.writeSession = originalWrite
+  }
 })
 
 test('consent is rechecked after the pending barrier and before dispatch', async () => {

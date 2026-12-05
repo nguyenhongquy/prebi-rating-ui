@@ -488,6 +488,28 @@ test('WorkspaceExport: Multiple sessions with unique lecturer-reflection pairs',
   assert.strictEqual(parsed.sessions.length, 3)
 })
 
+test('WorkspaceExport: accepts distinct legacy reflections with the same bundle label and timestamp', () => {
+  const bundleId = randomUUID()
+  const sessions = [
+    createValidSession({
+      bundle_id: bundleId,
+      reflection_id: randomUUID(),
+      reflection_label: 'R001',
+      created_at: now,
+    }),
+    createValidSession({
+      bundle_id: bundleId,
+      reflection_id: randomUUID(),
+      reflection_label: 'R001',
+      created_at: now,
+    }),
+  ]
+
+  const parsed = domain.parseWorkspaceExport(createValidExport(sessions))
+  assert.equal(parsed.sessions.length, 2)
+  assert.deepEqual(parsed.sessions.map(session => session.reflection_label), ['R001', 'R001'])
+})
+
 test('WorkspaceExport: Reject duplicate lecturer-reflection pairs', () => {
   const bundleId = randomUUID()
   const reflectionId = randomUUID()
