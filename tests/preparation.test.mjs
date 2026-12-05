@@ -8,10 +8,12 @@ const finalization = require(process.env.PREBI_PREPARATION_FINALIZATION_MODULE)
 const entries = new Map()
 let writeFailure = null
 let lockHeld = false
+let sessionWriteCount = 0
 
 const storage = {
   async readSession(key) { return structuredClone(entries.get(key)) },
   async writeSession(key, value) {
+    sessionWriteCount += 1
     if (writeFailure) throw writeFailure
     entries.set(key, structuredClone(value))
   },
@@ -658,6 +660,50 @@ test('persisted transfer recovery finishes cleanup after reload and preserves de
   const durableReceipt = await finalization.recoverPersistedWorkspaceTransfer(afterCleanupReload, receipts)
   assert.deepEqual(durableReceipt, recovered)
   await afterCleanupReload.releaseEditing()
+})
+
+test('read-only and interrupted startup cannot clean or authorize navigation until the preparation lock is held', async () => {
+  entries.clear()
+  writeFailure = null
+  lockHeld = false
+  const receipts = memoryReceiptStorage()
+  const writer = new PreparationStore(storage)
+  assert.equal(await writer.acquireEditing(), true)
+  const { draft } = await createPersistedFinalization(writer, false)
+  const bundleId = draft.pending_finalization.bundle.bundle_id
+  await finalization.persistWorkspaceImportSucceeded(writer, draft.draft_id, bundleId)
+  await writer.releaseEditing()
+
+  lockHeld = true
+  const reader = new PreparationStore(storage)
+  assert.equal(await reader.acquireEditing(), false)
+  assert.equal(reader.canEdit, false)
+  const writesBeforeReadOnlyRecovery = sessionWriteCount
+  assert.equal(await finalization.recoverPersistedWorkspaceTransfer(reader, receipts), undefined)
+  await assert.rejects(
+    finalization.completePersistedWorkspaceTransfer(reader, receipts, draft.draft_id, bundleId),
+    /schreibgeschützt/,
+  )
+  assert.equal(sessionWriteCount, writesBeforeReadOnlyRecovery)
+  assert.equal(receipts.value, undefined)
+  assert.equal((await reader.load()).pending_finalization.workspace_imported, true)
+  assert.equal((await reader.load()).documents.length, 1)
+
+  lockHeld = false
+  assert.equal(await reader.acquireEditing(), true)
+  await reader.releaseEditing()
+  const writesBeforeInterruptedRecovery = sessionWriteCount
+  assert.equal(await finalization.recoverPersistedWorkspaceTransfer(reader, receipts), undefined)
+  assert.equal(sessionWriteCount, writesBeforeInterruptedRecovery)
+  assert.equal((await reader.load()).pending_finalization.workspace_imported, true)
+
+  assert.equal(await reader.acquireEditing(), true)
+  const recovered = await finalization.recoverPersistedWorkspaceTransfer(reader, receipts)
+  assert.ok(recovered)
+  assert.equal(recovered.draft.pending_finalization, null)
+  assert.equal(recovered.draft.documents.length, 0)
+  assert.equal(recovered.receipt.bundle_id, bundleId)
+  await reader.releaseEditing()
 })
 
 test('stale transfer receipts and unacknowledged imports never authorize cleanup or navigation', async () => {

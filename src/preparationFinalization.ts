@@ -10,7 +10,7 @@ export type WorkspaceTransferReceipt = {
   completion_revision: number
 }
 
-type FinalizationStore = Pick<import('./preparationPersistence').PreparationStore, 'load' | 'save'>
+type FinalizationStore = Pick<import('./preparationPersistence').PreparationStore, 'canEdit' | 'load' | 'save'>
 
 export type TransferReceiptStorage = {
   read(): Promise<unknown>
@@ -26,6 +26,10 @@ export const localTransferReceiptStorage: TransferReceiptStorage = {
 
 function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
+}
+
+function requireEditingLock(store: FinalizationStore): void {
+  requireThat(store.canEdit, 'Der Vorbereitungstand ist schreibgeschützt. Aktivieren Sie zuerst die Bearbeitung.')
 }
 
 function parseReceipt(value: unknown): WorkspaceTransferReceipt | undefined {
@@ -64,6 +68,7 @@ export async function persistWorkspaceImportSucceeded(
   draftId: string,
   bundleId: string,
 ): Promise<PreparationDraft> {
+  requireEditingLock(store)
   const current = await store.load()
   requireThat(current?.draft_id === draftId, 'Der Vorbereitungstand hat sich seit der Übertragung geändert.')
   const pending = current.pending_finalization
@@ -83,6 +88,7 @@ export async function completePersistedWorkspaceTransfer(
   draftId: string,
   bundleId: string,
 ): Promise<{ draft: PreparationDraft; receipt: WorkspaceTransferReceipt }> {
+  requireEditingLock(store)
   const current = await store.load()
   if (!current) throw new Error('Der Vorbereitungstand konnte nicht geladen werden.')
 
@@ -114,6 +120,7 @@ export async function recoverPersistedWorkspaceTransfer(
   store: FinalizationStore,
   receiptStorage: TransferReceiptStorage,
 ): Promise<{ draft: PreparationDraft; receipt: WorkspaceTransferReceipt } | undefined> {
+  if (!store.canEdit) return undefined
   const current = await store.load()
   if (!current) return undefined
 
@@ -153,6 +160,7 @@ export async function completePersistedJsonFinalization(
   draftId: string,
   bundleId: string,
 ): Promise<PreparationDraft> {
+  requireEditingLock(store)
   const current = await store.load()
   requireThat(current?.draft_id === draftId, 'Der Vorbereitungstand hat sich seit der Bestätigung geändert.')
   const pending = current.pending_finalization

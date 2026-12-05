@@ -306,7 +306,7 @@ export default function PreparationWorkbench() {
           if (acquired) await store.releaseEditing()
           return
         }
-        if (await resumePersistedTransfer()) return
+        if (acquired && await resumePersistedTransfer()) return
         setWritable(acquired)
         if (!acquired) setNotice('Der Vorbereitungstand ist in einer anderen Registerkarte geöffnet und daher schreibgeschützt.')
       } catch (failure) {
