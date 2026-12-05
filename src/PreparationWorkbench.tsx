@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AlertCircle, CheckCircle2, Clock, FileText, PauseCircle, RefreshCw, Save } from 'lucide-react'
 import { AppShell } from './AppShell'
 import {
@@ -81,6 +81,7 @@ export default function PreparationWorkbench() {
   const persistenceFailureRef = useRef<unknown>(null)
   const storeRef = useRef<PreparationStore | null>(null)
   const saveTimer = useRef<number | undefined>(undefined)
+  const beforeUnloadWarning = useRef<((event: BeforeUnloadEvent) => void) | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const previewGeneration = useRef(0)
@@ -103,10 +104,13 @@ export default function PreparationWorkbench() {
   const [previewPage, setPreviewPage] = useState(1)
   const [previewState, setPreviewState] = useState('')
   const [lecturerId, setLecturerId] = useState('')
+  const [workspaceLecturerId, setWorkspaceLecturerId] = useState<string | null | undefined>(undefined)
+  const [workspaceCheckError, setWorkspaceCheckError] = useState('')
+  const finalizationRetryRef = useRef<'transfer-import' | 'transfer-cleanup' | 'json-ack' | 'json-cleanup' | null>(null)
+  const finalizationBusyRef = useRef(false)
+  const workspaceCheckGeneration = useRef(0)
   const [bundleDownloadStarted, setBundleDownloadStarted] = useState(false)
-  const [bundleAcknowledged, setBundleAcknowledged] = useState(false)
   const [mappingDownloadStarted, setMappingDownloadStarted] = useState(false)
-  const [mappingAcknowledged, setMappingAcknowledged] = useState(false)
 
   if (!storeRef.current) {
     storeRef.current = new PreparationStore(undefined, (state, failure) => {
@@ -126,6 +130,28 @@ export default function PreparationWorkbench() {
   const store = storeRef.current
   const selected = draft?.documents.find(document => document.reflection_id === selectedId) ?? null
   const pending = draft?.pending_finalization ?? null
+
+  const refreshWorkspaceIdentity = useCallback(async (): Promise<void> => {
+    const request = ++workspaceCheckGeneration.current
+    try {
+      const metadata = await new G11Workspace().metadata()
+      if (request !== workspaceCheckGeneration.current) return
+      setWorkspaceLecturerId(metadata?.lecturer_id ?? null)
+      setWorkspaceCheckError('')
+    } catch (failure) {
+      if (request !== workspaceCheckGeneration.current) return
+      setWorkspaceCheckError(message(failure))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (pending) void refreshWorkspaceIdentity()
+    else {
+      workspaceCheckGeneration.current++
+      setWorkspaceLecturerId(undefined)
+      setWorkspaceCheckError('')
+    }
+  }, [pending?.bundle.bundle_id, refreshWorkspaceIdentity])
 
   function selectionKey(current: PreparationDraft, document: PreparationDocument): string {
     const selection = document.page_selection_override ?? current.batch_page_selection
@@ -227,6 +253,7 @@ export default function PreparationWorkbench() {
       const created = await store.initialize()
       showDraft(created)
     }
+
   }
 
   async function enableEditing(): Promise<void> {
@@ -298,8 +325,12 @@ export default function PreparationWorkbench() {
   useEffect(() => {
     if (persistence === 'saved') return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    beforeUnloadWarning.current = warn
     window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      if (beforeUnloadWarning.current === warn) beforeUnloadWarning.current = null
+    }
   }, [persistence])
 
   useLayoutEffect(() => {
@@ -558,18 +589,21 @@ export default function PreparationWorkbench() {
   }
 
   async function prepareFinalization(): Promise<void> {
-    if (!draftRef.current) return
+    if (!draftRef.current || busy || finalizationBusyRef.current) return
+    finalizationBusyRef.current = true
+    setBusy(true)
     try {
       const next = createFinalizedPreparation(draftRef.current)
       setActionError('prepare-finalization', '')
       await commitNow(next)
       setBundleDownloadStarted(false)
-      setBundleAcknowledged(false)
       setMappingDownloadStarted(false)
-      setMappingAcknowledged(false)
-      setNotice('Der Abschlussstand wurde lokal eingefroren. Speichern Sie die vertrauliche Zuordnung und wählen Sie danach den Workspace-Import oder die sichere Speicherung des JSON-Pakets.')
+      setNotice('')
     } catch (failure) {
       if (message(failure) !== preparationFinalizationError(draftRef.current!)) reportFailure(failure, 'prepare-finalization')
+    } finally {
+      finalizationBusyRef.current = false
+      setBusy(false)
     }
   }
 
@@ -581,28 +615,108 @@ export default function PreparationWorkbench() {
   }
 
   async function acknowledgeBundle(): Promise<void> {
-    if (!draftRef.current || !bundleDownloadStarted || !bundleAcknowledged) return
+    if (!draftRef.current?.pending_finalization?.mapping_saved || !bundleDownloadStarted || busy || finalizationBusyRef.current || persistence !== 'saved') return
+    finalizationBusyRef.current = true
+    setBusy(true)
     try {
       const next = markBundleSaved(draftRef.current)
+      try {
+        await store.save(next)
+      } catch (failure) {
+        finalizationRetryRef.current = 'json-ack'
+        throw failure
+      }
+      showDraft(next)
       setActionError('bundle', '')
-      await commitNow(next)
-      setNotice('Die sichere Speicherung des JSON-Reflexionspakets wurde bestätigt.')
+      try {
+        await completeJsonCleanup()
+      } catch (failure) {
+        if (!finalizationRetryRef.current) finalizationRetryRef.current = 'json-cleanup'
+        throw failure
+      }
     } catch (failure) { reportFailure(failure, 'bundle') }
+    finally {
+      finalizationBusyRef.current = false
+      setBusy(false)
+    }
   }
 
   async function acknowledgeMapping(): Promise<void> {
-    if (!draftRef.current || !mappingDownloadStarted || !mappingAcknowledged) return
+    if (!draftRef.current?.pending_finalization || !mappingDownloadStarted || busy || finalizationBusyRef.current || persistence !== 'saved') return
+    finalizationBusyRef.current = true
+    setBusy(true)
     try {
       const next = markMappingSaved(draftRef.current)
+      await store.save(next)
+      showDraft(next)
       setActionError('mapping', '')
-      await commitNow(next)
-      setNotice('Die Zuordnung wurde als sicher gespeichert bestätigt.')
-    } catch (failure) { reportFailure(failure, 'mapping') }
+      if (next.pending_finalization?.bundle_saved) await completeJsonCleanup()
+      else setNotice('Die Zuordnung wurde als sicher gespeichert bestätigt.')
+    } catch (failure) {
+      reportFailure(failure, draftRef.current?.pending_finalization?.mapping_saved ? 'bundle' : 'mapping')
+    }
+    finally {
+      finalizationBusyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  function navigateToAnalytics(): void {
+    if (draftRef.current?.pending_finalization) return
+    if (beforeUnloadWarning.current) {
+      window.removeEventListener('beforeunload', beforeUnloadWarning.current)
+      beforeUnloadWarning.current = null
+    }
+    window.location.assign('?workflow=g1.1&preparationComplete=1')
+  }
+
+  async function persistFinalizationStep(next: PreparationDraft): Promise<void> {
+    clearSaveTimer()
+    await store.save(next)
+    showDraft(next)
+  }
+
+  async function completeJsonCleanup(): Promise<void> {
+    const current = draftRef.current
+    if (!current || !canCompleteFinalization(current)) throw new Error('Bestätigen Sie zuerst die sichere Aufbewahrung des Reflexionspakets und der Zuordnungsdatei.')
+    try {
+      await persistFinalizationStep(completeFinalization(current))
+    } catch (failure) {
+      finalizationRetryRef.current = 'json-cleanup'
+      throw failure
+    }
+    finalizationRetryRef.current = null
+    setActionError('bundle', '')
+    selectDocument(draftRef.current?.documents[0]?.reflection_id ?? null)
+    setBundleDownloadStarted(false)
+    setMappingDownloadStarted(false)
+    setNotice('Das Reflexionspaket wurde als sicher gespeichert bestätigt. Abgeschlossene Reflexionen wurden aus der aktiven Vorbereitung entfernt; zurückgestellte Reflexionen bleiben verfügbar.')
+  }
+
+  async function finishJsonFinalization(): Promise<void> {
+    if (busy || finalizationBusyRef.current) return
+    finalizationBusyRef.current = true
+    setBusy(true)
+    try { await completeJsonCleanup() }
+    catch (failure) { reportFailure(failure, 'bundle') }
+    finally {
+      finalizationBusyRef.current = false
+      setBusy(false)
+    }
   }
 
   async function importToWorkspace(): Promise<void> {
     const snapshot = draftRef.current?.pending_finalization
-    if (!snapshot) return
+    if (!snapshot || busy || finalizationBusyRef.current || persistence !== 'saved' || !snapshot.mapping_saved) return
+    if (workspaceLecturerId === undefined) {
+      await refreshWorkspaceIdentity()
+      return
+    }
+    if (workspaceLecturerId === null && !lecturerId.trim()) {
+      setNotice('Richten Sie den Analysearbeitsbereich mit einem Pseudonym ein, bevor Sie fortfahren.')
+      return
+    }
+    finalizationBusyRef.current = true
     setBusy(true)
     let importFailure: unknown
     let imported = false
@@ -616,7 +730,7 @@ export default function PreparationWorkbench() {
         if (!acquired) throw new Error('Der G1.1-Arbeitsbereich ist in einer anderen Registerkarte geöffnet. Schließen Sie sie und versuchen Sie es erneut.')
         await workspace.recover()
         const metadata = await workspace.metadata()
-        if (!metadata && !lecturerId.trim()) throw new Error('Geben Sie das Dozierendenpseudonym ein, um den G1.1-Arbeitsbereich zu initialisieren.')
+        if (!metadata && !lecturerId.trim()) throw new Error('Geben Sie Ihr Pseudonym als Lehrperson ein, um den Analysearbeitsbereich einzurichten.')
         if (!metadata) await workspace.initialize(lecturerId.trim())
         await workspace.importBundle(snapshot.bundle, crypto.randomUUID())
         imported = true
@@ -639,37 +753,76 @@ export default function PreparationWorkbench() {
       setWritable(true)
       if (importFailure) throw importFailure
       if (!imported) throw new Error('Der Import in den G1.1-Arbeitsbereich wurde nicht bestätigt.')
+      const current = draftRef.current
+      if (!current?.pending_finalization?.mapping_saved) throw new Error('Die gespeicherte Zuordnungsbestätigung ist nicht mehr verfügbar. Der eingefrorene Vorbereitungstand bleibt erhalten.')
+      try {
+        await persistFinalizationStep(markWorkspaceImportSucceeded(current))
+      } catch (failure) {
+        finalizationRetryRef.current = 'transfer-import'
+        throw failure
+      }
+      try {
+        await persistFinalizationStep(completeFinalization(draftRef.current!))
+      } catch (failure) {
+        finalizationRetryRef.current = 'transfer-cleanup'
+        throw failure
+      }
+      finalizationRetryRef.current = null
       setActionError('import', '')
-      await commitNow(markWorkspaceImportSucceeded(draftRef.current!))
-      setNotice('Paket in den G1.1-Arbeitsbereich übertragen. Bei einem Wiederholungsversuch verhindern dieselben Reflexionskennungen Duplikate.')
+      await store.flush()
+      await store.releaseEditing()
+      setWritable(false)
+      navigateToAnalytics()
     } catch (failure) {
       reportFailure(failure, 'import')
       if (!store.canEdit) setWritable(false)
     } finally {
+      finalizationBusyRef.current = false
       setBusy(false)
     }
-  }
-
-  async function finishFinalization(): Promise<void> {
-    if (!draftRef.current) return
-    try {
-      const next = completeFinalization(draftRef.current)
-      setActionError('finish', '')
-      await commitNow(next)
-      selectDocument(next.documents[0]?.reflection_id ?? null)
-      setBundleDownloadStarted(false)
-      setBundleAcknowledged(false)
-      setMappingDownloadStarted(false)
-      setMappingAcknowledged(false)
-      setNotice('Abgeschlossene Dokumente und ihre Zuordnung wurden aus dem aktiven Vorbereitungstand entfernt. Zurückgestellte Dokumente bleiben erhalten.')
-    } catch (failure) { reportFailure(failure, 'finish') }
   }
 
   async function retrySave(): Promise<void> {
     setBusy(true)
     try {
       const continuation = await retryReviewSave(() => store.retry(), () => draftRef.current, () => selectedIdRef.current, confirmationRetryRef.current)
+      const finalizationRetry = finalizationRetryRef.current
+      const priorDraft = draftRef.current
+      const persisted = await store.load()
+      if (persisted) showDraft(persisted)
+      if (persisted?.pending_finalization?.mapping_saved) setActionError('mapping', '')
+      if (persisted?.pending_finalization?.bundle_saved || (priorDraft?.pending_finalization?.bundle_saved && !persisted?.pending_finalization)) setActionError('bundle', '')
+      if (persisted?.pending_finalization?.workspace_imported || (priorDraft?.pending_finalization?.workspace_imported && !persisted?.pending_finalization)) setActionError('import', '')
+      if (!finalizationRetry && persisted?.pending_finalization?.mapping_saved && persisted.pending_finalization.bundle_saved) {
+        await completeJsonCleanup()
+      }
       if (continuation) advanceAfterConfirmation(continuation.next)
+      if (finalizationRetry) {
+        if (!persisted) throw new Error('Der gespeicherte Vorbereitungstand konnte nach dem Wiederholungsversuch nicht geladen werden.')
+        if (finalizationRetry === 'transfer-import') {
+          await persistFinalizationStep(completeFinalization(persisted))
+          finalizationRetryRef.current = null
+          await store.flush()
+          await store.releaseEditing()
+          setWritable(false)
+          navigateToAnalytics()
+        } else if (finalizationRetry === 'transfer-cleanup') {
+          if (persisted.pending_finalization) throw new Error('Die Bereinigung ist noch nicht gespeichert.')
+          finalizationRetryRef.current = null
+          await store.flush()
+          await store.releaseEditing()
+          setWritable(false)
+          navigateToAnalytics()
+        } else if (finalizationRetry === 'json-ack') {
+          finalizationRetryRef.current = null
+          await completeJsonCleanup()
+        } else if (persisted.pending_finalization) {
+          await completeJsonCleanup()
+        } else {
+          finalizationRetryRef.current = null
+          setNotice('Das Reflexionspaket wurde sicher gespeichert und die aktiven Paketdaten wurden bereinigt. Zurückgestellte Reflexionen bleiben verfügbar.')
+        }
+      }
     }
     catch (failure) { setPersistenceError(`Speichern fehlgeschlagen: ${message(failure)}`) }
     finally { setBusy(false) }
@@ -856,44 +1009,73 @@ export default function PreparationWorkbench() {
         </section>}
 
         {draft.documents.length > 0 && <section className="preparation-section">
-          <h2>3. Paket abschließen</h2>
-          <p>Zurückgestellte Reflexionen werden ausgelassen. Reflexionskennungen bleiben über Wiederholungsversuche hinweg stabil.</p>
+          <h2>3. Vorbereitung abschließen</h2>
           {!pending && progress && <>
+            <p><strong>{progress.confirmed} {progress.confirmed === 1 ? 'Reflexion bestätigt' : 'Reflexionen bestätigt'}</strong></p>
+            <p>{progress.deferred} {progress.deferred === 1 ? 'Reflexion zurückgestellt' : 'Reflexionen zurückgestellt'}</p>
+            {progress.deferred > 0 && <p>Zurückgestellte Reflexionen werden nicht in das aktuelle Analysepaket aufgenommen und können später weiterbearbeitet werden.</p>}
             {progress.outstanding > 0 && <p>Noch {progress.outstanding} {progress.outstanding === 1 ? 'Reflexion muss' : 'Reflexionen müssen'} bearbeitet oder zurückgestellt werden.</p>}
-            {progress.deferred > 0 && <p>Zurückgestellte Reflexionen sind nicht im Analysepaket enthalten.</p>}
             {finalizationError && <p>{finalizationError}</p>}
             {persistence !== 'saved' && <p>Der aktuelle Vorbereitungstand muss zuerst lokal gespeichert werden.</p>}
             {nextOutstanding && <button disabled={busy} onClick={() => { confirmationRetryRef.current = null; selectDocument(nextOutstanding.reflection_id); setNotice('') }}>Nächste offene Reflexion bearbeiten</button>}
           </>}
-          {!pending
-            ? <button disabled={!writable || busy || Boolean(finalizationError) || persistence !== 'saved' || Boolean(progress?.outstanding)} onClick={() => void prepareFinalization()}>Vorbereitung abschließen</button>
-            : <div className="finalization-panel">
-              <p>Abschlussstand {pending.bundle.bundle_id} ist eingefroren. Änderungen an Text und Seitenauswahl sind bis zum Abschluss gesperrt. Speichern Sie die vertrauliche Zuordnung und wählen Sie mindestens einen Abschlussweg: Workspace-Import oder JSON-Speicherung.</p>
-              <button disabled={busy} onClick={downloadBundle}>Reflexionspaket als JSON herunterladen</button>
-              <label className="preparation-check">
-                <input type="checkbox" checked={bundleAcknowledged} disabled={!writable || !bundleDownloadStarted || pending.bundle_saved} onChange={event => setBundleAcknowledged(event.target.checked)} />
-                Ich habe das JSON-Reflexionspaket sicher gespeichert.
-              </label>
-              {!pending.bundle_saved && <button disabled={!writable || busy || !bundleAcknowledged} onClick={() => void acknowledgeBundle()}>JSON-Speicherung bestätigen</button>}
+          {!pending && <button disabled={!writable || busy || Boolean(finalizationError) || persistence !== 'saved' || Boolean(progress?.outstanding)} onClick={() => void prepareFinalization()}>Vorbereitung abschließen</button>}
+          {pending && <div className="finalization-panel">
+            <p className="finalization-summary"><strong>{pending.bundle.reflections.length} {pending.bundle.reflections.length === 1 ? 'Reflexion wird' : 'Reflexionen werden'} in das Analysepaket übertragen</strong></p>
+            <p>{draft.documents.filter(document => document.deferred).length} {draft.documents.filter(document => document.deferred).length === 1 ? 'Reflexion bleibt zurückgestellt' : 'Reflexionen bleiben zurückgestellt'}</p>
+            {draft.documents.some(document => document.deferred) && <p>Zurückgestellte Reflexionen werden nicht in das aktuelle Analysepaket aufgenommen und können später weiterbearbeitet werden.</p>}
+            <p>Die Vorbereitung ist für Änderungen gesperrt, bis der Abschluss abgeschlossen ist.</p>
+
+            <section className="finalization-step">
+              <h3>Vertrauliche Zuordnungsdatei</h3>
+              <p>Die Zuordnungsdatei verbindet ursprüngliche Dateinamen mit pseudonymisierten Reflexionskennungen. Bewahren Sie diese Datei geschützt und getrennt von den Analysedaten auf.</p>
               <button disabled={busy} onClick={() => {
                 downloadFile(`prebi-zuordnung_${safeDate()}.csv`, mappingCsv(pending), 'text/csv;charset=utf-8')
                 setMappingDownloadStarted(true)
-              }}>Vertrauliche Zuordnung herunterladen</button>
-              <label className="preparation-check">
-                <input type="checkbox" checked={mappingAcknowledged} disabled={!writable || !mappingDownloadStarted || pending.mapping_saved} onChange={event => setMappingAcknowledged(event.target.checked)} />
-                Ich habe die Zuordnungsdatei sicher gespeichert.
-              </label>
-              {!pending.mapping_saved && <button disabled={!writable || busy || !mappingAcknowledged} onClick={() => void acknowledgeMapping()}>Speicherung der Zuordnung bestätigen</button>}
-              <div className="workspace-transfer">
-                <label>Dozierendenpseudonym (nur erforderlich, wenn noch kein G1.1-Arbeitsbereich eingerichtet ist)
-                  <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={busy || pending.workspace_imported} autoComplete="off" />
-                </label>
-                {!pending.workspace_imported
-                  ? <button disabled={!writable || busy} onClick={() => void importToWorkspace()}>In G1.1-Arbeitsbereich übertragen</button>
-                  : <p className="confirmed-state" role="status">Paketübertragung gespeichert.</p>}
-              </div>
-              <button disabled={!writable || busy || !canCompleteFinalization(draft)} onClick={() => void finishFinalization()}>Abschluss bestätigen und abgeschlossene Daten bereinigen</button>
-            </div>}
+              }}>Zuordnungsdatei herunterladen</button>
+              {pending.mapping_saved
+                ? <p className="confirmed-state" role="status">Sichere Aufbewahrung der Zuordnungsdatei bestätigt.</p>
+                : <button disabled={!writable || busy || persistence !== 'saved' || !mappingDownloadStarted} onClick={() => void acknowledgeMapping()}>Sichere Aufbewahrung bestätigen</button>}
+              {!pending.mapping_saved && !mappingDownloadStarted && <p className="preparation-hint">Laden Sie zuerst die Zuordnungsdatei herunter. Der Download allein bestätigt nicht, dass die Datei sicher aufbewahrt wird.</p>}
+              {!pending.mapping_saved && persistence !== 'saved' && <p className="preparation-hint">Speichern Sie den aktuellen Vorbereitungstand erfolgreich, bevor Sie die Aufbewahrung bestätigen.</p>}
+            </section>
+
+            <section className="finalization-step finalization-primary">
+              <h3>Mit der Analyse fortfahren</h3>
+              <p>Die bestätigten Reflexionen werden in den Analysearbeitsbereich übertragen. Nach erfolgreicher Übertragung werden diese Reflexionen und ihre Zuordnung aus der aktiven Vorbereitung entfernt. Zurückgestellte Reflexionen bleiben hier verfügbar.</p>
+              {workspaceLecturerId === undefined && !workspaceCheckError && <p role="status">Analysearbeitsbereich wird geprüft …</p>}
+              {workspaceCheckError && <div>
+                <p className="preparation-error" role="alert">Der Analysearbeitsbereich konnte nicht geprüft werden: {workspaceCheckError}</p>
+                <button disabled={busy} onClick={() => void refreshWorkspaceIdentity()}>Arbeitsbereich erneut prüfen</button>
+              </div>}
+              {workspaceLecturerId === null && <label className="page-selection-field">Ihr Pseudonym als Lehrperson
+                <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={busy} placeholder="LP017" autoComplete="off" />
+                <span>Dieses Pseudonym ordnet die Forschungsdaten Ihnen zu. Verwenden Sie keinen echten Namen.</span>
+              </label>}
+              {workspaceLecturerId && <p>Der bereits eingerichtete Analysearbeitsbereich wird mit seiner bestehenden Identität verwendet.</p>}
+              <button className="finalization-primary-action" disabled={!writable || busy || persistence !== 'saved' || !pending.mapping_saved || workspaceLecturerId === undefined || Boolean(workspaceCheckError) || (workspaceLecturerId === null && !lecturerId.trim())} onClick={() => void importToWorkspace()}>{pending.workspace_imported ? 'Abschluss fertigstellen und zur Analyse' : 'Übertragen und zur Analyse'}</button>
+              {!pending.mapping_saved && <p className="preparation-hint">Bestätigen Sie zuerst die sichere Aufbewahrung der Zuordnungsdatei.</p>}
+              {pending.workspace_imported && <p className="preparation-hint">Die Übertragung ist bereits gespeichert. Wiederholen Sie den Abschluss, um die Bereinigung fertigzustellen; erneute Übertragungen erzeugen keine Duplikate.</p>}
+            </section>
+
+            <details className="finalization-step finalization-secondary">
+              <summary>Alternativ: Reflexionspaket als Datei speichern</summary>
+              <p>Damit können Sie das Paket für eine spätere Analyse aufbewahren. Die Anwendung bestätigt nicht, an welchem Ort oder wie sicher die Datei gespeichert wurde.</p>
+              <button disabled={busy} onClick={downloadBundle}>Reflexionspaket herunterladen</button>
+              {pending.bundle_saved
+                ? <p className="confirmed-state" role="status">Sichere Aufbewahrung des Reflexionspakets bestätigt.</p>
+                : <button disabled={!writable || busy || persistence !== 'saved' || !pending.mapping_saved || !bundleDownloadStarted} onClick={() => void acknowledgeBundle()}>Sichere Aufbewahrung bestätigen und abschließen</button>}
+              {!pending.bundle_saved && !bundleDownloadStarted && <p className="preparation-hint">Laden Sie zuerst das Reflexionspaket herunter. Der Download allein bestätigt nicht, dass die Datei sicher aufbewahrt wird.</p>}
+              {!pending.mapping_saved && <p className="preparation-hint">Bestätigen Sie auch die sichere Aufbewahrung der Zuordnungsdatei, bevor der Abschluss erfolgen kann.</p>}
+              {persistence !== 'saved' && <p className="preparation-hint">Speichern Sie den aktuellen Vorbereitungstand erfolgreich, bevor Sie den Abschluss bestätigen.</p>}
+            </details>
+
+            {pending.mapping_saved && !pending.workspace_imported && !pending.bundle_saved && <p className="preparation-hint">Wählen Sie die direkte Übertragung oder speichern Sie das JSON-Paket als Alternative.</p>}
+            {pending.bundle_saved && pending.mapping_saved && !pending.workspace_imported && <>
+              <p className="preparation-hint">Die sichere Aufbewahrung beider Dateien ist bereits bestätigt. Stellen Sie den JSON-Abschluss fertig.</p>
+              <button disabled={!writable || busy || persistence !== 'saved'} onClick={() => void finishJsonFinalization()}>JSON-Abschluss fertigstellen</button>
+            </>}
+          </div>}
         </section>}
       </>}
 

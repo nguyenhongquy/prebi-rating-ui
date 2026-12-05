@@ -71,6 +71,7 @@ export default function G11Workbench() {
   })
   const [consent, setConsent] = useState(false)
   const consentRef = useRef(false)
+  const preparationComplete = useRef(new URLSearchParams(window.location.search).get('preparationComplete') === '1')
   const [batchSelection, setBatchSelection] = useState<string[]>([])
   const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
   const selectedId = useRef<string | null>(null)
@@ -213,7 +214,7 @@ export default function G11Workbench() {
       if (!acquired) {
         await refresh()
         setNotice('Der Arbeitsbereich ist bereits in einem anderen Fenster geöffnet. Schließen Sie dieses Fenster, bevor Sie die Bearbeitung hier fortsetzen.')
-        return
+        return false
       }
       const recovered = await workspace.current.recover()
       await refresh()
@@ -221,22 +222,36 @@ export default function G11Workbench() {
       setNotice(recovered.length
         ? `${recovered.length} unterbrochene Anfrage(n) als ungewissen Arbeitsstand wiederhergestellt. Es wurde nichts erneut angefragt.`
         : '')
+      return true
     } catch (caught) {
       setWritable(false)
       if (acquired) {
         try { await workspace.current.releaseEditing() }
         catch (releaseError) {
           setError(`${message(caught)} ${message(releaseError)}`)
-          return
+          return false
         }
       }
       setError(message(caught))
+      return false
     }
   }
 
   useEffect(() => {
     void (async () => {
-      await takeLock()
+      const acquired = await takeLock()
+      if (preparationComplete.current) {
+        preparationComplete.current = false
+        setNotice(current => [
+          acquired
+            ? 'Die Reflexionen wurden erfolgreich in den Analysearbeitsbereich übertragen.'
+            : 'Die Reflexionen wurden erfolgreich übertragen; der Analysearbeitsbereich ist derzeit nicht zur Bearbeitung gesperrt.',
+          current,
+        ].filter(Boolean).join(' '))
+        const url = new URL(window.location.href)
+        url.searchParams.delete('preparationComplete')
+        window.history.replaceState(window.history.state, '', url)
+      }
     })()
     return () => { void workspace.current.releaseEditing() }
   }, [])

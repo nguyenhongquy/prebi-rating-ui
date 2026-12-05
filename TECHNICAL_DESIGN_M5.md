@@ -22,8 +22,13 @@ Implemented in this branch:
 - Frozen M3-compatible bundles, confidential CSV mapping, sequential M5/M4
   lock transfer, retry-safe M4 import, JSON-only finalization and cleanup
   gating.
+- A progressive finalization page with a package/deferred summary, direct
+  transfer as the primary route, single-action storage acknowledgements, and
+  lecturer identity setup only when the analytics workspace is uninitialized.
+  Successful direct transfer persists cleanup before opening analytics; the
+  JSON-only alternative cleans up locally and remains in preparation.
 
-Automated validation: `npm test` passes all 192 tests; `npm run build` passes.
+Automated validation: `npm test` passes all 331 tests; `npm run build` passes.
 Review-fix browser checks used the supplied synthetic LibreOffice-exported
 PDFs on an isolated local origin. They exercised unchanged-text confirmation,
 confirmation invalidation after edits, preview switching, frozen-state recovery,
@@ -74,6 +79,20 @@ corpus, not guarantees for Word exports:
 | M5-R03 — JSON-only completion | The frozen bundle survived reload with the same bundle ID. JSON storage acknowledgement plus confidential-mapping acknowledgement enabled cleanup without initializing M4; the deferred R002 remained in the draft. |
 | M5-R03 — direct import | The deferred reflection was resumed, frozen, and imported after initializing a fresh M4 workspace. Import status was persisted and finalization removed the completed document. |
 | JSON/CSV download | Browser clicks enabled each secure-storage acknowledgement and both paths completed. The integrated automation did not capture a browser download event or verify saved-file bytes; verify actual file retention manually before final M5 acceptance. CSV escaping/formula neutralization is covered by unit tests. |
+
+### Issue #38 finalization verification
+
+On an isolated local origin, a synthetic prepared reflection was confirmed,
+frozen, and transferred into a newly initialized analytics workspace. The
+completion message appeared in G1.1, the one-time route flag was removed, and
+the imported session was selected without starting analytics generation. A
+second browser flow reused the existing workspace identity without displaying
+an identity input, confirmed the mapping and JSON storage actions, and remained
+in preparation after cleanup. The single deferred reflection remained
+available and was excluded from the frozen package. The finalization view
+exposed no checkboxes or bundle UUIDs. Browser verification exercised download
+buttons but did not verify saved-file bytes or the user's chosen storage
+location.
 
 The production build emitted the PDF.js code as a separate lazy chunk
 (446.43 kB raw / 134.49 kB gzip) and the worker as a separate 1,271.91 kB
