@@ -148,6 +148,18 @@ test('reflection label collisions with identical import timestamps use stable bu
   assert.equal(labels.get('session-b'), 'R001 · importiert 05.12.26, 20:00 · Paketkennung bundle-b')
 })
 
+test('reflection labels use unique bundle positions when collision metadata is shared', () => {
+  const sessions = [
+    { session_id: 'session-a', reflection_id: 'reflection-a', bundle_position: 0, reflection_label: 'R001', bundle_id: 'same-bundle', created_at: '2026-12-05T19:00:00.000Z' },
+    { session_id: 'session-b', reflection_id: 'reflection-b', bundle_position: 1, reflection_label: 'R001', bundle_id: 'same-bundle', created_at: '2026-12-05T19:00:00.000Z' },
+  ]
+
+  const labels = createReflectionDisplayLabels(sessions)
+
+  assert.equal(labels.get('session-a'), 'R001 · importiert 05.12.26, 20:00 · Position 1')
+  assert.equal(labels.get('session-b'), 'R001 · importiert 05.12.26, 20:00 · Position 2')
+})
+
 test('reflection labels disambiguate rendered same-minute collisions and remain stable across order changes', () => {
   const sessions = [
     { session_id: 'session-a', reflection_id: 'reflection-a', bundle_position: null, reflection_label: 'R001', bundle_id: 'bundle-aaaaaa-one', created_at: '2026-12-05T19:00:01.000Z' },

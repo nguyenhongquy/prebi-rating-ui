@@ -36,7 +36,7 @@ type PendingFinalization = {
   lecturerId: string
 }
 
-type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'reflection_label' | 'bundle_id' | 'created_at' | 'stage' | 'revision'> & {
+type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 'reflection_label' | 'bundle_id' | 'bundle_position' | 'created_at' | 'stage' | 'revision'> & {
   analyticsRequestState: NonNullable<ResearchSession['analytics_request']>['state']
   analyticsAttemptId: string | null
   analyticsErrorCategory: string | null
@@ -149,11 +149,12 @@ export default function G11Workbench() {
       setSaveState('saved')
       return
     }
-    const summaries = snapshot.sessions.map(({ session_id, reflection_id, reflection_label, bundle_id, created_at, stage, revision, analytics_request }) => ({
+    const summaries = snapshot.sessions.map(({ session_id, reflection_id, reflection_label, bundle_id, bundle_position, created_at, stage, revision, analytics_request }) => ({
       session_id,
       reflection_id,
       reflection_label,
       bundle_id,
+      bundle_position,
       created_at,
       stage,
       revision,
