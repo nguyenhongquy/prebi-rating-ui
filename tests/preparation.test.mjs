@@ -4,6 +4,7 @@ import test from 'node:test'
 
 const require = createRequire(import.meta.url)
 const domain = require(process.env.PREBI_PREPARATION_DRAFT_MODULE)
+const finalization = require(process.env.PREBI_PREPARATION_FINALIZATION_MODULE)
 const entries = new Map()
 let writeFailure = null
 let lockHeld = false
@@ -58,6 +59,36 @@ function manuallyPrepare(draft, id, pages = [1, 2, 3]) {
   let next = domain.recordExtraction(draft, id, 3, pages, 'Extrahierter Text')
   next = domain.updatePreparedText(next, id, 'Manuell korrigierter Reflexionstext')
   return domain.setDocumentPseudonymized(next, id, true)
+}
+
+function memoryReceiptStorage(initial = undefined) {
+  let value = structuredClone(initial)
+  return {
+    async read() { return structuredClone(value) },
+    async write(receipt) { value = structuredClone(receipt) },
+    async delete() { value = undefined },
+    get value() { return structuredClone(value) },
+  }
+}
+
+async function createPersistedFinalization(store, withDeferred = true) {
+  let draft = await store.initialize()
+  const added = addDocument(draft, 'transferred.pdf', '5'.repeat(64))
+  draft = domain.recordExtraction(added.draft, added.document.reflection_id, 2, [1, 2], 'Transferred text')
+  draft = domain.setDocumentPseudonymized(draft, added.document.reflection_id, true)
+  draft = domain.confirmPreparedText(draft, added.document.reflection_id)
+  let deferred
+  if (withDeferred) {
+    const later = addDocument(draft, 'deferred.pdf', '6'.repeat(64))
+    deferred = later.document
+    draft = domain.setDocumentDeferred(later.draft, deferred.reflection_id, true)
+  }
+  draft = domain.markMappingSaved(domain.createFinalizedPreparation(draft))
+  await store.save(draft)
+  return {
+    draft,
+    deferred: deferred ? draft.documents.find(document => document.reflection_id === deferred.reflection_id) : undefined,
+  }
 }
 
 test('one review action saves acknowledgement and confirmation before finding the next eligible reflection', async () => {
@@ -565,6 +596,125 @@ test('JSON-only finalization requires both acknowledgements, preserves deferred 
   assert.equal(recovered.pending_finalization, null)
   assert.deepEqual(recovered.documents.map(document => document.reflection_id), [deferred.document.reflection_id])
   await store.releaseEditing()
+})
+
+test('import-marker failures retry the exact pending state and never clean up before persisted transfer acknowledgement', async () => {
+  entries.clear()
+  writeFailure = null
+  const store = new PreparationStore(storage)
+  const receipts = memoryReceiptStorage()
+  assert.equal(await store.acquireEditing(), true)
+  const { draft } = await createPersistedFinalization(store, false)
+  const bundleId = draft.pending_finalization.bundle.bundle_id
+
+  writeFailure = new Error('Injected import-marker failure')
+  await assert.rejects(finalization.persistWorkspaceImportSucceeded(store, draft.draft_id, bundleId), /Injected import-marker failure/)
+  await assert.rejects(finalization.completePersistedWorkspaceTransfer(store, receipts, draft.draft_id, bundleId), /Paketübertragung ist noch nicht gespeichert/)
+  assert.equal((await store.load()).pending_finalization.workspace_imported, false)
+  assert.equal((await store.load()).documents.length, 1)
+  assert.equal(receipts.value, undefined)
+
+  await assert.rejects(store.retry(), /Injected import-marker failure/)
+  assert.equal((await store.load()).pending_finalization.workspace_imported, false)
+  assert.equal((await store.load()).documents.length, 1)
+
+  writeFailure = null
+  await store.retry()
+  const persisted = await finalization.persistWorkspaceImportSucceeded(store, draft.draft_id, bundleId)
+  assert.equal(persisted.pending_finalization.workspace_imported, true)
+  assert.equal(domain.canCompleteFinalization(persisted), true)
+  await store.releaseEditing()
+})
+
+test('persisted transfer recovery finishes cleanup after reload and preserves deferred records', async () => {
+  entries.clear()
+  writeFailure = null
+  const receipts = memoryReceiptStorage()
+  const first = new PreparationStore(storage)
+  assert.equal(await first.acquireEditing(), true)
+  const { draft, deferred } = await createPersistedFinalization(first)
+  const bundleId = draft.pending_finalization.bundle.bundle_id
+  await finalization.persistWorkspaceImportSucceeded(first, draft.draft_id, bundleId)
+
+  writeFailure = new Error('Injected cleanup failure')
+  await assert.rejects(finalization.completePersistedWorkspaceTransfer(first, receipts, draft.draft_id, bundleId), /Injected cleanup failure/)
+  assert.equal((await first.load()).pending_finalization.workspace_imported, true)
+  assert.equal((await first.load()).documents.length, 2)
+  assert.equal(receipts.value.bundle_id, bundleId)
+  await assert.rejects(first.releaseEditing(), /Injected cleanup failure/)
+
+  writeFailure = null
+  const afterReload = new PreparationStore(storage)
+  assert.equal(await afterReload.acquireEditing(), true)
+  const recovered = await finalization.recoverPersistedWorkspaceTransfer(afterReload, receipts)
+  assert.ok(recovered)
+  assert.equal(recovered.draft.pending_finalization, null)
+  assert.deepEqual(recovered.draft.documents, [deferred])
+  assert.equal(recovered.receipt.bundle_id, bundleId)
+  await afterReload.releaseEditing()
+
+  const afterCleanupReload = new PreparationStore(storage)
+  assert.equal(await afterCleanupReload.acquireEditing(), true)
+  const durableReceipt = await finalization.recoverPersistedWorkspaceTransfer(afterCleanupReload, receipts)
+  assert.deepEqual(durableReceipt, recovered)
+  await afterCleanupReload.releaseEditing()
+})
+
+test('stale transfer receipts and unacknowledged imports never authorize cleanup or navigation', async () => {
+  entries.clear()
+  writeFailure = null
+  const store = new PreparationStore(storage)
+  const receipts = memoryReceiptStorage()
+  assert.equal(await store.acquireEditing(), true)
+  const { draft } = await createPersistedFinalization(store, false)
+  const staleReceipt = {
+    draft_id: draft.draft_id,
+    bundle_id: 'stale-bundle',
+    completion_revision: draft.revision,
+  }
+  await receipts.write(staleReceipt)
+  assert.equal(await finalization.recoverPersistedWorkspaceTransfer(store, receipts), undefined)
+  assert.equal(receipts.value, undefined)
+  assert.equal((await store.load()).pending_finalization.workspace_imported, false)
+  assert.equal((await store.load()).documents.length, 1)
+  await store.releaseEditing()
+})
+
+test('JSON acknowledgement and cleanup retries stay on preparation and preserve deferred records', async () => {
+  entries.clear()
+  writeFailure = null
+  const store = new PreparationStore(storage)
+  const receipts = memoryReceiptStorage()
+  assert.equal(await store.acquireEditing(), true)
+  const { draft, deferred } = await createPersistedFinalization(store)
+  const bundleId = draft.pending_finalization.bundle.bundle_id
+
+  const acknowledged = domain.markBundleSaved(draft)
+  writeFailure = new Error('Injected JSON acknowledgement failure')
+  await assert.rejects(store.save(acknowledged), /Injected JSON acknowledgement failure/)
+  assert.equal((await store.load()).pending_finalization.bundle_saved, false)
+  await assert.rejects(store.retry(), /Injected JSON acknowledgement failure/)
+  assert.equal((await store.load()).pending_finalization.bundle_saved, false)
+  writeFailure = null
+  await store.retry()
+  const persistedAcknowledgement = await store.load()
+  assert.equal(persistedAcknowledgement.pending_finalization.bundle_saved, true)
+  assert.equal(persistedAcknowledgement.pending_finalization.workspace_imported, false)
+
+  writeFailure = new Error('Injected JSON cleanup failure')
+  await assert.rejects(finalization.completePersistedJsonFinalization(store, draft.draft_id, bundleId), /Injected JSON cleanup failure/)
+  assert.equal((await store.load()).pending_finalization.bundle_saved, true)
+  assert.equal(receipts.value, undefined)
+  await assert.rejects(store.releaseEditing(), /Injected JSON cleanup failure/)
+
+  writeFailure = null
+  const afterReload = new PreparationStore(storage)
+  assert.equal(await afterReload.acquireEditing(), true)
+  const completed = await finalization.completePersistedJsonFinalization(afterReload, draft.draft_id, bundleId)
+  assert.equal(completed.pending_finalization, null)
+  assert.deepEqual(completed.documents, [deferred])
+  assert.equal(await finalization.recoverPersistedWorkspaceTransfer(afterReload, receipts), undefined)
+  await afterReload.releaseEditing()
 })
 
 test('duplicate PDF hashes and invalid page selections are rejected', () => {

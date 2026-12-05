@@ -8,6 +8,8 @@ import AnalyticsReviewPanel from './AnalyticsReviewPanel'
 import { applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
 import { completeAnalyticsReview, type AnalyticsReviewDecision, type AnalyticsReviewEvaluationInput } from './analyticsReviewCompletion'
 import { createAnalyticsReviewEvaluationSummary } from './analyticsReviewPresentation'
+import { consumeWorkspaceTransferReceipt, localTransferReceiptStorage } from './preparationFinalization'
+import { PreparationStore } from './preparationPersistence'
 import './G11Workbench.css'
 
 type DraftDestination =
@@ -242,15 +244,20 @@ export default function G11Workbench() {
       const acquired = await takeLock()
       if (preparationComplete.current) {
         preparationComplete.current = false
-        setNotice(current => [
-          acquired
-            ? 'Die Reflexionen wurden erfolgreich in den Analysearbeitsbereich übertragen.'
-            : 'Die Reflexionen wurden erfolgreich übertragen; der Analysearbeitsbereich ist derzeit nicht zur Bearbeitung gesperrt.',
-          current,
-        ].filter(Boolean).join(' '))
-        const url = new URL(window.location.href)
-        url.searchParams.delete('preparationComplete')
-        window.history.replaceState(window.history.state, '', url)
+        try {
+          const receipt = await consumeWorkspaceTransferReceipt(new PreparationStore(), localTransferReceiptStorage)
+          if (receipt) {
+            setNotice(acquired
+              ? 'Die Reflexionen wurden erfolgreich in den Analysearbeitsbereich übertragen.'
+              : 'Die Reflexionen wurden erfolgreich übertragen; der Analysearbeitsbereich ist derzeit nicht zur Bearbeitung gesperrt.')
+          }
+        } catch (failure) {
+          setError(message(failure))
+        } finally {
+          const url = new URL(window.location.href)
+          url.searchParams.delete('preparationComplete')
+          window.history.replaceState(window.history.state, '', url)
+        }
       }
     })()
     return () => { void workspace.current.releaseEditing() }

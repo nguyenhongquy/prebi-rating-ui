@@ -3,15 +3,12 @@ import { AlertCircle, CheckCircle2, Clock, FileText, PauseCircle, RefreshCw, Sav
 import { AppShell } from './AppShell'
 import {
   addPreparationDocument,
-  canCompleteFinalization,
-  completeFinalization,
   createFinalizedPreparation,
   documentFinalizationError,
   isDocumentSelectionFresh,
   mappingCsv,
   markBundleSaved,
   markMappingSaved,
-  markWorkspaceImportSucceeded,
   isLegacyPageSelectionFailure,
   pageSelectionError,
   preparationFinalizationError,
@@ -31,6 +28,14 @@ import {
 } from './preparationDraft'
 import { canAutoExtract, canConfirmReview, confirmReviewAndFindNext, extractionFailureKind, findNextReview, retryReviewSave, reviewProgress, reviewStatus, unresolvedReviewErrors, type ConfirmationRetry, type ReviewStatus } from './preparationReview'
 import { PreparationStore, type PreparationPersistenceState } from './preparationPersistence'
+import {
+  completePersistedJsonFinalization,
+  completePersistedWorkspaceTransfer,
+  localTransferReceiptStorage,
+  persistWorkspaceImportSucceeded,
+  recoverPersistedWorkspaceTransfer,
+  type WorkspaceTransferReceipt,
+} from './preparationFinalization'
 import { G11Workspace } from './g11Workspace'
 import './PreparationWorkbench.css'
 
@@ -74,6 +79,12 @@ const statusDetails: Record<ReviewStatus, { label: string; icon: typeof Clock }>
   outstanding: { label: 'Prüfung ausstehend', icon: Clock },
 }
 
+type FinalizationRetry =
+  | { kind: 'workspace-transfer'; draftId: string; bundleId: string }
+  | { kind: 'mapping-ack'; draftId: string; bundleId: string }
+  | { kind: 'json-ack'; draftId: string; bundleId: string }
+  | { kind: 'json-cleanup'; draftId: string; bundleId: string; completionRevision: number }
+
 export default function PreparationWorkbench() {
   const [draft, setDraft] = useState<PreparationDraft | null>(null)
   const draftRef = useRef<PreparationDraft | null>(null)
@@ -106,7 +117,7 @@ export default function PreparationWorkbench() {
   const [lecturerId, setLecturerId] = useState('')
   const [workspaceLecturerId, setWorkspaceLecturerId] = useState<string | null | undefined>(undefined)
   const [workspaceCheckError, setWorkspaceCheckError] = useState('')
-  const finalizationRetryRef = useRef<'transfer-import' | 'transfer-cleanup' | 'json-ack' | 'json-cleanup' | null>(null)
+  const finalizationRetryRef = useRef<FinalizationRetry | null>(null)
   const finalizationBusyRef = useRef(false)
   const workspaceCheckGeneration = useRef(0)
   const [bundleDownloadStarted, setBundleDownloadStarted] = useState(false)
@@ -265,6 +276,7 @@ export default function PreparationWorkbench() {
         return
       }
       await loadDraft()
+      if (acquired && await resumePersistedTransfer()) return
       setWritable(true)
       setError('')
       setNotice('')
@@ -294,6 +306,7 @@ export default function PreparationWorkbench() {
           if (acquired) await store.releaseEditing()
           return
         }
+        if (await resumePersistedTransfer()) return
         setWritable(acquired)
         if (!acquired) setNotice('Der Vorbereitungstand ist in einer anderen Registerkarte geöffnet und daher schreibgeschützt.')
       } catch (failure) {
@@ -614,26 +627,28 @@ export default function PreparationWorkbench() {
     setBundleDownloadStarted(true)
   }
 
+  async function resumePersistedTransfer(): Promise<boolean> {
+    const recovered = await recoverPersistedWorkspaceTransfer(store, localTransferReceiptStorage)
+    if (!recovered) return false
+    showDraft(recovered.draft)
+    await store.flush()
+    await store.releaseEditing()
+    setWritable(false)
+    navigateToAnalytics(recovered.receipt)
+    return true
+  }
+
   async function acknowledgeBundle(): Promise<void> {
-    if (!draftRef.current?.pending_finalization?.mapping_saved || !bundleDownloadStarted || busy || finalizationBusyRef.current || persistence !== 'saved') return
+    const current = draftRef.current
+    const pending = current?.pending_finalization
+    if (!current || !pending?.mapping_saved || !bundleDownloadStarted || busy || finalizationBusyRef.current || persistence !== 'saved') return
     finalizationBusyRef.current = true
     setBusy(true)
     try {
-      const next = markBundleSaved(draftRef.current)
-      try {
-        await store.save(next)
-      } catch (failure) {
-        finalizationRetryRef.current = 'json-ack'
-        throw failure
-      }
-      showDraft(next)
+      finalizationRetryRef.current = { kind: 'json-ack', draftId: current.draft_id, bundleId: pending.bundle.bundle_id }
+      await persistFinalizationStep(markBundleSaved(current))
       setActionError('bundle', '')
-      try {
-        await completeJsonCleanup()
-      } catch (failure) {
-        if (!finalizationRetryRef.current) finalizationRetryRef.current = 'json-cleanup'
-        throw failure
-      }
+      await completeJsonCleanup(current.draft_id, pending.bundle.bundle_id)
     } catch (failure) { reportFailure(failure, 'bundle') }
     finally {
       finalizationBusyRef.current = false
@@ -642,16 +657,21 @@ export default function PreparationWorkbench() {
   }
 
   async function acknowledgeMapping(): Promise<void> {
-    if (!draftRef.current?.pending_finalization || !mappingDownloadStarted || busy || finalizationBusyRef.current || persistence !== 'saved') return
+    const current = draftRef.current
+    const pending = current?.pending_finalization
+    if (!current || !pending || !mappingDownloadStarted || busy || finalizationBusyRef.current || persistence !== 'saved') return
     finalizationBusyRef.current = true
     setBusy(true)
     try {
-      const next = markMappingSaved(draftRef.current)
-      await store.save(next)
-      showDraft(next)
+      finalizationRetryRef.current = { kind: 'mapping-ack', draftId: current.draft_id, bundleId: pending.bundle.bundle_id }
+      const persisted = await persistFinalizationStep(markMappingSaved(current))
       setActionError('mapping', '')
-      if (next.pending_finalization?.bundle_saved) await completeJsonCleanup()
-      else setNotice('Die Zuordnung wurde als sicher gespeichert bestätigt.')
+      if (persisted.pending_finalization?.bundle_saved) {
+        await completeJsonCleanup(current.draft_id, pending.bundle.bundle_id)
+      } else {
+        finalizationRetryRef.current = null
+        setNotice('Die Zuordnung wurde als sicher gespeichert bestätigt.')
+      }
     } catch (failure) {
       reportFailure(failure, draftRef.current?.pending_finalization?.mapping_saved ? 'bundle' : 'mapping')
     }
@@ -661,8 +681,10 @@ export default function PreparationWorkbench() {
     }
   }
 
-  function navigateToAnalytics(): void {
-    if (draftRef.current?.pending_finalization) return
+  function navigateToAnalytics(receipt: WorkspaceTransferReceipt): void {
+    if (draftRef.current?.pending_finalization
+      || draftRef.current?.draft_id !== receipt.draft_id
+      || draftRef.current.revision !== receipt.completion_revision) return
     if (beforeUnloadWarning.current) {
       window.removeEventListener('beforeunload', beforeUnloadWarning.current)
       beforeUnloadWarning.current = null
@@ -670,19 +692,32 @@ export default function PreparationWorkbench() {
     window.location.assign('?workflow=g1.1&preparationComplete=1')
   }
 
-  async function persistFinalizationStep(next: PreparationDraft): Promise<void> {
+  async function persistFinalizationStep(next: PreparationDraft): Promise<PreparationDraft> {
     clearSaveTimer()
     await store.save(next)
-    showDraft(next)
+    const persisted = await store.load()
+    if (!persisted || persisted.draft_id !== next.draft_id || persisted.revision !== next.revision) {
+      throw new Error('Der neue Vorbereitungstand wurde nicht dauerhaft bestätigt.')
+    }
+    showDraft(persisted)
+    return persisted
   }
 
-  async function completeJsonCleanup(): Promise<void> {
-    const current = draftRef.current
-    if (!current || !canCompleteFinalization(current)) throw new Error('Bestätigen Sie zuerst die sichere Aufbewahrung des Reflexionspakets und der Zuordnungsdatei.')
+  async function completeJsonCleanup(draftId: string, bundleId: string): Promise<void> {
+    const persistedBeforeCleanup = await store.load()
+    if (persistedBeforeCleanup?.draft_id === draftId
+      && persistedBeforeCleanup.pending_finalization?.bundle.bundle_id === bundleId) {
+      finalizationRetryRef.current = {
+        kind: 'json-cleanup',
+        draftId,
+        bundleId,
+        completionRevision: persistedBeforeCleanup.revision + 1,
+      }
+    }
     try {
-      await persistFinalizationStep(completeFinalization(current))
+      const completed = await completePersistedJsonFinalization(store, draftId, bundleId)
+      showDraft(completed)
     } catch (failure) {
-      finalizationRetryRef.current = 'json-cleanup'
       throw failure
     }
     finalizationRetryRef.current = null
@@ -695,9 +730,12 @@ export default function PreparationWorkbench() {
 
   async function finishJsonFinalization(): Promise<void> {
     if (busy || finalizationBusyRef.current) return
+    const pending = draftRef.current?.pending_finalization
+    const draftId = draftRef.current?.draft_id
+    if (!pending || !draftId) return
     finalizationBusyRef.current = true
     setBusy(true)
-    try { await completeJsonCleanup() }
+    try { await completeJsonCleanup(draftId, pending.bundle.bundle_id) }
     catch (failure) { reportFailure(failure, 'bundle') }
     finally {
       finalizationBusyRef.current = false
@@ -706,8 +744,11 @@ export default function PreparationWorkbench() {
   }
 
   async function importToWorkspace(): Promise<void> {
-    const snapshot = draftRef.current?.pending_finalization
-    if (!snapshot || busy || finalizationBusyRef.current || persistence !== 'saved' || !snapshot.mapping_saved) return
+    const initialDraft = draftRef.current
+    const snapshot = initialDraft?.pending_finalization
+    if (!initialDraft || !snapshot || busy || finalizationBusyRef.current || persistence !== 'saved' || !snapshot.mapping_saved) return
+    const draftId = initialDraft.draft_id
+    const bundleId = snapshot.bundle.bundle_id
     if (workspaceLecturerId === undefined) {
       await refreshWorkspaceIdentity()
       return
@@ -725,21 +766,23 @@ export default function PreparationWorkbench() {
       await store.releaseEditing()
       setWritable(false)
       const workspace = new G11Workspace()
-      try {
-        const acquired = await workspace.acquireEditing()
-        if (!acquired) throw new Error('Der G1.1-Arbeitsbereich ist in einer anderen Registerkarte geöffnet. Schließen Sie sie und versuchen Sie es erneut.')
-        await workspace.recover()
-        const metadata = await workspace.metadata()
-        if (!metadata && !lecturerId.trim()) throw new Error('Geben Sie Ihr Pseudonym als Lehrperson ein, um den Analysearbeitsbereich einzurichten.')
-        if (!metadata) await workspace.initialize(lecturerId.trim())
-        await workspace.importBundle(snapshot.bundle, crypto.randomUUID())
-        imported = true
-      } catch (failure) {
-        importFailure = failure
-      } finally {
-        if (workspace.canEdit) {
-          try { await workspace.releaseEditing() }
-          catch (failure) { importFailure ??= failure }
+      if (!snapshot.workspace_imported) {
+        try {
+          const acquired = await workspace.acquireEditing()
+          if (!acquired) throw new Error('Der G1.1-Arbeitsbereich ist in einer anderen Registerkarte geöffnet. Schließen Sie sie und versuchen Sie es erneut.')
+          await workspace.recover()
+          const metadata = await workspace.metadata()
+          if (!metadata && !lecturerId.trim()) throw new Error('Geben Sie Ihr Pseudonym als Lehrperson ein, um den Analysearbeitsbereich einzurichten.')
+          if (!metadata) await workspace.initialize(lecturerId.trim())
+          await workspace.importBundle(snapshot.bundle, crypto.randomUUID())
+          imported = true
+        } catch (failure) {
+          importFailure = failure
+        } finally {
+          if (workspace.canEdit) {
+            try { await workspace.releaseEditing() }
+            catch (failure) { importFailure ??= failure }
+          }
         }
       }
 
@@ -752,27 +795,27 @@ export default function PreparationWorkbench() {
       }
       setWritable(true)
       if (importFailure) throw importFailure
-      if (!imported) throw new Error('Der Import in den G1.1-Arbeitsbereich wurde nicht bestätigt.')
-      const current = draftRef.current
-      if (!current?.pending_finalization?.mapping_saved) throw new Error('Die gespeicherte Zuordnungsbestätigung ist nicht mehr verfügbar. Der eingefrorene Vorbereitungstand bleibt erhalten.')
+      if (!snapshot.workspace_imported && !imported) throw new Error('Der Import in den G1.1-Arbeitsbereich wurde nicht bestätigt.')
+      const current = await store.load()
+      if (current?.draft_id !== draftId
+        || current.pending_finalization?.bundle.bundle_id !== bundleId
+        || !current.pending_finalization.mapping_saved) {
+        throw new Error('Die gespeicherte Zuordnungsbestätigung ist nicht mehr verfügbar. Der eingefrorene Vorbereitungstand bleibt erhalten.')
+      }
+      finalizationRetryRef.current = { kind: 'workspace-transfer', draftId, bundleId }
       try {
-        await persistFinalizationStep(markWorkspaceImportSucceeded(current))
+        await persistWorkspaceImportSucceeded(store, draftId, bundleId)
       } catch (failure) {
-        finalizationRetryRef.current = 'transfer-import'
         throw failure
       }
-      try {
-        await persistFinalizationStep(completeFinalization(draftRef.current!))
-      } catch (failure) {
-        finalizationRetryRef.current = 'transfer-cleanup'
-        throw failure
-      }
+      const completed = await completePersistedWorkspaceTransfer(store, localTransferReceiptStorage, draftId, bundleId)
+      showDraft(completed.draft)
       finalizationRetryRef.current = null
       setActionError('import', '')
       await store.flush()
       await store.releaseEditing()
       setWritable(false)
-      navigateToAnalytics()
+      navigateToAnalytics(completed.receipt)
     } catch (failure) {
       reportFailure(failure, 'import')
       if (!store.canEdit) setWritable(false)
@@ -785,44 +828,64 @@ export default function PreparationWorkbench() {
   async function retrySave(): Promise<void> {
     setBusy(true)
     try {
-      const continuation = await retryReviewSave(() => store.retry(), () => draftRef.current, () => selectedIdRef.current, confirmationRetryRef.current)
       const finalizationRetry = finalizationRetryRef.current
+      const continuation = await retryReviewSave(() => store.retry(), () => draftRef.current, () => selectedIdRef.current, confirmationRetryRef.current)
       const priorDraft = draftRef.current
       const persisted = await store.load()
       if (persisted) showDraft(persisted)
       if (persisted?.pending_finalization?.mapping_saved) setActionError('mapping', '')
       if (persisted?.pending_finalization?.bundle_saved || (priorDraft?.pending_finalization?.bundle_saved && !persisted?.pending_finalization)) setActionError('bundle', '')
       if (persisted?.pending_finalization?.workspace_imported || (priorDraft?.pending_finalization?.workspace_imported && !persisted?.pending_finalization)) setActionError('import', '')
-      if (!finalizationRetry && persisted?.pending_finalization?.mapping_saved && persisted.pending_finalization.bundle_saved) {
-        await completeJsonCleanup()
-      }
-      if (continuation) advanceAfterConfirmation(continuation.next)
       if (finalizationRetry) {
         if (!persisted) throw new Error('Der gespeicherte Vorbereitungstand konnte nach dem Wiederholungsversuch nicht geladen werden.')
-        if (finalizationRetry === 'transfer-import') {
-          await persistFinalizationStep(completeFinalization(persisted))
-          finalizationRetryRef.current = null
-          await store.flush()
-          await store.releaseEditing()
-          setWritable(false)
-          navigateToAnalytics()
-        } else if (finalizationRetry === 'transfer-cleanup') {
-          if (persisted.pending_finalization) throw new Error('Die Bereinigung ist noch nicht gespeichert.')
-          finalizationRetryRef.current = null
-          await store.flush()
-          await store.releaseEditing()
-          setWritable(false)
-          navigateToAnalytics()
-        } else if (finalizationRetry === 'json-ack') {
-          finalizationRetryRef.current = null
-          await completeJsonCleanup()
-        } else if (persisted.pending_finalization) {
-          await completeJsonCleanup()
+        const matchesPending = persisted.draft_id === finalizationRetry.draftId
+          && persisted.pending_finalization?.bundle.bundle_id === finalizationRetry.bundleId
+        if (finalizationRetry.kind === 'workspace-transfer') {
+          if (matchesPending && persisted.pending_finalization?.mapping_saved && persisted.pending_finalization.workspace_imported) {
+            const completed = await completePersistedWorkspaceTransfer(
+              store,
+              localTransferReceiptStorage,
+              finalizationRetry.draftId,
+              finalizationRetry.bundleId,
+            )
+            showDraft(completed.draft)
+            finalizationRetryRef.current = null
+            await store.flush()
+            await store.releaseEditing()
+            setWritable(false)
+            navigateToAnalytics(completed.receipt)
+          } else {
+            finalizationRetryRef.current = null
+          }
+        } else if (finalizationRetry.kind === 'json-cleanup') {
+          if (persisted.draft_id === finalizationRetry.draftId
+            && !persisted.pending_finalization
+            && persisted.revision === finalizationRetry.completionRevision) {
+            finalizationRetryRef.current = null
+            setActionError('bundle', '')
+            selectDocument(persisted.documents[0]?.reflection_id ?? null)
+            setBundleDownloadStarted(false)
+            setMappingDownloadStarted(false)
+            setNotice('Das Reflexionspaket wurde als sicher gespeichert bestätigt. Abgeschlossene Reflexionen wurden aus der aktiven Vorbereitung entfernt; zurückgestellte Reflexionen bleiben verfügbar.')
+          } else {
+            finalizationRetryRef.current = null
+          }
+        } else if (matchesPending
+          && persisted.pending_finalization?.mapping_saved
+          && !persisted.pending_finalization.workspace_imported) {
+          if (persisted.pending_finalization.bundle_saved) {
+            await completeJsonCleanup(finalizationRetry.draftId, finalizationRetry.bundleId)
+          } else {
+            finalizationRetryRef.current = null
+            if (finalizationRetry.kind === 'mapping-ack') {
+              setNotice('Die Zuordnung wurde als sicher gespeichert bestätigt.')
+            }
+          }
         } else {
           finalizationRetryRef.current = null
-          setNotice('Das Reflexionspaket wurde sicher gespeichert und die aktiven Paketdaten wurden bereinigt. Zurückgestellte Reflexionen bleiben verfügbar.')
         }
       }
+      if (continuation) advanceAfterConfirmation(continuation.next)
     }
     catch (failure) { setPersistenceError(`Speichern fehlgeschlagen: ${message(failure)}`) }
     finally { setBusy(false) }
