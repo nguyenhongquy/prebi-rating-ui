@@ -106,6 +106,27 @@
 .g11-completion-next { margin-top: 1rem; }
 .g11-completed-review { border-left: .25rem solid #3b6d4a !important; }
 .g11-completed-review > h2:focus { outline: 2px solid #244b6b; outline-offset: 3px; }
+.g11-review-steps { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; padding: .5rem 0; border-bottom: 1px solid #c8d1da; }
+.g11-review-steps button[aria-current="step"] { border-color: #244b6b; background: #f0f5f8; font-weight: 700; }
+.analytics-segment { margin: .65rem 0; padding: .7rem; }
+.analytics-segment > pre { max-height: 12rem; margin: .55rem 0; line-height: 1.65; }
+.analytics-technical-details { margin: .4rem 0; }
+.analytics-technical-details > summary { cursor: pointer; color: #4b5360; font-size: .9rem; }
+.analytics-technical-details dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .35rem .8rem; }
+.analytics-technical-details dl div { min-width: 0; }
+.analytics-technical-details dd { margin: .15rem 0; overflow-wrap: anywhere; }
+.analytics-classification-summary { padding: .4rem .65rem; }
+.analytics-classification-summary p { line-height: 1.45; }
+.analytics-classification-summary details { margin-top: .35rem; }
+.analytics-classification-summary details > summary { cursor: pointer; color: #4b5360; font-size: .9rem; }
+.analytics-split-text { max-height: 14rem; overflow: auto; padding: .8rem; border: 1px solid #c8d1da; border-radius: .35rem; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; cursor: text; }
+.analytics-split-text:focus-visible { outline: 3px solid #563d80; outline-offset: 2px; }
+.analytics-sentence-suggestions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.analytics-sentence-suggestions button[aria-pressed="true"] { border-color: #244b6b; outline: 2px solid #244b6b; }
+.analytics-inherited-review { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: .5rem !important; }
+.analytics-inherited-review input { width: 1.1rem; min-height: 1.1rem; }
+.analytics-merge-preview { padding: .55rem; background: #f5f7f9; }
+.analytics-draft-actions { z-index: 1; }
 @media (max-width: 640px) {
   .g11-workspace { padding: 1rem; }
   .g11-workspace-grid { grid-template-columns: minmax(0, 1fr); }

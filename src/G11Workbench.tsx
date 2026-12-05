@@ -5,7 +5,7 @@ import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type Generat
 import { isAnalyticsReviewReadOnly, type Evaluation } from './researchContracts'
 import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.1.0.json'
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
-import { applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
+import { analyticsForReview, applyCorrectionDraftToWorkspace, type AnalyticsReviewDraft, type AnalyticsReviewView } from './analyticsReviewDraft'
 import { completeAnalyticsReview, type AnalyticsReviewDecision, type AnalyticsReviewEvaluationInput } from './analyticsReviewCompletion'
 import {
   analyticsFailureGuidance,
@@ -20,6 +20,7 @@ import './G11Workbench.css'
 type DraftDestination =
   | { kind: 'session'; sessionId: string }
   | { kind: 'view'; view: AnalyticsReviewView }
+  | { kind: 'review-step'; step: 'review' | 'completion' }
   | { kind: 'route'; href: string }
   | { kind: 'finalize'; decision: AnalyticsReviewDecision }
   | { kind: 'import' | 'restore' | 'export' | 'emergency-export' }
@@ -105,6 +106,7 @@ export default function G11Workbench() {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [session, setSession] = useState<ResearchSession | null>(null)
   const [reviewView, setReviewView] = useState<AnalyticsReviewView>('original')
+  const [reviewStep, setReviewStep] = useState<'review' | 'completion'>('review')
   const [correctionDraft, setCorrectionDraft] = useState<AnalyticsReviewDraft | null>(null)
   correctionDraftRef.current = correctionDraft
   const [pendingDraftDestination, setPendingDraftDestination] = useState<DraftDestination | null>(null)
@@ -197,6 +199,12 @@ export default function G11Workbench() {
   useEffect(() => {
     setReviewView(session?.analytics?.reviewed ? 'working' : 'original')
   }, [session?.session_id])
+
+  useEffect(() => {
+    setReviewStep(session?.stage === 'analytics_confirmed' || session?.stage === 'analytics_rejected'
+      ? 'completion'
+      : 'review')
+  }, [session?.session_id, session?.stage])
 
   useEffect(() => {
     if (pendingDraftDestination) {
@@ -364,6 +372,7 @@ export default function G11Workbench() {
     const leavesEvaluationSession = destination.kind === 'route'
       || destination.kind === 'import'
       || destination.kind === 'restore'
+      || (destination.kind === 'review-step' && destination.step === 'review')
       || (destination.kind === 'session' && destination.sessionId !== activeEvaluation?.sessionId)
     if (leavesEvaluationSession && activeEvaluation && hasEvaluationDraftContent(activeEvaluation)) {
       if (!pendingEvaluationDestination && document.activeElement instanceof HTMLElement) {
@@ -378,6 +387,10 @@ export default function G11Workbench() {
     }
     if (destination.kind === 'view') {
       setReviewView(destination.view)
+      return
+    }
+    if (destination.kind === 'review-step') {
+      setReviewStep(destination.step)
       return
     }
     if (destination.kind === 'route' || destination.kind === 'import' || destination.kind === 'restore') {
@@ -1014,7 +1027,11 @@ export default function G11Workbench() {
                             : 'Analyse für diese Reflexion starten'}
                       </button>
                       : selectedRequestState === 'succeeded' && session.stage === 'analytics_review'
-                        ? <a className="g11-review-link" href="#g11-analytics-review">Zur Analytikprüfung</a>
+                        ? reviewStep === 'completion' && <button
+                          type="button"
+                          className="g11-review-link"
+                          onClick={() => requestDestination({ kind: 'review-step', step: 'review' })}
+                        >Zur Analytikprüfung</button>
                         : selectedRequestState === 'pending'
                           ? <p role="status">Die Anfrage ist ausstehend. Es wird keine automatische Wiederholung ausgelöst.</p>
                           : <p role="status">Diese Reflexion ist abgeschlossen und schreibgeschützt.</p>}
@@ -1077,7 +1094,22 @@ export default function G11Workbench() {
                   <button disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport aller betroffenen Arbeitsstände</button>
                 </section>}
 
-                {session && session.analytics_request?.state === 'succeeded' && <AnalyticsReviewPanel
+                {session && session.analytics_request?.state === 'succeeded' && <nav className="g11-review-steps" aria-label="Schritte der Analytikprüfung">
+                  <button
+                    type="button"
+                    aria-current={reviewStep === 'review' ? 'step' : undefined}
+                    disabled={busy || reviewStep === 'review' || Boolean(pendingFinalization)}
+                    onClick={() => requestDestination({ kind: 'review-step', step: 'review' })}
+                  >1. Analyse prüfen</button>
+                  <button
+                    type="button"
+                    aria-current={reviewStep === 'completion' ? 'step' : undefined}
+                    disabled={busy || reviewStep === 'completion' || Boolean(pendingFinalization)}
+                    onClick={() => requestDestination({ kind: 'review-step', step: 'completion' })}
+                  >2. Bewertung und Abschluss</button>
+                </nav>}
+
+                {session && reviewStep === 'review' && session.analytics_request?.state === 'succeeded' && <AnalyticsReviewPanel
                   session={session}
                   view={reviewView}
                   draft={correctionDraft}
@@ -1087,13 +1119,14 @@ export default function G11Workbench() {
                   onViewChange={requestReviewView}
                   onDraftChange={setCorrectionDraft}
                   onError={caught => setError(message(caught))}
-                  onApply={() => void applyCurrentCorrection()}
+                  onApply={applyCurrentCorrection}
                 />}
 
-                {session.stage === 'analytics_review' && session.analytics_request?.state === 'succeeded' && activeEvaluationDraft && <>
+                {reviewStep === 'completion' && session.stage === 'analytics_review' && session.analytics_request?.state === 'succeeded' && activeEvaluationDraft && <>
                   <section className="g11-evaluation" aria-labelledby="g11-evaluation-title">
-                    <h2 id="g11-evaluation-title">Prüfung abschließen</h2>
+                    <h2 id="g11-evaluation-title">Bewertung und Abschluss</h2>
                     <p>Die optionale Bewertung bezieht sich ausschließlich auf die ursprüngliche automatische Segmentierung und Klassifikation. Sie wird gemeinsam mit der endgültigen Entscheidung gespeichert.</p>
+                    <p>Prüfen Sie die Originalanalyse oder Arbeitsversion im vorherigen Schritt. Wenn Sie keine Bewertung abgeben, wird sie als übersprungen gespeichert.</p>
                     {completedReviewEvaluations.length > 0 && <details className="g11-evaluation-history">
                       <summary>Vorhandene historische Bewertungen ({completedReviewEvaluations.length})</summary>
                       {completedReviewEvaluations.map((item, index) => <EvaluationSummary key={`${item.timestamp}-${index}`} evaluation={item} index={index} />)}
@@ -1155,7 +1188,7 @@ export default function G11Workbench() {
                   </section>
                 </>}
 
-                {reviewCompleted && <section className="g11-completed-review" aria-labelledby="g11-completed-review-title">
+                {reviewStep === 'completion' && reviewCompleted && <section className="g11-completed-review" aria-labelledby="g11-completed-review-title">
                   <h2 id="g11-completed-review-title" ref={completedReviewHeading} tabIndex={-1}>
                     Analytikprüfung {session.stage === 'analytics_confirmed' ? 'bestätigt' : 'abgelehnt'}
                   </h2>
@@ -1164,6 +1197,12 @@ export default function G11Workbench() {
                       ? 'Der Abschluss ist lokal gespeichert.'
                       : 'Der vollständige Abschluss ist angewendet, aber noch nicht dauerhaft gespeichert.'}
                   </p>
+                  {saveState === 'saved' && <p>
+                    Zusammenfassung: {session.analytics?.reviewed ? 'Arbeitsversion' : 'Originalanalyse'} mit {analyticsForReview(session, 'working')?.segments.length ?? 0} Segmenten ·
+                    {' '}Bewertung: {completedReviewEvaluations.at(-1)?.status === 'submitted'
+                      ? 'eingereicht'
+                      : completedReviewEvaluations.at(-1)?.status === 'skipped' ? 'übersprungen' : 'kein Bewertungseintrag'}.
+                  </p>}
                   {saveState !== 'saved' && <button disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>
                     Exakten vollständigen Abschluss erneut speichern
                   </button>}
@@ -1305,14 +1344,14 @@ export default function G11Workbench() {
           </h2>
           <p id="g11-finalization-dialog-description">
             {pendingFinalization.decision === 'confirm'
-              ? 'Die überprüfte Original- oder Arbeitsanalytik wird bestätigt. Diese Entscheidung kann nicht rückgängig gemacht werden.'
-              : 'Die Analytik wird abgelehnt; für diese Sitzung kann keine Feedbackgenerierung beginnen. Diese Entscheidung kann nicht rückgängig gemacht werden.'}
+              ? 'Die geprüfte Originalanalyse oder Arbeitsversion wird bestätigt. Die Entscheidung ist endgültig.'
+              : 'Die Analytik wird abgelehnt; für diese Sitzung kann keine Feedbackgenerierung beginnen. Die Entscheidung ist endgültig.'}
           </p>
-          <p>Die Bewertung wird gemeinsam mit dieser Entscheidung gespeichert. Bei einem Speicherfehler bleibt der vollständige Abschluss als ungespeicherter Arbeitsstand erhalten.</p>
+          <p>Die geprüfte Analytik und Bewertung werden lokal gespeichert. Danach endet die Bearbeitung. Bei einem Speicherfehler bleibt der vollständige Abschluss als ungespeicherter Arbeitsstand erhalten.</p>
           <div className="g11-draft-dialog-actions">
             <button ref={cancelFinalizationButton} type="button" disabled={finalizingState} onClick={cancelFinalization}>Abbrechen</button>
             <button type="button" disabled={finalizingState || busy} onClick={() => void confirmFinalization()}>
-              {finalizingState ? 'Abschluss wird gespeichert …' : pendingFinalization.decision === 'confirm' ? 'Ja, Analytik bestätigen' : 'Ja, Analytik ablehnen'}
+              {finalizingState ? 'Abschluss wird gespeichert …' : pendingFinalization.decision === 'confirm' ? 'Bestätigen und Abschluss speichern' : 'Ablehnen und Abschluss speichern'}
             </button>
           </div>
         </section>

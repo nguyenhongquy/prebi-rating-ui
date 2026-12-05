@@ -110,7 +110,11 @@ test('WP5 rejects stale and cross-session drafts without applying them', () => {
 test('WP5 split drafts use grapheme boundaries and reject an interior combining-mark position', () => {
   const session = sessionWith(artifact('e\u0301x'))
   const draft = review.createSplitDraft(session, 's1')
-  assert.equal(draft.position, 2)
+  assert.equal(draft.position, null)
+  assert.equal(draft.firstClassificationReviewed, false)
+  assert.equal(draft.secondClassificationReviewed, false)
+  draft.firstClassificationReviewed = true
+  draft.secondClassificationReviewed = true
   assert.throws(() => {
     draft.position = 0
     review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
@@ -135,6 +139,7 @@ test('WP5 splitting preserves CRLF, repeated whitespace, combining marks, emoji,
   const draft = review.createSplitDraft(session, 's1')
   const boundaries = require(process.env.PREBI_ANALYTICS_CORRECTION_DOMAIN_MODULE).graphemeBoundaries(text)
   const codePoints = Array.from(text)
+  assert.equal(draft.position, null)
   assert.ok(boundaries.every(position => position >= 0 && position <= codePoints.length))
   assert.equal(boundaries.includes(codePoints.indexOf('\n')), false)
   assert.equal(boundaries.includes(codePoints.indexOf('\u0301')), false)
@@ -145,13 +150,37 @@ test('WP5 splitting preserves CRLF, repeated whitespace, combining marks, emoji,
       text,
     )
   }
-  assert.ok(boundaries.includes(draft.position))
+  draft.position = boundaries[Math.floor(boundaries.length / 2)]
+  draft.firstClassificationReviewed = true
+  draft.secondClassificationReviewed = true
   const updated = review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
   assert.equal(updated.analytics.reviewed.segments.map(item => item.text).join(''), text)
 
   const longText = 'long segment with whitespace '.repeat(500)
   const longSession = sessionWith(artifact(longText))
-  assert.ok(review.createSplitDraft(longSession, 's1').position)
+  const longDraft = review.createSplitDraft(longSession, 's1')
+  assert.equal(longDraft.position, null)
+  assert.ok(require(process.env.PREBI_ANALYTICS_CORRECTION_DOMAIN_MODULE).graphemeBoundaries(longText).length > 2)
+})
+
+test('WP5 suggests sentence boundaries without trimming and accepts only explicit inherited-classification review', () => {
+  const text = 'Erster Satz.  Zweiter Satz!\r\nDritter Satz? Ende.'
+  const session = sessionWith(artifact(text))
+  const draft = review.createSplitDraft(session, 's1')
+  const suggestions = review.sentenceBoundarySuggestions(review.splitBoundaryData(text))
+  assert.deepEqual(suggestions.map(position => Array.from(text).slice(0, position).join('')), [
+    'Erster Satz.  ',
+    'Erster Satz.  Zweiter Satz!\r\n',
+    'Erster Satz.  Zweiter Satz!\r\nDritter Satz? ',
+  ])
+  assert.equal(draft.position, null)
+  draft.position = suggestions[0]
+  assert.throws(() => review.applyAnalyticsReviewDraft(session, draft, actor, timestamp), /beide Segmente/)
+  draft.firstClassificationReviewed = true
+  assert.throws(() => review.applyAnalyticsReviewDraft(session, draft, actor, timestamp), /beide Segmente/)
+  draft.secondClassificationReviewed = true
+  const updated = review.applyAnalyticsReviewDraft(session, draft, actor, timestamp)
+  assert.equal(updated.analytics.reviewed.segments.map(item => item.text).join(''), text)
 })
 
 test('WP5 split availability explains missing boundaries and unavailable Intl.Segmenter', () => {
@@ -179,6 +208,8 @@ test('WP5 merge draft rejects nonadjacent pairs and resolves history across reti
 
   draft = review.createSplitDraft(session, 's1')
   draft.position = 6
+  draft.firstClassificationReviewed = true
+  draft.secondClassificationReviewed = true
   session = review.applyAnalyticsReviewDraft(session, draft, actor, '2026-12-01T10:01:00.000Z')
   assert.throws(() => review.createMergeDraft(session, 's2', 's1'), /adjacent|benachbarte/)
 

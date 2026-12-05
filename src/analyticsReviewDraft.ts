@@ -63,6 +63,8 @@ export type AnalyticsReviewDraft =
     position: number | null
     firstClassification: SegmentClassification
     secondClassification: SegmentClassification
+    firstClassificationReviewed: boolean
+    secondClassificationReviewed: boolean
   })
   | (DraftContext & {
     kind: 'merge'
@@ -79,6 +81,24 @@ export type SplitBoundaryData = GraphemeBoundaryData & {
   sourceText: string
   available: boolean
   reason: string
+}
+
+export function sentenceBoundarySuggestions(data: SplitBoundaryData): number[] {
+  if (!data.available) return []
+  const graphemeBoundaries = new Set(data.boundaries)
+  const punctuation = new Set(['.', '?', '!', '…'])
+  const closingMarks = new Set(['"', '\'', '»', '”', '’', ')', ']'])
+  const suggestions = new Set<number>()
+
+  for (let index = 0; index < data.codePoints.length; index++) {
+    if (!punctuation.has(data.codePoints[index])) continue
+    let position = index + 1
+    while (position < data.codePoints.length && closingMarks.has(data.codePoints[position])) position++
+    if (position >= data.codePoints.length || !/\s/u.test(data.codePoints[position])) continue
+    while (position < data.codePoints.length && /\s/u.test(data.codePoints[position])) position++
+    if (position < data.codePoints.length && graphemeBoundaries.has(position)) suggestions.add(position)
+  }
+  return [...suggestions].sort((left, right) => left - right)
 }
 
 export function analyticsForReview(
@@ -142,19 +162,17 @@ export function createSplitDraft(
   if (!boundaryData.available) throw new Error(boundaryData.reason)
   const choices = boundaryData.boundaries.filter(position =>
     position > 0 && position < boundaryData.codePoints.length)
-  const midpoint = boundaryData.codePoints.length / 2
-  const position = choices.reduce<number | null>((nearest, candidate) =>
-    nearest === null || Math.abs(candidate - midpoint) < Math.abs(nearest - midpoint)
-      ? candidate
-      : nearest, null)
+  if (!choices.length) throw new Error('Segmentieren ist nicht möglich, weil es keine interne grapheme-sichere Teilungsstelle gibt.')
   const classification = copyClassification(segment)
   return {
     ...context(session),
     kind: 'split',
     segmentId,
-    position,
+    position: null,
     firstClassification: structuredClone(classification),
     secondClassification: structuredClone(classification),
+    firstClassificationReviewed: false,
+    secondClassificationReviewed: false,
   }
 }
 
@@ -339,6 +357,9 @@ export function applyAnalyticsReviewDraft(
   if (draft.kind === 'split') {
     const analytics = editableAnalytics(session)
     const source = segmentById(analytics, draft.segmentId)
+    if (!draft.firstClassificationReviewed || !draft.secondClassificationReviewed) {
+      throw new Error('Prüfen und bestätigen Sie die übernommenen Klassifikationen für beide Segmente.')
+    }
     if (draft.position === null
       || draft.position <= 0
       || draft.position >= codePointLength(source.text)
