@@ -4,9 +4,13 @@ import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasCh
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
 import { PairedFeedbackGenerationCoordinator, type FeedbackEligibility, type FeedbackGenerationProgress } from './feedbackGeneration'
 import {
+  countSelectedFeedbackConditionTasks,
   createFeedbackBatchSummary,
   createFeedbackPairPresentation,
+  feedbackPresentationNeedsAttention,
+  feedbackQueueTaskLabel,
   feedbackFailureGuidance,
+  hasPairedFeedbackCounts,
 } from './feedbackGenerationPresentation'
 import { isAnalyticsReviewReadOnly, type Evaluation } from './researchContracts'
 import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.1.0.json'
@@ -132,6 +136,8 @@ export default function G11Workbench() {
     hasConsent: () => consentRef.current,
     onChange: setFeedbackProgress,
   }))
+  const feedbackRemainingTasks = feedbackCoordinator.current.remainingTasks
+  const feedbackHasLiveQueue = feedbackCoordinator.current.hasLiveQueue
   const [metadata, setMetadata] = useState<Awaited<ReturnType<G11Workspace['metadata']>>>()
   const metadataRef = useRef(metadata)
   metadataRef.current = metadata
@@ -971,7 +977,7 @@ export default function G11Workbench() {
     if (feedbackStatusFilter === 'needs-feedback') return Boolean(feedbackBatchEligibility[item.session_id]?.eligible)
     if (feedbackStatusFilter === 'pair-progress') return ['pending', 'partial', 'failed', 'interrupted', 'unsaved'].includes(pair?.state ?? '')
     if (feedbackStatusFilter === 'pair-ready') return Boolean(pair?.ready)
-    if (feedbackStatusFilter === 'attention') return ['failed', 'interrupted', 'unsaved'].includes(pair?.state ?? '')
+    if (feedbackStatusFilter === 'attention') return feedbackPresentationNeedsAttention(pair?.state)
       || (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved'
     return true
   })
@@ -1007,11 +1013,12 @@ export default function G11Workbench() {
     return 'idle'
   }
   const feedbackGenerationStateLabel = (item: SessionSummary) => {
-    const queuedTasks = feedbackProgress.queueConditions.filter(task => task.sessionId === item.session_id)
-    const completedTasks = feedbackProgress.outcomes.filter(outcome => outcome.sessionId === item.session_id)
-    if (feedbackProgress.currentSessionId === item.session_id && feedbackProgress.running) return 'Anfrage läuft'
-    if (queuedTasks.length > completedTasks.length) return feedbackProgress.paused ? 'Angehalten' : 'Wartend'
-    return feedbackPresentations.get(item.session_id)?.status ?? 'Status wird geprüft.'
+    return feedbackQueueTaskLabel(
+      item.session_id,
+      feedbackProgress,
+      feedbackHasLiveQueue,
+      feedbackRemainingTasks,
+    ) ?? feedbackPresentations.get(item.session_id)?.status ?? 'Status wird geprüft.'
   }
   const feedbackGenerationStateClass = (item: SessionSummary) => {
     const label = feedbackGenerationStateLabel(item)
@@ -1038,9 +1045,9 @@ export default function G11Workbench() {
     ? feedbackPresentations.get(session.session_id)
     : undefined
   const selectedFeedbackIsQueued = Boolean(session
-    && feedbackProgress.queueConditions.some(task => task.sessionId === session.session_id)
-    && feedbackProgress.outcomes.filter(outcome => outcome.sessionId === session.session_id).length
-      < feedbackProgress.queueConditions.filter(task => task.sessionId === session.session_id).length)
+    && feedbackHasLiveQueue
+    && !feedbackProgress.exclusions[session.session_id]
+    && feedbackRemainingTasks.some(task => task.sessionId === session.session_id))
   const selectedActionReason = !session
     ? 'Wählen Sie eine Reflexion aus.'
     : selectedRequestState === 'pending'
@@ -1130,6 +1137,10 @@ export default function G11Workbench() {
     feedbackMissingConditionTasks,
     feedbackProgress,
     persistedSessions,
+  )
+  const selectedFeedbackConditionTasks = countSelectedFeedbackConditionTasks(
+    feedbackBatchSelection,
+    feedbackBatchEligibility,
   )
 
   return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}>
@@ -1233,6 +1244,11 @@ export default function G11Workbench() {
                   {generationTask === 'analytics'
                     ? `${batchSelection.length} für die sequenzielle Analyse ausgewählt. Die Filterung ändert diese Auswahl nicht.`
                     : `${feedbackBatchSelection.length} für die sequenzielle Rückmeldungsgenerierung ausgewählt. Die Filterung ändert diese Auswahl nicht.`}
+                  {generationTask === 'feedback' && ` Aktuelle Auswahl: ${
+                    selectedFeedbackConditionTasks === null
+                      ? 'Fehlende Bedingungsanfragen werden ermittelt.'
+                      : `${selectedFeedbackConditionTasks} fehlende Bedingungsanfragen.`
+                  }`}
                 </p>
                 <ul className="g11-reflection-list">
                   {visibleSessions.map(item => {
@@ -1266,7 +1282,7 @@ export default function G11Workbench() {
                           <span aria-hidden="true">{rowStateClass === 'succeeded' ? '✓' : rowStateClass === 'failed' ? '!' : '●'}</span>
                           {generationTask === 'analytics' ? 'Analyse' : 'Rückmeldungen'} {rowState}
                         </span>
-                        {generationTask === 'feedback' && pair && <span className="g11-row-persistence">
+                        {generationTask === 'feedback' && pair && hasPairedFeedbackCounts(pair) && <span className="g11-row-persistence">
                           Dauerhafte Originale: {pair.durableOriginals}/2
                         </span>}
                         <span className="g11-row-persistence">{stateLabels[persistence]}</span>
@@ -1419,7 +1435,8 @@ export default function G11Workbench() {
                   <p className="g11-selected-status">
                     Status: <strong>{selectedFeedbackPair?.status ?? 'Keine Reflexion ausgewählt.'}</strong>
                     {' · '}{selectedFeedbackActionReason}
-                    {selectedFeedbackPair && <> · Dauerhafte Originale: {selectedFeedbackPair.durableOriginals}/2</>}
+                    {selectedFeedbackPair && hasPairedFeedbackCounts(selectedFeedbackPair)
+                      && <> · Dauerhafte Originale: {selectedFeedbackPair.durableOriginals}/2</>}
                   </p>
                   <div className="g11-generation-actions">
                     <button
@@ -1679,7 +1696,8 @@ export default function G11Workbench() {
                       <h3>Gepaarter Rückmeldungsdatensatz (Inhalte in WP6 nicht angezeigt)</h3>
                       <p>
                         {selectedFeedbackPair?.status ?? 'Der Paarstatus wird geprüft.'}
-                        {' · Dauerhafte Originale: '}{selectedFeedbackPair?.durableOriginals ?? 0}/2
+                        {selectedFeedbackPair && hasPairedFeedbackCounts(selectedFeedbackPair)
+                          && <> · Dauerhafte Originale: {selectedFeedbackPair.durableOriginals}/2</>}
                       </p>
                     </div>
                     : session.feedback && <div>

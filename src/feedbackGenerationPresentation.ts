@@ -1,6 +1,6 @@
 import { pairedFeedbackComparison, type ResearchSession } from './researchContracts'
 import type { PersistenceState } from './g11Workspace'
-import type { FeedbackGenerationProgress } from './feedbackGeneration'
+import type { FeedbackEligibility, FeedbackGenerationProgress, FeedbackWorkItem } from './feedbackGeneration'
 import type { FeedbackCondition } from './feedbackContracts'
 
 const conditions: FeedbackCondition[] = ['G1', 'G1.1']
@@ -46,6 +46,42 @@ export interface FeedbackBatchSummary {
   durableSuccessfulOriginals: number
   comparablePairs: number
   exclusions: number
+}
+
+export function feedbackQueueTaskLabel(
+  sessionId: string,
+  progress: FeedbackGenerationProgress,
+  hasLiveQueue: boolean,
+  remainingTasks: readonly FeedbackWorkItem[],
+): 'Anfrage läuft' | 'Angehalten' | 'Wartend' | null {
+  if (!hasLiveQueue) return null
+  if (progress.currentSessionId === sessionId && progress.running) return 'Anfrage läuft'
+  if (progress.exclusions[sessionId]) return null
+  if (!remainingTasks.some(task => task.sessionId === sessionId)) return null
+  return progress.paused ? 'Angehalten' : 'Wartend'
+}
+
+export function hasPairedFeedbackCounts(presentation: FeedbackPairPresentation): boolean {
+  return presentation.state !== 'historical_legacy'
+    && presentation.state !== 'historical_single_generation'
+}
+
+export function feedbackPresentationNeedsAttention(state: FeedbackPairState | undefined): boolean {
+  return state === 'partial' || state === 'noncomparable' || state === 'failed'
+    || state === 'interrupted' || state === 'unsaved'
+}
+
+export function countSelectedFeedbackConditionTasks(
+  selectedSessionIds: readonly string[],
+  eligibilityBySession: Partial<Record<string, FeedbackEligibility>>,
+): number | null {
+  let total = 0
+  for (const sessionId of selectedSessionIds) {
+    const eligibility = eligibilityBySession[sessionId]
+    if (!eligibility) return null
+    if (eligibility.eligible) total += eligibility.conditions.length
+  }
+  return total
 }
 
 function isPaired(session: ResearchSession | undefined): session is PairedSession {

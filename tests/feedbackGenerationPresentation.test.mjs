@@ -5,8 +5,15 @@ import { confirmPair, createArtifact, createConfirmedSession, now } from './feed
 
 const require = createRequire(import.meta.url)
 const contracts = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE)
-const { createFeedbackBatchSummary, createFeedbackPairPresentation, feedbackFailureGuidance } =
-  require(process.env.PREBI_FEEDBACK_GENERATION_PRESENTATION_MODULE)
+const {
+  countSelectedFeedbackConditionTasks,
+  createFeedbackBatchSummary,
+  createFeedbackPairPresentation,
+  feedbackFailureGuidance,
+  feedbackPresentationNeedsAttention,
+  feedbackQueueTaskLabel,
+  hasPairedFeedbackCounts,
+} = require(process.env.PREBI_FEEDBACK_GENERATION_PRESENTATION_MODULE)
 
 function partialPair(session) {
   const pendingG1 = contracts.beginPairedFeedbackRequest(session, 'G1', 'presentation-g1-attempt', now)
@@ -157,4 +164,84 @@ test('batch summary counts only persisted outcomes and separates pair-level meas
     comparablePairs: 0,
     exclusions: 1,
   })
+})
+
+test('feedback queue labels require a live owned queue and tasks that remain for the reflection', () => {
+  const tasks = [
+    { sessionId: 'current', condition: 'G1' },
+    { sessionId: 'waiting', condition: 'G1.1' },
+    { sessionId: 'excluded', condition: 'G1' },
+  ]
+  const active = emptyProgress({ running: true, currentSessionId: 'current', queueConditions: tasks })
+
+  assert.equal(feedbackQueueTaskLabel('current', active, true, tasks), 'Anfrage läuft')
+  assert.equal(feedbackQueueTaskLabel('waiting', active, true, tasks), 'Wartend')
+
+  const paused = emptyProgress({ paused: true, queueConditions: tasks })
+  assert.equal(feedbackQueueTaskLabel('waiting', paused, true, tasks), 'Angehalten')
+
+  const skipped = emptyProgress({
+    running: true,
+    queueConditions: tasks,
+    exclusions: { excluded: 'Die Reflexion ist nicht mehr berechtigt.' },
+  })
+  assert.equal(feedbackQueueTaskLabel('excluded', skipped, true, tasks), null)
+
+  assert.equal(feedbackQueueTaskLabel('waiting', active, false, tasks), null)
+})
+
+test('historical feedback omits paired counts and attention includes partial and noncomparable pairs', () => {
+  const session = createConfirmedSession()
+  const partial = createFeedbackPairPresentation(
+    partialPair(session),
+    partialPair(session),
+    'saved',
+    emptyProgress(),
+  )
+  const historical = structuredClone(session)
+  historical.feedback = { format: 'document_generation', original: { content: 'historical read-only' } }
+  const historicalSingle = createFeedbackPairPresentation(historical, historical, 'saved', emptyProgress())
+
+  assert.equal(hasPairedFeedbackCounts(partial), true)
+  assert.equal(hasPairedFeedbackCounts(historicalSingle), false)
+  assert.equal(feedbackPresentationNeedsAttention('partial'), true)
+  assert.equal(feedbackPresentationNeedsAttention('noncomparable'), true)
+  assert.equal(feedbackPresentationNeedsAttention('ready'), false)
+  assert.equal(feedbackPresentationNeedsAttention('historical_single_generation'), false)
+})
+
+test('current selection counts eligible missing conditions and distinguishes unknown eligibility', () => {
+  const eligibility = {
+    first: { eligible: true, conditions: ['G1', 'G1.1'] },
+    second: { eligible: true, conditions: ['G1', 'G1.1'] },
+    third: { eligible: true, conditions: ['G1.1'] },
+    excluded: { eligible: false, reason: 'Historischer Datensatz' },
+  }
+
+  assert.equal(countSelectedFeedbackConditionTasks(['first', 'second', 'third'], eligibility), 5)
+  assert.equal(countSelectedFeedbackConditionTasks(['first', 'third'], eligibility), 3)
+  assert.equal(countSelectedFeedbackConditionTasks(['first', 'excluded'], eligibility), 2)
+  assert.equal(countSelectedFeedbackConditionTasks([], eligibility), 0)
+  assert.equal(countSelectedFeedbackConditionTasks(['unknown'], eligibility), null)
+})
+
+test('an earlier failed outcome is not attributed to an explicit retry attempt', () => {
+  const failed = partialPair(createConfirmedSession())
+  const retrying = contracts.beginPairedFeedbackRequest(failed, 'G1.1', 'new-g11-attempt', now)
+  const progress = emptyProgress({
+    outcomes: [{
+      sessionId: failed.session_id,
+      condition: 'G1.1',
+      attemptId: failed.feedback.conditions['G1.1'].request.attempt_id,
+      state: 'failed',
+      safeErrorCategory: 'provider_failure',
+    }],
+  })
+
+  const presentation = createFeedbackPairPresentation(retrying, failed, 'unsaved', progress)
+
+  assert.equal(presentation.state, 'pending')
+  assert.equal(presentation.conditions[1].status, 'Ausstehend')
+  assert.equal(presentation.conditions[1].currentAttempt, false)
+  assert.equal(presentation.conditions[1].safeErrorCategory, null)
 })

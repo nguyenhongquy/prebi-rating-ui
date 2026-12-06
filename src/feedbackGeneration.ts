@@ -212,6 +212,14 @@ export class PairedFeedbackGenerationCoordinator {
     return structuredClone(this.progress)
   }
 
+  get hasLiveQueue(): boolean {
+    return this.lifecycle.hasLiveQueue
+  }
+
+  get remainingTasks(): readonly FeedbackWorkItem[] {
+    return this.lifecycle.remainingTasks
+  }
+
   get currentAttemptId(): string | null {
     return this.requestContext?.attemptId ?? null
   }

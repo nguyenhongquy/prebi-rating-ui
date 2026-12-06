@@ -8,6 +8,7 @@ const { G11Workspace } = require(process.env.PREBI_G11_WORKSPACE_MODULE)
 const { AnalyticsGenerationCoordinator } = require(process.env.PREBI_ANALYTICS_GENERATION_MODULE)
 const { FeedbackApiError } = require(process.env.PREBI_FEEDBACK_API_MODULE)
 const { feedbackEligibility, PairedFeedbackGenerationCoordinator } = require(process.env.PREBI_FEEDBACK_GENERATION_MODULE)
+const { SharedGenerationQueueCoordinator } = require(process.env.PREBI_GENERATION_LIFECYCLE_MODULE)
 const contracts = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE)
 
 const prefix = 'g1.1::'
@@ -138,6 +139,65 @@ test('individual and batch generation run missing G1 then G1.1 per deterministic
   assert.ok(persisted.every(session => !('draft' in session.feedback) && !('revisions' in session.feedback)))
   assert.equal(service.snapshot().outcomes.length, 4)
   assert.ok(service.snapshot().outcomes.every(outcome => outcome.state === 'succeeded'))
+})
+
+test('feedback queue ownership excludes stale work and another task lease', async () => {
+  const session = createConfirmedSession()
+  const { workspace } = await setupWorkspace([session])
+  let releaseG11
+  let signalG11Started
+  const g11Started = new Promise(resolve => { signalG11Started = resolve })
+  const service = coordinator(workspace, async (condition) => {
+    if (condition === 'G1.1') {
+      signalG11Started()
+      return new Promise(resolve => { releaseG11 = resolve })
+    }
+    const artifact = createArtifact(session, condition)
+    return { artifact, generationBackendCommit: artifact.provenance.backend_commit }
+  })
+
+  const execution = service.startIndividual(session.session_id)
+  await g11Started
+  assert.equal(service.hasLiveQueue, true)
+  assert.deepEqual(service.remainingTasks, [{ sessionId: session.session_id, condition: 'G1.1' }])
+
+  const artifact = createArtifact(session, 'G1.1')
+  releaseG11({ artifact, generationBackendCommit: artifact.provenance.backend_commit })
+  await execution
+
+  assert.equal(service.hasLiveQueue, false)
+  assert.deepEqual(service.remainingTasks, [])
+
+  let analyticsRunning = false
+  let releaseAnalytics
+  let signalAnalyticsStarted
+  const analyticsStarted = new Promise(resolve => { signalAnalyticsStarted = resolve })
+  const analyticsQueue = new SharedGenerationQueueCoordinator(workspace, {
+    hasConsent: () => true,
+    isRunning: () => analyticsRunning,
+    isPaused: () => false,
+    hasPendingAttempt: () => false,
+    setRunning: running => { analyticsRunning = running },
+    setPaused: () => {},
+    onSkip: () => {},
+    checkTask: async () => ({ action: 'process' }),
+    processTask: async () => new Promise(resolve => {
+      releaseAnalytics = () => resolve('completed')
+      signalAnalyticsStarted()
+    }),
+    resumeAttempt: async () => 'completed',
+    validateResume: async () => {},
+    onComplete: () => {},
+    onError: error => { throw error },
+  })
+
+  const analyticsExecution = analyticsQueue.startQueue(async () => ['analytics-task'])
+  await analyticsStarted
+  assert.equal(workspace.generationActive, true)
+  assert.equal(service.hasLiveQueue, false)
+  assert.deepEqual(service.remainingTasks, [])
+  releaseAnalytics()
+  await analyticsExecution
 })
 
 test('paired eligibility and domain transition reject unsupported or historically locked inputs', () => {

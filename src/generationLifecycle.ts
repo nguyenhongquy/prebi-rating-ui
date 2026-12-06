@@ -78,6 +78,14 @@ export class SharedGenerationQueueCoordinator<TTask> {
     return this.nextIndex < this.tasks.length
   }
 
+  get hasLiveQueue(): boolean {
+    return Boolean(this.lease && this.workspace.isGenerationLeaseCurrent(this.lease))
+  }
+
+  get remainingTasks(): readonly TTask[] {
+    return this.hasLiveQueue ? this.tasks.slice(this.nextIndex) : []
+  }
+
   pause(): void {
     if (!this.lease) return
     this.pauseRequested = true
