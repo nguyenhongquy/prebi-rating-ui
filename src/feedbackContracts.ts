@@ -110,13 +110,12 @@ export function isUtcTimestamp(value: unknown): value is string {
   const parsed = new Date(value)
   if (!Number.isFinite(parsed.getTime())) return false
   const canonical = parsed.toISOString()
-  return value.endsWith('.000Z')
-    ? canonical === value
-    : canonical.replace(/\.\d{3}Z$/, 'Z') === value
+  return canonical === value || canonical.replace(/\.000Z$/, 'Z') === value
 }
 
 function isConfirmedAnalyticsReference(value: unknown): value is ConfirmedAnalyticsReference {
   return isRecord(value)
+    && canonicalJson(Object.keys(value).sort()) === canonicalJson(['confirmed_at', 'revision', 'state', 'type'])
     && value.type === 'analytics'
     && value.revision === 0
     && value.state === 'confirmed'
@@ -301,7 +300,7 @@ export function projectEditableFeedbackContent(artifact: FeedbackGenerationArtif
 
 export function validateEditableFeedbackContent(
   value: unknown,
-  artifact: FeedbackGenerationArtifact,
+  _artifact: FeedbackGenerationArtifact,
   confirmedAnalytics: Record<string, unknown>,
 ): EditableFeedbackContent {
   requireThat(isRecord(value) && isRecord(value.assessment) && isRecord(value.feedback),
@@ -314,26 +313,25 @@ export function validateEditableFeedbackContent(
     knownIds.add(segment.segment_id)
   }
 
-  const expected = new Map(artifact.output.assessment.component_assessments.map(item => [item.dimension_id, item.band]))
   const assessments = value.assessment.component_assessments
   requireThat(Array.isArray(assessments)
     && assessments.length === 3
     && new Set(assessments.map(item => isRecord(item) ? item.dimension_id : undefined)).size === 3,
-  'Editable assessment must preserve exactly the generated SW, UA and HA dimensions.')
+  'Editable assessment must contain exactly one SW, UA and HA dimension.')
   for (const assessment of assessments) {
     requireThat(isRecord(assessment)
       && (assessment.dimension_id === 'SW' || assessment.dimension_id === 'UA' || assessment.dimension_id === 'HA')
-      && expected.get(assessment.dimension_id) === assessment.band,
-    'Editable assessment cannot change generated dimensions or scores.')
+      && typeof assessment.band === 'number'
+      && Number.isFinite(assessment.band)
+      && assessment.band >= 0
+      && assessment.band <= 3
+      && Number.isInteger(assessment.band * 2),
+    'Editable assessment must use exactly one SW, UA and HA with finite half-step scores from 0 to 3.')
     requireThat(typeof assessment.justification === 'string', 'Editable justifications must be strings.')
     assertEvidenceIds(assessment.evidence_segment_ids, knownIds, 'Editable assessment evidence must be known and unique.')
     if (assessment.intermediate_score_explanation !== undefined && assessment.intermediate_score_explanation !== null) {
       requireThat(typeof assessment.intermediate_score_explanation === 'string',
         'Editable intermediate explanations must be strings or null.')
-    }
-    if (Number.isInteger(assessment.band)) {
-      requireThat(assessment.intermediate_score_explanation == null,
-        'Integer scores cannot have intermediate explanations.')
     }
   }
 

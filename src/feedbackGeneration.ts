@@ -1,4 +1,4 @@
-import { FeedbackApiError, generateFeedback, type FeedbackGenerationResult } from './feedbackApi'
+import { createFeedbackGenerationRequest, FeedbackApiError, generateFeedback, type FeedbackGenerationResult } from './feedbackApi'
 import {
   beginPairedFeedbackRequest,
   finishPairedFeedbackRequest,
@@ -13,7 +13,13 @@ import {
   G11Workspace,
   type PersistenceState,
 } from './g11Workspace'
-import { checkPendingGenerationSnapshot, persistGenerationSnapshot } from './generationLifecycle'
+import {
+  checkPendingGenerationSnapshot,
+  persistGenerationSnapshot,
+  SharedGenerationQueueCoordinator,
+  type GenerationQueueDecision,
+  type GenerationQueueResult,
+} from './generationLifecycle'
 import { canonicalJson } from './ratingValidation'
 import type { FeedbackCondition } from './feedbackContracts'
 
@@ -117,8 +123,26 @@ export function feedbackEligibility(
     || (session.feedback_attempt_ids?.length ?? 0) > 0)) {
     return { eligible: false, reason: 'Sitzungsverlauf und dauerhafte Analysesperre stimmen nicht überein.' }
   }
+  const confirmedAnalyticsReference = {
+    type: 'analytics' as const,
+    revision: 0 as const,
+    state: 'confirmed' as const,
+    confirmed_at: analytics.confirmed_at,
+  }
+  const preflight = (conditionsToCheck: FeedbackCondition[]) => {
+    try {
+      for (const condition of conditionsToCheck) {
+        createFeedbackGenerationRequest(condition, reviewed, confirmedAnalyticsReference)
+      }
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Die Feedbackanfrage ist für diese Reflexion nicht geeignet.'
+    }
+  }
   if (session.feedback === null) {
     if (analytics.locked_at) return { eligible: false, reason: 'Eine vorhandene Sperre ohne Paired-Feedback-Verlauf ist inkonsistent.' }
+    const preflightReason = preflight(conditions)
+    if (preflightReason) return { eligible: false, reason: preflightReason }
     return { eligible: true, conditions: [...conditions] }
   }
   if (session.feedback.format !== 'paired_document_generation') {
@@ -139,29 +163,47 @@ export function feedbackEligibility(
       ? 'Das Feedbackpaar ist vollständig; inkompatible Paare werden nicht erneut generiert.'
       : 'Für diese Reflexion gibt es derzeit keine fehlende Feedbackbedingung.' }
   }
+  const preflightReason = preflight(missing)
+  if (preflightReason) return { eligible: false, reason: preflightReason }
   return { eligible: true, conditions: missing }
 }
 
 export class PairedFeedbackGenerationCoordinator {
   private readonly generate: GenerationFunction
   private progress = initialProgress()
-  private lease: GenerationLease | undefined
+  private readonly lifecycle: SharedGenerationQueueCoordinator<FeedbackWorkItem>
   private requestContext: FeedbackRequestContext | undefined
   private dispatchPending = false
   private outcomePending = false
   private pendingSnapshot: ResearchSession | undefined
   private outcomeSnapshot: ResearchSession | undefined
-  private pauseRequested = false
-  private starting = false
-  private resuming = false
-  private blockedAttempt = false
-  private nextIndex = 0
 
   constructor(
     private readonly workspace: G11Workspace,
     private readonly options: CoordinatorOptions,
   ) {
     this.generate = options.generate ?? generateFeedback
+    this.lifecycle = new SharedGenerationQueueCoordinator(workspace, {
+      hasConsent: options.hasConsent,
+      isRunning: () => this.progress.running,
+      isPaused: () => this.progress.paused,
+      hasPendingAttempt: () => this.dispatchPending || this.outcomePending,
+      setRunning: running => this.update({ running, ...(running ? { paused: false } : {}) }),
+      setPaused: message => this.pauseQueue(message),
+      onSkip: (item, reason) => this.update({ exclusions: { ...this.progress.exclusions, [item.sessionId]: reason } }),
+      checkTask: (item, lease) => this.checkQueueTask(item, lease),
+      processTask: (item, lease) => this.processQueueTask(item, lease),
+      resumeAttempt: lease => this.resumePendingAttempt(lease),
+      validateResume: lease => this.validateResume(lease),
+      onComplete: () => this.update({
+        running: false,
+        paused: false,
+        currentSessionId: null,
+        currentCondition: null,
+        message: 'Die Paired-Feedbackwarteschlange wurde abgeschlossen.',
+      }),
+      onError: error => this.handleQueueError(error),
+    })
   }
 
   snapshot(): FeedbackGenerationProgress {
@@ -209,71 +251,15 @@ export class PairedFeedbackGenerationCoordinator {
   }
 
   pause(): void {
-    if (!this.lease) return
-    this.pauseRequested = true
-    if (!this.progress.running) {
-      this.update({ paused: true, message: 'Die Warteschlange ist angehalten. Die aktive Anfrage wird zuerst abgeschlossen.' })
-    }
+    this.lifecycle.pause()
   }
 
   async resume(): Promise<void> {
-    if (this.resuming) throw new Error('Die Feedbackwarteschlange wird bereits fortgesetzt.')
-    const lease = this.lease
-    if (!lease || !this.workspace.isGenerationLeaseCurrent(lease)) {
-      throw new Error('Die unterbrochene Feedbackwarteschlange gehört nicht mehr zum aktuellen Arbeitsbereich.')
-    }
-    if (this.progress.running) return
-    this.resuming = true
-    try {
-      if (!this.workspace.canEdit) throw new Error('Der Arbeitsbereich ist schreibgeschützt.')
-      const workspaceState = await this.workspacePersistenceState()
-      if (workspaceState !== 'saved') throw new Error('Speichern Sie zuerst alle nicht gespeicherten Arbeitsstände im Arbeitsbereich.')
-      if (this.outcomePending) {
-        await this.persistRetainedOutcome()
-        this.completePersistedOutcome()
-      }
-      if (this.dispatchPending && !this.options.hasConsent()) {
-        const context = this.requestContext
-        const snapshot = this.pendingSnapshot
-        if (!context || !snapshot) throw new Error('Der ausstehende Feedbackversuch konnte nicht sicher unterbrochen werden.')
-        await this.persistInterruptedBeforeDispatch(snapshot, context, 'consent_withdrawn')
-        return
-      }
-      if (this.nextIndex < this.progress.queueConditions.length && !this.options.hasConsent()) {
-        throw new Error('Erteilen Sie vor dem Fortsetzen erneut Ihre Zustimmung zur externen Verarbeitung.')
-      }
-      if (this.dispatchPending) {
-        const context = this.requestContext
-        const snapshot = this.pendingSnapshot
-        if (!context || !snapshot || !this.contextCurrent(context)) {
-          throw new Error('Der ausstehende Feedbackversuch gehört nicht mehr zum aktuellen Arbeitsbereich.')
-        }
-        const check = await this.checkPending(snapshot, context)
-        if (check !== 'current') throw new Error('Der ausstehende Feedbackversuch konnte nicht sicher fortgesetzt werden.')
-      }
-      if (!this.workspace.isGenerationLeaseCurrent(lease)) {
-        throw new Error('Die unterbrochene Feedbackwarteschlange gehört nicht mehr zum aktuellen Arbeitsbereich.')
-      }
-      this.pauseRequested = false
-      this.update({ paused: false, message: '' })
-      await this.runQueue()
-    } finally {
-      this.resuming = false
-    }
+    await this.lifecycle.resume()
   }
 
   private async startQueue(sessionIds: string[]): Promise<void> {
-    if (this.starting || this.lease || this.progress.running) throw new Error('Eine Generierungswarteschlange läuft bereits.')
-    this.starting = true
-    let lease: GenerationLease | undefined
-    let enteredRunQueue = false
-    try {
-      if (!this.workspace.canEdit) throw new Error('Der Arbeitsbereich ist schreibgeschützt.')
-      lease = this.workspace.beginGenerationLease()
-      this.lease = lease
-      if (await this.workspacePersistenceState() !== 'saved') {
-        throw new Error('Speichern Sie zuerst alle nicht gespeicherten Arbeitsstände im Arbeitsbereich.')
-      }
+    await this.lifecycle.startQueue(async () => {
       const uniqueIds = [...new Set(sessionIds)]
       const selected = new Set(uniqueIds)
       const ordered = orderResearchSessions(await this.workspace.listApplied()).filter(session => selected.has(session.session_id))
@@ -299,128 +285,125 @@ export class PairedFeedbackGenerationCoordinator {
         exclusions,
         message: queueConditions.length ? '' : 'Keine ausgewählten Reflexionen sind derzeit für Paired-Feedback generierungsfähig.',
       })
-      if (!queueConditions.length) {
-        this.workspace.finishGenerationLease(lease)
-        this.lease = undefined
-        return
-      }
-      if (await this.workspacePersistenceState() !== 'saved') {
-        throw new Error('Der Arbeitsbereich enthält nicht gespeicherte Änderungen.')
-      }
-      this.nextIndex = 0
-      this.pauseRequested = false
-      enteredRunQueue = true
-      await this.runQueue()
-    } catch (error) {
-      if (lease && this.lease === lease && !enteredRunQueue) {
-        this.workspace.finishGenerationLease(lease)
-        this.lease = undefined
-      }
-      throw error
-    } finally {
-      this.starting = false
+      return queueConditions
+    })
+  }
+
+  private async checkQueueTask(item: FeedbackWorkItem, lease: GenerationLease): Promise<GenerationQueueDecision> {
+    if (!this.workspace.isGenerationLeaseCurrent(lease)) {
+      return { action: 'stale', reason: 'Die Arbeitsbereichsberechtigung wurde geändert. Die wartenden Bedingungen wurden nicht übersprungen.' }
+    }
+    if (!this.options.hasConsent()) {
+      return { action: 'pause', reason: 'Die Zustimmung wurde widerrufen. Vor weiteren Anfragen ist eine ausdrückliche Fortsetzung erforderlich.' }
+    }
+    const workspaceState = await this.workspacePersistenceState()
+    if (workspaceState !== 'saved') {
+      return { action: 'pause', reason: 'Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Speichern Sie diese, bevor die Warteschlange fortgesetzt wird.' }
+    }
+    const session = await this.workspace.load(item.sessionId)
+    if (!session) return { action: 'skip', reason: 'Die Sitzung ist nicht mehr vorhanden.' }
+    const eligibility = feedbackEligibility(
+      session,
+      this.options.hasConsent(),
+      this.workspace.canEdit && this.workspace.isGenerationLeaseCurrent(lease),
+      this.workspace.persistenceState(item.sessionId),
+    )
+    if (eligibility.eligible && eligibility.conditions.includes(item.condition)) return { action: 'process' }
+    if (!this.workspace.isGenerationLeaseCurrent(lease)) {
+      return { action: 'stale', reason: 'Die Arbeitsbereichsberechtigung wurde geändert. Die wartenden Bedingungen wurden nicht übersprungen.' }
+    }
+    if (!this.options.hasConsent()) {
+      return { action: 'pause', reason: 'Die Zustimmung wurde widerrufen. Vor weiteren Anfragen ist eine ausdrückliche Fortsetzung erforderlich.' }
+    }
+    return {
+      action: 'skip',
+      reason: eligibility.eligible
+        ? `Die Bedingung ${item.condition} ist inzwischen nicht mehr fehlend.`
+        : eligibility.reason,
     }
   }
 
-  private async runQueue(): Promise<void> {
-    if (!this.lease || this.progress.running) return
-    const lease = this.lease
-    this.blockedAttempt = false
-    try {
-      this.update({ running: true, paused: false })
-      if (this.dispatchPending) {
-        const context = this.requestContext
-        const pending = this.pendingSnapshot
-        if (!context || !pending || !this.contextCurrent(context)) {
-          this.blockedAttempt = true
-          this.pauseQueue('Der ausstehende Feedbackversuch konnte nicht sicher wiederhergestellt werden.')
-          return
-        }
-        const result = await this.dispatchPendingRequest(pending, context)
-        if (!result) return
-        this.nextIndex++
-        if (this.progress.paused) return
+  private async processQueueTask(item: FeedbackWorkItem, lease: GenerationLease): Promise<GenerationQueueResult> {
+    const session = await this.workspace.load(item.sessionId)
+    if (!session) return 'completed'
+    if (!this.workspace.isGenerationLeaseCurrent(lease)) return 'stale'
+    return this.processCondition(session, item, lease)
+  }
+
+  private async validateResume(lease: GenerationLease): Promise<void> {
+    if (this.outcomePending) {
+      const context = this.requestContext
+      const outcome = this.outcomeSnapshot
+      const current = context ? await this.workspace.load(context.sessionId) : undefined
+      if (!context || !outcome || !current || !this.contextCurrent(context)
+        || (canonicalJson(current) !== canonicalJson(outcome)
+          && canonicalJson(current) !== canonicalJson(this.pendingSnapshot))
+        || this.workspace.persistenceState(context.sessionId) !== 'saved') {
+        throw new Error('Speichern Sie zuerst den exakten Feedbackausgang, bevor Sie die Warteschlange fortsetzen.')
       }
-      while (this.nextIndex < this.progress.queueConditions.length) {
-        if (this.pauseRequested) {
-          this.pauseQueue('Die Warteschlange wurde angehalten. Zum Fortsetzen ist eine ausdrückliche Aktion erforderlich.')
-          return
-        }
-        if (!this.workspace.isGenerationLeaseCurrent(lease)) {
-          this.blockedAttempt = true
-          this.pauseQueue('Die Arbeitsbereichsberechtigung wurde geändert. Die wartenden Bedingungen wurden nicht übersprungen.')
-          return
-        }
-        if (!this.options.hasConsent()) {
-          this.pauseQueue('Die Zustimmung wurde widerrufen. Vor weiteren Anfragen ist eine ausdrückliche Fortsetzung erforderlich.')
-          return
-        }
-        if (await this.workspacePersistenceState() !== 'saved') {
-          this.pauseQueue('Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Speichern Sie diese, bevor die Warteschlange fortgesetzt wird.')
-          return
-        }
-        const item = this.progress.queueConditions[this.nextIndex]
-        const session = await this.workspace.load(item.sessionId)
-        if (!session) {
-          this.update({ exclusions: { ...this.progress.exclusions, [item.sessionId]: 'Die Sitzung ist nicht mehr vorhanden.' } })
-          this.nextIndex++
-          continue
-        }
-        const eligibility = feedbackEligibility(
-          session,
-          this.options.hasConsent(),
-          this.workspace.canEdit && this.workspace.isGenerationLeaseCurrent(lease),
-          this.workspace.persistenceState(item.sessionId),
-        )
-        if (!eligibility.eligible || !eligibility.conditions.includes(item.condition)) {
-          if (!this.options.hasConsent()) {
-            this.pauseQueue('Die Zustimmung wurde widerrufen. Vor weiteren Anfragen ist eine ausdrückliche Fortsetzung erforderlich.')
-            return
-          }
-          if (!this.workspace.isGenerationLeaseCurrent(lease)) {
-            this.blockedAttempt = true
-            this.pauseQueue('Die Arbeitsbereichsberechtigung wurde geändert. Die wartenden Bedingungen wurden nicht übersprungen.')
-            return
-          }
-          this.update({
-            exclusions: {
-              ...this.progress.exclusions,
-              [item.sessionId]: eligibility.eligible
-                ? `Die Bedingung ${item.condition} ist inzwischen nicht mehr fehlend.`
-                : eligibility.reason,
-            },
-          })
-          this.nextIndex++
-          continue
-        }
-        const completed = await this.processCondition(session, item, lease)
-        if (!completed || this.blockedAttempt || !this.workspace.isGenerationLeaseCurrent(lease)) return
-        this.nextIndex++
-        if (this.progress.paused) return
-      }
-      this.workspace.finishGenerationLease(lease)
-      this.lease = undefined
-      this.update({
-        running: false,
-        paused: false,
-        currentSessionId: null,
-        currentCondition: null,
-        message: 'Die Paired-Feedbackwarteschlange wurde abgeschlossen.',
-      })
-    } catch (error) {
-      if (this.dispatchPending || this.outcomePending) {
-        this.pauseQueue('Der aktuelle Feedbackversuch bleibt für eine ausdrückliche Wiederaufnahme erhalten.')
-      } else {
-        if (this.requestContext) this.workspace.finishFeedbackRequestContext(this.requestContext)
-        this.requestContext = undefined
-        this.workspace.finishGenerationLease(lease)
-        this.lease = undefined
-        this.update({ paused: false, currentSessionId: null, currentCondition: null })
-      }
-      throw error
-    } finally {
-      if (this.progress.running) this.update({ running: false })
     }
+    if (!this.dispatchPending && !this.outcomePending && this.lifecycle.hasRemainingTasks && !this.options.hasConsent()) {
+      throw new Error('Erteilen Sie vor dem Fortsetzen erneut Ihre Zustimmung zur externen Verarbeitung.')
+    }
+    if (this.dispatchPending && this.options.hasConsent()) {
+      const context = this.requestContext
+      const snapshot = this.pendingSnapshot
+      if (!context || !snapshot || !this.contextCurrent(context)) {
+        throw new Error('Der ausstehende Feedbackversuch gehört nicht mehr zum aktuellen Arbeitsbereich.')
+      }
+      const check = await this.checkPending(snapshot, context)
+      if (check !== 'current') throw new Error('Der ausstehende Feedbackversuch konnte nicht sicher fortgesetzt werden.')
+    }
+    if (!this.workspace.isGenerationLeaseCurrent(lease)) {
+      throw new Error('Die unterbrochene Feedbackwarteschlange gehört nicht mehr zum aktuellen Arbeitsbereich.')
+    }
+  }
+
+  private async resumePendingAttempt(lease: GenerationLease): Promise<GenerationQueueResult> {
+    if (this.outcomePending) {
+      try {
+        await this.persistRetainedOutcome()
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'Speichern fehlgeschlagen.'
+        this.pauseQueue(`Speichern Sie zuerst den exakten Feedbackausgang, bevor Sie die Warteschlange fortsetzen. ${detail}`)
+        return 'pause'
+      }
+      this.completePersistedOutcome()
+      return this.progress.paused ? 'completed_paused' : 'completed'
+    }
+    const context = this.requestContext
+    const pending = this.pendingSnapshot
+    if (!context || !pending || !this.contextCurrent(context)
+      || !this.workspace.isGenerationLeaseCurrent(lease)) {
+      this.invalidateRequestContext(context)
+      this.pauseQueue('Der ausstehende Feedbackversuch konnte nicht sicher wiederhergestellt werden.')
+      return 'stale'
+    }
+    if (!this.options.hasConsent()) {
+      return this.persistInterruptedBeforeDispatch(pending, context, 'consent_withdrawn')
+    }
+    return this.dispatchPendingRequest(pending, context)
+  }
+
+  private handleQueueError(error: unknown): void {
+    if (this.dispatchPending || this.outcomePending) {
+      this.pauseQueue('Der aktuelle Feedbackversuch bleibt für eine ausdrückliche Wiederaufnahme erhalten.')
+      return
+    }
+    if (this.requestContext) this.workspace.finishFeedbackRequestContext(this.requestContext)
+    this.requestContext = undefined
+    this.update({ paused: false, currentSessionId: null, currentCondition: null })
+    if (error instanceof Error) this.update({ message: error.message })
+  }
+
+  private invalidateRequestContext(context?: FeedbackRequestContext): void {
+    if (context) this.workspace.finishFeedbackRequestContext(context)
+    if (context && this.requestContext?.token !== context.token) return
+    this.requestContext = undefined
+    this.dispatchPending = false
+    this.outcomePending = false
+    this.pendingSnapshot = undefined
+    this.outcomeSnapshot = undefined
   }
 
   private async checkPending(snapshot: ResearchSession, context: FeedbackRequestContext) {
@@ -442,7 +425,7 @@ export class PairedFeedbackGenerationCoordinator {
     session: ResearchSession,
     item: FeedbackWorkItem,
     lease: GenerationLease,
-  ): Promise<boolean> {
+  ): Promise<GenerationQueueResult> {
     const attemptId = crypto.randomUUID()
     const context = this.workspace.beginFeedbackRequestContext(lease, session.session_id, attemptId, item.condition)
     this.requestContext = context
@@ -456,9 +439,7 @@ export class PairedFeedbackGenerationCoordinator {
       })
       pending = beginPairedFeedbackRequest(session, item.condition, attemptId)
     } catch (error) {
-      this.workspace.finishFeedbackRequestContext(context)
-      this.requestContext = undefined
-      this.dispatchPending = false
+      this.invalidateRequestContext(context)
       throw error
     }
     this.pendingSnapshot = pending
@@ -467,7 +448,7 @@ export class PairedFeedbackGenerationCoordinator {
     } catch (error) {
       this.pauseAfterPersistenceFailure(session.session_id, item.condition, error,
         'Die ausstehende Feedbackanfrage konnte nicht gespeichert werden. Es wurde keine externe Anfrage gesendet.')
-      return false
+      return 'pause'
     }
     return this.dispatchPendingRequest(pending, context)
   }
@@ -475,26 +456,26 @@ export class PairedFeedbackGenerationCoordinator {
   private async dispatchPendingRequest(
     pending: ResearchSession,
     context: FeedbackRequestContext,
-  ): Promise<boolean> {
+  ): Promise<GenerationQueueResult> {
     const check = await this.checkPending(pending, context)
     if (check === 'consent_withdrawn') {
       return this.persistInterruptedBeforeDispatch(pending, context, 'consent_withdrawn')
     }
     if (check === 'unsaved') {
       this.pauseQueue('Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Es wurde keine externe Anfrage gesendet.')
-      return false
+      return 'pause'
     }
     if (check !== 'current') {
-      this.blockedAttempt = true
+      this.invalidateRequestContext(context)
       this.pauseQueue('Der gespeicherte Feedbackversuch gehört nicht mehr zum aktuellen Anfragekontext. Es wurde nichts gesendet.')
-      return false
+      return 'stale'
     }
     const source = pending.analytics?.reviewed
     const confirmedAt = pending.analytics?.confirmed_at
     if (!isRecord(source) || !confirmedAt || source.document_text !== pending.prepared_text) {
-      this.blockedAttempt = true
+      this.invalidateRequestContext(context)
       this.pauseQueue('Die bestätigte Analyse stimmt nicht mit dem gesperrten Anfragekontext überein.')
-      return false
+      return 'stale'
     }
 
     this.dispatchPending = false
@@ -514,9 +495,9 @@ export class PairedFeedbackGenerationCoordinator {
         || latest.feedback.conditions[context.condition].request.attempt_id !== context.attemptId
         || latest.feedback.conditions[context.condition].request.state !== 'pending'
         || canonicalJson(latest) !== canonicalJson(pending)) {
-        this.blockedAttempt = true
+        this.invalidateRequestContext(context)
         this.pauseQueue('Der Feedbackausgang gehört nicht mehr zum aktuellen Versuch und wurde nicht angewendet.')
-        return false
+        return 'stale'
       }
       if (!this.options.hasConsent()) {
         outcome = finishPairedFeedbackRequest(
@@ -539,7 +520,11 @@ export class PairedFeedbackGenerationCoordinator {
         outcomeMessage = `Feedbackbedingung ${context.condition} für ${latest.reflection_label} wurde gespeichert.`
       }
     } catch (error) {
-      if (!this.workspace.isFeedbackRequestContextCurrent(context)) return false
+      if (!this.workspace.isFeedbackRequestContextCurrent(context)) {
+        this.invalidateRequestContext(context)
+        this.pauseQueue('Die Arbeitsbereichsberechtigung wurde geändert. Der Feedbackausgang wurde nicht angewendet.')
+        return 'stale'
+      }
       const apiError = error instanceof FeedbackApiError
         ? error
         : new FeedbackApiError('unknown_error', 'pause', 'Ein unerwarteter Fehler hat die Feedbackwarteschlange angehalten.')
@@ -548,9 +533,9 @@ export class PairedFeedbackGenerationCoordinator {
         || latest.feedback.conditions[context.condition].request.attempt_id !== context.attemptId
         || latest.feedback.conditions[context.condition].request.state !== 'pending'
         || canonicalJson(latest) !== canonicalJson(pending)) {
-        this.blockedAttempt = true
+        this.invalidateRequestContext(context)
         this.pauseQueue('Der Feedbackausgang gehört nicht mehr zum aktuellen Versuch und wurde nicht angewendet.')
-        return false
+        return 'stale'
       }
       outcome = finishPairedFeedbackRequest(
         latest,
@@ -567,37 +552,32 @@ export class PairedFeedbackGenerationCoordinator {
 
     this.outcomePending = true
     this.outcomeSnapshot = outcome
-    if (await this.workspacePersistenceState() !== 'saved') {
-      this.pauseAfterPersistenceFailure(context.sessionId, context.condition, new Error('Workspace persistence is not ready.'),
-        'Das Feedbackergebnis wurde sicher im Arbeitsspeicher behalten und wartet auf die Speicherung.')
-      return false
-    }
     try {
       await persistGenerationSnapshot(this.workspace, outcome)
     } catch (error) {
       this.pauseAfterPersistenceFailure(context.sessionId, context.condition, error,
         'Das vollständige Feedbackergebnis konnte nicht gespeichert werden. Die Anfrage wird nicht wiederholt.')
-      return false
+      return 'pause'
     }
     this.finishPersistedRequest(context, outcome)
     if (pauseAfterOutcome) {
-      this.pauseRequested = true
       this.update({ paused: true, message: outcomeMessage, currentSessionId: null, currentCondition: null })
+      return 'completed_paused'
     } else {
       this.update({ message: outcomeMessage })
     }
-    return true
+    return 'completed'
   }
 
   private async persistInterruptedBeforeDispatch(
     pending: ResearchSession,
     context: FeedbackRequestContext,
     category: string,
-  ): Promise<boolean> {
+  ): Promise<GenerationQueueResult> {
     if (!this.workspace.isFeedbackRequestContextCurrent(context)) {
-      this.blockedAttempt = true
+      this.invalidateRequestContext(context)
       this.pauseQueue('Die Arbeitsbereichsberechtigung wurde geändert. Es wurde nichts gesendet.')
-      return false
+      return 'stale'
     }
     const outcome = finishPairedFeedbackRequest(
       pending, context.condition, context.attemptId, 'interrupted', new Date().toISOString(), undefined, category,
@@ -610,17 +590,16 @@ export class PairedFeedbackGenerationCoordinator {
     } catch (error) {
       this.pauseAfterPersistenceFailure(context.sessionId, context.condition, error,
         'Die nicht gesendete Feedbackanfrage konnte nicht als unterbrochen gespeichert werden.')
-      return false
+      return 'pause'
     }
     this.finishPersistedRequest(context, outcome)
-    this.pauseRequested = true
     this.update({
       paused: true,
       currentSessionId: null,
       currentCondition: null,
       message: 'Die Zustimmung wurde widerrufen. Es wurde keine externe Anfrage gesendet.',
     })
-    return true
+    return 'completed_paused'
   }
 
   private async persistRetainedOutcome(): Promise<void> {
@@ -675,11 +654,9 @@ export class PairedFeedbackGenerationCoordinator {
     const snapshot = this.outcomeSnapshot
     if (!context || !snapshot) return
     this.finishPersistedRequest(context, snapshot)
-    this.nextIndex++
   }
 
   private pauseQueue(message: string): void {
-    this.pauseRequested = true
     this.update({ paused: true, message, currentSessionId: null, currentCondition: null })
   }
 
@@ -689,7 +666,6 @@ export class PairedFeedbackGenerationCoordinator {
     error: unknown,
     detail: string,
   ): void {
-    this.pauseRequested = true
     this.update({
       paused: true,
       currentSessionId: sessionId,

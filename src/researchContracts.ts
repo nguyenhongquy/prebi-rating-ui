@@ -30,7 +30,6 @@ import researchSessionSchema12 from '../schemas/g1.1/research-session-1.2.0.sche
 import workspaceExportSchema12 from '../schemas/g1.1/workspace-export-1.2.0.schema.json'
 import {
   compareFeedbackPair,
-  isHistoricalFeedbackArtifact,
   validateFeedbackArtifact,
   validateConfirmedAnalyticsReference,
   type ConfirmedAnalyticsReference,
@@ -544,42 +543,86 @@ function validateFeedbackState(session: ResearchSession): void {
         confirmed_at: session.analytics.confirmed_at,
       })
       const sessionAttempts = new Set<string>()
-      const eventAttempts = new Map<string, { condition: FeedbackCondition; requested: boolean; outcome?: string }>()
+      const eventAttempts = new Map<string, {
+        condition: FeedbackCondition
+        requested?: ResearchEvent
+        outcome?: ResearchEvent
+      }>()
       for (const event of session.events) {
-        if (!event.type.startsWith('feedback_') || !isRecord(event.details) || event.details.condition === undefined) continue
+        if (!['feedback_requested', 'feedback_succeeded', 'feedback_failed', 'feedback_interrupted'].includes(event.type)) continue
+        requireThat(isRecord(event.details), 'Paired feedback attempt events require details.')
         const condition = event.details.condition
         const attemptId = event.details.attempt_id
-        if (condition !== 'G1' && condition !== 'G1.1') continue
-        if (typeof attemptId !== 'string') continue
+        requireThat(condition === 'G1' || condition === 'G1.1', 'Paired feedback attempt events require a condition.')
+        requireThat(typeof attemptId === 'string' && ATTEMPT_ID.test(attemptId),
+          'Paired feedback attempt events require a valid attempt identifier.')
         const key = `${condition}:${attemptId}`
-        const entry = eventAttempts.get(key) ?? { condition, requested: false }
-        if (event.type === 'feedback_requested') entry.requested = true
-        else if (['feedback_succeeded', 'feedback_failed', 'feedback_interrupted'].includes(event.type)) entry.outcome = event.type
+        const entry = eventAttempts.get(key) ?? { condition }
+        if (event.type === 'feedback_requested') {
+          requireThat(!entry.requested && !entry.outcome, 'A feedback attempt can have only one request event before its outcome.')
+          entry.requested = event
+        } else {
+          requireThat(entry.requested && !entry.outcome && event.sequence > entry.requested.sequence,
+            'A feedback outcome must occur once and after its matching request.')
+          entry.outcome = event
+        }
         eventAttempts.set(key, entry)
       }
+      let pendingCount = 0
+      let firstRequest: ResearchEvent | undefined
       for (const condition of ['G1', 'G1.1'] as const) {
         const state = feedback.conditions[condition]
         requireThat(Array.isArray(state.attempt_ids), `Paired ${condition} attempt history is invalid.`)
-        for (const attemptId of state.attempt_ids) {
+        for (const [index, attemptId] of state.attempt_ids.entries()) {
           requireThat(ATTEMPT_ID.test(attemptId) && !sessionAttempts.has(attemptId),
             'Feedback attempt identifiers must be valid and unique across conditions.')
           sessionAttempts.add(attemptId)
-          const event = eventAttempts.get(`${condition}:${attemptId}`)
-          requireThat(event?.requested, `Paired ${condition} attempt history is missing its request event.`)
+          const events = eventAttempts.get(`${condition}:${attemptId}`)
+          requireThat(events?.requested, `Paired ${condition} attempt history is missing its request event.`)
+          const eventReference = isRecord(events.requested.details)
+            ? events.requested.details.confirmed_analytics_reference
+            : undefined
+          requireThat(canonicalJson(validateConfirmedAnalyticsReference(eventReference)) === canonicalJson(reference),
+            `Paired ${condition} request event does not use the exact locked analytics reference.`)
+          requireThat(state.request.attempt_id !== attemptId || state.request.started_at === events.requested.timestamp,
+            `Paired ${condition} current request start time must match its request event.`)
+          if (!firstRequest || events.requested.sequence < firstRequest.sequence) firstRequest = events.requested
+          const terminalEvents = events.outcome ? 1 : 0
+          if (index > 0) {
+            const previousEvents = eventAttempts.get(`${condition}:${state.attempt_ids[index - 1]}`)
+            requireThat(previousEvents?.outcome
+              && previousEvents.outcome.sequence < events.requested.sequence,
+            `Paired ${condition} attempts must have ordered, terminal histories.`)
+          }
+          if (index < state.attempt_ids.length - 1) {
+            requireThat(terminalEvents === 1,
+              `A superseded paired ${condition} attempt must have exactly one terminal event.`)
+          }
         }
         const request = state.request
         if (request.state === 'idle') {
           requireThat(request.attempt_id === null && state.attempt_ids.length === 0 && state.original === null,
             `Idle paired ${condition} state cannot have attempts or an artifact.`)
         } else {
-          requireThat(request.attempt_id !== null && state.attempt_ids.includes(request.attempt_id),
-            `Paired ${condition} request attempt is missing from its history.`)
+          requireThat(request.attempt_id !== null
+            && state.attempt_ids.at(-1) === request.attempt_id,
+          `Paired ${condition} current request must match its latest attempt.`)
           const currentAttempt = eventAttempts.get(`${condition}:${request.attempt_id}`)
           requireThat(currentAttempt?.requested
             && (request.state === 'pending'
               ? currentAttempt.outcome === undefined
-              : currentAttempt.outcome === `feedback_${request.state}`),
+              : currentAttempt.outcome?.type === `feedback_${request.state}`),
           `Paired ${condition} request state does not match its event history.`)
+          if (request.state !== 'pending') {
+            requireThat(currentAttempt?.outcome?.timestamp === request.finished_at,
+              `Paired ${condition} terminal time must match its outcome event.`)
+            if (request.state === 'failed') {
+              const details = currentAttempt?.outcome?.details
+              requireThat(isRecord(details) && details.safe_error_category === request.safe_error_category,
+                `Paired ${condition} failure category must match its outcome event.`)
+            }
+          }
+          if (request.state === 'pending') pendingCount++
         }
         if (request.state === 'pending') {
           requireThat(state.original === null, `Pending paired ${condition} request cannot already have an artifact.`)
@@ -598,6 +641,11 @@ function validateFeedbackState(session: ResearchSession): void {
           })
         }
       }
+      requireThat(pendingCount <= 1, 'Only one paired feedback condition may be pending.')
+      requireThat(eventAttempts.size === sessionAttempts.size,
+        'Paired feedback events cannot be orphaned from condition attempt histories.')
+      requireThat(firstRequest && session.analytics.locked_at === firstRequest.timestamp,
+        'The permanent analytics lock must match the first legitimate paired request.')
       const comparison = compareFeedbackPair(feedback.conditions.G1.original, feedback.conditions['G1.1'].original)
       requireThat(session.stage === (comparison.comparable ? 'feedback_review' : 'analytics_confirmed'),
         'Paired feedback stage must follow derived complete-pair comparability.')
@@ -731,14 +779,7 @@ export function migrateResearchSession(value: unknown): ResearchSession {
   const feedback = version11.feedback
     ? {
         ...version11.feedback,
-        format: isHistoricalFeedbackArtifact(version11.feedback.original)
-          && version11.feedback_request?.state === 'succeeded'
-          && version11.feedback_request.attempt_id !== null
-          && version11.events.some(event => event.type === 'feedback_succeeded'
-            && isRecord(event.details)
-            && event.details.attempt_id === version11.feedback_request?.attempt_id)
-          ? 'document_generation' as const
-          : 'legacy' as const,
+        format: version11.feedback.format === 'document_generation' ? 'document_generation' as const : 'legacy' as const,
       }
     : null
   return parseResearchSession({
@@ -805,12 +846,30 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
     if (previous.analytics.confirmed_at) {
       requireThat(next.analytics.confirmed_at === previous.analytics.confirmed_at,
         'Analytics confirmation is immutable.')
+      requireThat(canonicalJson(previous.analytics.reviewed) === canonicalJson(next.analytics.reviewed),
+        'Confirmed reviewed analytics are immutable.')
     }
     if (previous.analytics.locked_at) {
       requireThat(next.analytics.locked_at === previous.analytics.locked_at
         && canonicalJson(previous.analytics.reviewed) === canonicalJson(next.analytics.reviewed),
       'Locked confirmed analytics cannot be changed or unlocked.')
     }
+  }
+  if (!previous.analytics?.locked_at && next.analytics?.locked_at) {
+    const firstRequest = next.events.find(event => event.type === 'feedback_requested')
+    const newRequestEvents = next.events.slice(previous.events.length)
+    const details = firstRequest?.details
+    const matchingPending = next.feedback?.format === 'paired_document_generation'
+      ? Object.values(next.feedback.conditions).some(condition =>
+        condition.request.state === 'pending' && condition.request.attempt_id === (isRecord(details) ? details.attempt_id : undefined))
+      : next.feedback_request?.state === 'pending'
+        && next.feedback_request.attempt_id === (isRecord(details) ? details.attempt_id : undefined)
+    requireThat(previous.analytics?.confirmed_at
+      && firstRequest
+      && newRequestEvents.includes(firstRequest)
+      && firstRequest.timestamp === next.analytics.locked_at
+      && matchingPending,
+    'The permanent analytics lock must be established by the first legitimate pending feedback request.')
   }
   const priorFeedback = previous.feedback
   const nextFeedback = next.feedback
@@ -827,9 +886,8 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
       }
     }
   } else if (priorFeedback) {
-    requireThat(nextFeedback && nextFeedback.format === priorFeedback.format
-      && canonicalJson(priorFeedback.original) === canonicalJson(nextFeedback.original),
-    'Historical feedback format and original artifact are immutable.')
+    requireThat(nextFeedback && canonicalJson(priorFeedback) === canonicalJson(nextFeedback),
+      'Historical feedback records are read-only during ordinary session updates.')
   } else {
     requireThat(!(nextFeedback && (nextFeedback.format === 'legacy' || nextFeedback.format === 'document_generation')),
       'Historical feedback cannot be introduced through an ordinary session update.')
@@ -1259,81 +1317,33 @@ export function pairedFeedbackComparison(session: ResearchSession) {
   return compareFeedbackPair(session.feedback.conditions.G1.original, session.feedback.conditions['G1.1'].original)
 }
 
-export function recordFeedbackRevision(session: ResearchSession, feedback: unknown, trigger: FeedbackRevisionTrigger, timestamp = new Date().toISOString(), revision?: number): ResearchSession {
+export function recordFeedbackRevision(
+  session: ResearchSession,
+  _feedback: unknown,
+  _trigger: FeedbackRevisionTrigger,
+  _timestamp = new Date().toISOString(),
+  _revision?: number,
+): ResearchSession {
   requireThat(session.stage === 'feedback_review', 'Feedback revisions are only allowed during feedback review.')
   requireThat(session.feedback, 'Feedback is required before recording revisions.')
-  const container = structuredClone(session.feedback!)
-  const revisions = container.revisions ?? []
-  const nextRevision = revision ?? (revisions.reduce((maximum, item) => Math.max(maximum, item.revision), 0) + 1)
-  requireThat(revisions.every(item => item.revision !== nextRevision), 'Feedback revision number already exists.')
-  const last = revisions.at(-1)?.feedback ?? container.original
-  if (JSON.stringify(last) === JSON.stringify(feedback)) {
-    container.draft = structuredClone(feedback)
-    return parseResearchSession({ ...session, feedback: container })
-  }
-  revisions.push({ revision: nextRevision, timestamp, trigger, feedback })
-  container.revisions = revisions
-  container.draft = structuredClone(feedback)
-  return nextSession(session, {
-    feedback: container,
-    events: appendEvent(session, 'feedback_revision_recorded', timestamp, { feedback_revision: nextRevision, trigger }),
-  }, timestamp)
+  throw new Error('Feedback editing and revision history are downstream work; stored feedback is read-only in WP5.')
 }
 
-export function approveFeedback(session: ResearchSession, revision: number, timestamp = new Date().toISOString()): ResearchSession {
+export function approveFeedback(session: ResearchSession, _revision: number, _timestamp = new Date().toISOString()): ResearchSession {
   requireThat(session.stage === 'feedback_review', 'Feedback approval is not allowed from this source stage.')
   requireThat(session.feedback, 'Feedback is required for approval.')
-  let working = structuredClone(session)
-  if (working.feedback?.draft !== null && working.feedback?.draft !== undefined) {
-    const baseline = working.feedback.revisions?.at(-1)?.feedback ?? working.feedback.original
-    if (JSON.stringify(baseline) !== JSON.stringify(working.feedback.draft)) {
-      working = recordFeedbackRevision(working, working.feedback.draft, 'approved', timestamp)
-    }
-  }
-  const revisions = working.feedback!.revisions ?? []
-  const latest = revisions.reduce((maximum, item) => Math.max(maximum, item.revision), 0)
-  requireThat(revision >= 0, 'Approved feedback revision is invalid.')
-  const feedback = structuredClone(working.feedback!)
-  feedback.approval = { timestamp, feedback_revision: latest }
-  feedback.rejection = null
-  return nextSession(working, {
-    feedback,
-    stage: 'approved',
-    events: appendEvent(working, 'feedback_approved', timestamp, { feedback_revision: latest }),
-  }, timestamp)
+  throw new Error('Feedback approval is downstream work; stored feedback is read-only in WP5.')
 }
 
-const reasonCodeByLabel: Record<RejectionReason, RejectionReasonCode> = {
-  'Inhaltlich fehlerhaft': 'CONTENT_ERROR',
-  'Unzureichender Bezug zur Reflexion': 'REFLECTION_REFERENCE',
-  'Pädagogisch nicht angemessen': 'PEDAGOGICAL_FIT',
-  'Zu allgemein oder wenig hilfreich': 'TOO_GENERAL',
-  'Zu hoher Überarbeitungsaufwand': 'REVISION_EFFORT',
-  'Sonstiges': 'OTHER',
-}
-
-export function rejectFeedback(session: ResearchSession, reasons: RejectionReason[], timestamp = new Date().toISOString(), explanation?: string): ResearchSession {
+export function rejectFeedback(
+  session: ResearchSession,
+  _reasons: RejectionReason[],
+  _timestamp = new Date().toISOString(),
+  _explanation?: string,
+): ResearchSession {
   requireThat(session.stage === 'feedback_review', 'Feedback rejection is not allowed from this source stage.')
   requireThat(session.feedback, 'Feedback is required for rejection.')
-  requireThat(reasons.length > 0, 'At least one rejection reason is required.')
-  requireThat(new Set(reasons).size === reasons.length, 'Rejection reasons must be unique.')
-  requireThat(!reasons.includes('Sonstiges') || !!explanation?.trim(), 'An explanation is required when Sonstiges is selected.')
-  let working = structuredClone(session)
-  if (working.feedback?.draft !== null && working.feedback?.draft !== undefined) {
-    const baseline = working.feedback.revisions?.at(-1)?.feedback ?? working.feedback.original
-    if (JSON.stringify(baseline) !== JSON.stringify(working.feedback.draft)) {
-      working = recordFeedbackRevision(working, working.feedback.draft, 'rejected', timestamp)
-    }
-  }
-  const latest = (working.feedback!.revisions ?? []).reduce((maximum, item) => Math.max(maximum, item.revision), 0)
-  const feedback = structuredClone(working.feedback!)
-  feedback.rejection = { timestamp, reasons, reason_codes: reasons.map(reason => reasonCodeByLabel[reason]), feedback_revision: latest, ...(explanation !== undefined ? { explanation } : {}) }
-  feedback.approval = null
-  return nextSession(working, {
-    feedback,
-    stage: 'feedback_rejected',
-    events: appendEvent(working, 'feedback_rejected', timestamp, { feedback_revision: latest }),
-  }, timestamp)
+  throw new Error('Feedback rejection is downstream work; stored feedback is read-only in WP5.')
 }
 
 export function recordEvaluation(

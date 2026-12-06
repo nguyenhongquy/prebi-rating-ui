@@ -82,6 +82,34 @@ test('paired artifact semantic validation binds condition, source, UTC timestamp
 
   assert.equal(contracts.isUtcTimestamp('2026-02-29T10:00:00Z'), false)
   assert.equal(contracts.isUtcTimestamp('2026-12-01T10:00:00.000Z'), true)
+  for (const timestamp of [
+    '2026-12-01T10:00:00Z',
+    '2026-12-01T10:00:00.000Z',
+    '2026-12-01T10:00:00.001Z',
+    '2026-12-01T10:00:00.123Z',
+    '2026-12-01T10:00:00.999Z',
+  ]) assert.equal(contracts.isUtcTimestamp(timestamp), true, timestamp)
+  for (const timestamp of [
+    '2026-02-29T10:00:00.001Z',
+    '2026-12-01T25:00:00Z',
+    '2026-12-01T10:00:00.12Z',
+    '2026-12-01T10:00:00.1234Z',
+    '2026-12-01T10:00:00.001+00:00',
+  ]) assert.equal(contracts.isUtcTimestamp(timestamp), false, timestamp)
+  assert.throws(() => contracts.validateConfirmedAnalyticsReference({
+    type: 'analytics',
+    revision: 0,
+    state: 'confirmed',
+    confirmed_at: '2026-12-01T10:00:00.001Z',
+    extra: true,
+  }), /invalid/)
+  const timestampedReference = contracts.validateConfirmedAnalyticsReference({
+    type: 'analytics',
+    revision: 0,
+    state: 'confirmed',
+    confirmed_at: '2026-12-01T10:00:00.123Z',
+  })
+  assert.equal(timestampedReference.confirmed_at, '2026-12-01T10:00:00.123Z')
 })
 
 test('condition prompt composition and generated-output semantics fail closed', () => {
@@ -121,9 +149,10 @@ test('condition prompt composition and generated-output semantics fail closed', 
   assert.equal(contracts.getFeedbackArtifactValidator('1.1.0')(fakeProviderRun), true)
 })
 
-test('editable projection is independent and permits incomplete drafts without changing generated scores', () => {
+test('editable projection is independent and accepts manual score changes without changing generated originals', () => {
   const session = createConfirmedSession()
   const artifact = createArtifact(session, 'G1')
+  const generatedOriginal = structuredClone(artifact)
   const draft = contracts.projectEditableFeedbackContent(artifact)
   assert.notEqual(draft, artifact.output)
   assert.notEqual(draft.assessment, artifact.output.assessment)
@@ -135,12 +164,47 @@ test('editable projection is independent and permits incomplete drafts without c
   draft.feedback = { strengths: [], weaknesses: [], suggestions: [] }
 
   assert.deepEqual(contracts.validateEditableFeedbackContent(draft, artifact, session.analytics.reviewed), draft)
-  assert.notEqual(artifact.output.assessment.component_assessments[0].justification, '')
-  assert.notEqual(artifact.output.assessment.component_assessments[0].evidence_segment_ids.length, 0)
+  const manualEvidence = structuredClone(draft)
+  manualEvidence.assessment.component_assessments[0].evidence_segment_ids = ['s1']
+  manualEvidence.assessment.component_assessments[0].intermediate_score_explanation = null
+  assert.deepEqual(
+    contracts.validateEditableFeedbackContent(manualEvidence, artifact, session.analytics.reviewed),
+    manualEvidence,
+  )
+  for (const evidenceIds of [['unknown-segment'], ['s1', 's1']]) {
+    const invalidEvidence = structuredClone(manualEvidence)
+    invalidEvidence.assessment.component_assessments[0].evidence_segment_ids = evidenceIds
+    assert.throws(() => contracts.validateEditableFeedbackContent(invalidEvidence, artifact, session.analytics.reviewed), /known and unique/)
+  }
+  const manualScores = structuredClone(draft)
+  const scores = [0, 0.5, 1, 1.5, 2, 2.5, 3]
+  for (const score of scores) {
+    manualScores.assessment.component_assessments[0].band = score
+    manualScores.assessment.component_assessments[0].intermediate_score_explanation = 'Retained explanation'
+    assert.deepEqual(
+      contracts.validateEditableFeedbackContent(manualScores, artifact, session.analytics.reviewed).assessment.component_assessments[0].band,
+      score,
+    )
+  }
+  assert.deepEqual(artifact, generatedOriginal)
 
-  const changedScore = structuredClone(draft)
-  changedScore.assessment.component_assessments[0].band = 2
-  assert.throws(() => contracts.validateEditableFeedbackContent(changedScore, artifact, session.analytics.reviewed), /cannot change/)
+  for (const score of [-0.5, 3.5, 1.25, Number.NaN, Number.POSITIVE_INFINITY, '1']) {
+    const invalid = structuredClone(draft)
+    invalid.assessment.component_assessments[0].band = score
+    assert.throws(() => contracts.validateEditableFeedbackContent(invalid, artifact, session.analytics.reviewed), /half-step scores/)
+  }
+  const missingDimension = structuredClone(draft)
+  missingDimension.assessment.component_assessments.pop()
+  assert.throws(() => contracts.validateEditableFeedbackContent(missingDimension, artifact, session.analytics.reviewed), /exactly one SW/)
+  const duplicateDimension = structuredClone(draft)
+  duplicateDimension.assessment.component_assessments[0].dimension_id = duplicateDimension.assessment.component_assessments[1].dimension_id
+  assert.throws(() => contracts.validateEditableFeedbackContent(duplicateDimension, artifact, session.analytics.reviewed), /exactly one SW/)
+  const unsupportedDimension = structuredClone(draft)
+  unsupportedDimension.assessment.component_assessments[0].dimension_id = 'OTHER'
+  assert.throws(() => contracts.validateEditableFeedbackContent(unsupportedDimension, artifact, session.analytics.reviewed), /exactly one SW/)
+  const invalidExplanation = structuredClone(draft)
+  invalidExplanation.assessment.component_assessments[0].intermediate_score_explanation = 3
+  assert.throws(() => contracts.validateEditableFeedbackContent(invalidExplanation, artifact, session.analytics.reviewed), /strings or null/)
 })
 
 test('pair comparison ignores condition-specific rendered hashes and timestamps but detects mismatched shared configuration', () => {
@@ -168,4 +232,19 @@ test('pair comparison ignores condition-specific rendered hashes and timestamps 
   const sameRun = structuredClone(pair['G1.1'])
   sameRun.provenance.run_id = pair.G1.provenance.run_id
   assert.ok(contracts.compareFeedbackPair(pair.G1, sameRun).reasons.includes('run_id_collision'))
+
+  const configurationMismatches = [
+    provenance => { provenance.model_name = 'different-model' },
+    provenance => { provenance.generation_parameters.fixture_mode = 'different-parameters' },
+    provenance => { provenance.rubric_id = 'different-rubric' },
+    provenance => { provenance.rubric_version = 'different-version' },
+    provenance => { provenance.rubric_artifact_sha256 = 'f'.repeat(64) },
+    provenance => { provenance.pipeline_version = 'different-pipeline' },
+    provenance => { provenance.backend_commit = 'c'.repeat(40) },
+  ]
+  for (const change of configurationMismatches) {
+    const changed = structuredClone(pair['G1.1'])
+    change(changed.provenance)
+    assert.ok(contracts.compareFeedbackPair(pair.G1, changed).reasons.includes('configuration_mismatch'))
+  }
 })

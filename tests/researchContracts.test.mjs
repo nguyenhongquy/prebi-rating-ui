@@ -717,19 +717,24 @@ test('Correction: failed or interrupted feedback requests keep analytics locked'
   assert.strictEqual(session.feedback_request.state, 'interrupted')
 })
 
-test('Correction: revision snapshot suppression and approval references', () => {
+test('Correction: historical feedback drafts and revisions cannot change through ordinary updates', () => {
   let session = createValidSession({
     stage: 'feedback_review',
     analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
     feedback: { original: { text: 'original' }, draft: { text: 'draft' }, revisions: [] },
   })
-  session = domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now)
-  assert.strictEqual(session.feedback.revisions.length, 1)
-  const unchanged = domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now)
-  assert.strictEqual(unchanged.feedback.revisions.length, 1)
-  session = domain.approveFeedback(session, 1, now)
-  assert.strictEqual(session.stage, 'approved')
-  assert.strictEqual(session.feedback.approval.feedback_revision, 1)
+  const draftChanged = structuredClone(session)
+  draftChanged.feedback.draft.text = 'changed'
+  draftChanged.revision++
+  assert.throws(() => domain.assertResearchSessionTransition(session, draftChanged), /Historical feedback records are read-only/)
+
+  const revisionAdded = structuredClone(session)
+  revisionAdded.feedback.revisions.push({ revision: 1, timestamp: now, trigger: 'field_blur', feedback: { text: 'changed' } })
+  revisionAdded.revision++
+  assert.throws(() => domain.assertResearchSessionTransition(session, revisionAdded), /Historical feedback records are read-only/)
+  assert.throws(() => domain.recordFeedbackRevision(session, { text: 'changed' }, 'field_blur', now), /read-only in WP5/)
+  assert.throws(() => domain.approveFeedback(session, 1, now), /read-only in WP5/)
+  assert.throws(() => domain.rejectFeedback(session, ['Inhaltlich fehlerhaft'], now), /read-only in WP5/)
 })
 
 test('Lifecycle: confirmation preserves existing reviewed analytics and edit history', () => {
@@ -831,35 +836,42 @@ test('Lifecycle: successful analytics and feedback requests cannot start again',
   assert.throws(() => domain.beginFeedbackRequest(feedback, 'feedback-success-2', now), /already succeeded/)
 })
 
-test('Lifecycle: approval captures outstanding draft and references latest revision', () => {
+test('Correction: approval cannot mutate a historical feedback container', () => {
   const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
-  let session = createValidSession({
+  const session = createValidSession({
     stage: 'feedback_review',
     reflection_id: original.document_id,
     prepared_text: original.original_text,
     analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' },
     feedback: { original: { text: 'original' }, draft: { text: 'changed draft' }, revisions: [] },
   })
-  session = domain.approveFeedback(session, 0, now)
-  assert.strictEqual(session.feedback.approval.feedback_revision, 1)
-  assert.strictEqual(session.feedback.revisions.length, 1)
-  assert.strictEqual(session.events.at(-1).details.feedback_revision, 1)
-  domain.parseResearchSession(session)
+  const approved = structuredClone(session)
+  approved.stage = 'approved'
+  approved.feedback.approval = { timestamp: now, feedback_revision: 0 }
+  approved.revision++
+  assert.throws(() => domain.assertResearchSessionTransition(session, approved), /Historical feedback records are read-only/)
+  assert.throws(() => domain.approveFeedback(session, 0, now), /read-only in WP5/)
 })
 
-test('Lifecycle: rejection captures outstanding draft and references latest revision', () => {
+test('Correction: rejection cannot mutate a historical feedback container', () => {
   const original = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-reflection-analytics-original.json', import.meta.url), 'utf8'))
-  let session = createValidSession({
+  const session = createValidSession({
     stage: 'feedback_review',
     reflection_id: original.document_id,
     prepared_text: original.original_text,
     analytics: { original, confirmed_at: now, source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98', source_schema_version: '1.0.0', source_model_version: '0.2.0' },
     feedback: { original: { text: 'original' }, draft: { text: 'rejected draft' }, revisions: [] },
   })
-  session = domain.rejectFeedback(session, ['Inhaltlich fehlerhaft'], now)
-  assert.strictEqual(session.feedback.rejection.feedback_revision, 1)
-  assert.strictEqual(session.events.at(-1).details.feedback_revision, 1)
-  domain.parseResearchSession(session)
+  const rejected = structuredClone(session)
+  rejected.stage = 'feedback_rejected'
+  rejected.feedback.rejection = {
+    timestamp: now,
+    reasons: ['Inhaltlich fehlerhaft'],
+    feedback_revision: 0,
+  }
+  rejected.revision++
+  assert.throws(() => domain.assertResearchSessionTransition(session, rejected), /Historical feedback records are read-only/)
+  assert.throws(() => domain.rejectFeedback(session, ['Inhaltlich fehlerhaft'], now), /read-only in WP5/)
 })
 
 test('Lifecycle: terminal sessions reject evaluation mutation', () => {
@@ -875,15 +887,14 @@ test('Lifecycle: terminal sessions reject evaluation mutation', () => {
   }, now), /Terminal/)
 })
 
-test('Correction: Sonstiges rejection requires explanation and exposes reason code', () => {
+test('Correction: WP5 does not expose a feedback rejection transition', () => {
   const session = createValidSession({
     stage: 'feedback_review',
     analytics: { original: {}, confirmed_at: now, source_schema_version: '1.0.0', source_model_version: 'v1' },
     feedback: { original: {} },
   })
-  assert.throws(() => domain.rejectFeedback(session, ['Sonstiges'], now), /explanation/)
-  const rejected = domain.rejectFeedback(session, ['Sonstiges'], now, 'Neuer Grund')
-  assert.strictEqual(rejected.feedback.rejection.reason_codes[0], 'OTHER')
+  assert.throws(() => domain.rejectFeedback(session, ['Sonstiges'], now), /read-only in WP5/)
+  assert.throws(() => domain.rejectFeedback(session, ['Inhaltlich fehlerhaft'], now), /read-only in WP5/)
 })
 
 test('Correction: analytics document identity and prepared text are enforced', () => {
@@ -1052,6 +1063,12 @@ test('WP1 migrates historical examples without inventing research activity', () 
   const workspaceExample = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export-1.1.0.json', import.meta.url), 'utf8'))
   domain.parseResearchSession(sessionExample)
   domain.parseWorkspaceExport(workspaceExample)
+  const historicalFeedback = structuredClone(sessionExample)
+  const historicalFeedbackOriginal = structuredClone(historicalFeedback.feedback)
+  const migratedFeedback = domain.migrateResearchSession(historicalFeedback)
+  assert.equal(migratedFeedback.feedback.format, 'legacy')
+  assert.deepEqual(migratedFeedback.feedback.original, historicalFeedbackOriginal.original)
+  assert.deepEqual(historicalFeedback.feedback, historicalFeedbackOriginal)
   const { bundle_position: _position, ...missingPosition } = sessionExample
   assert.throws(() => domain.parseResearchSession(missingPosition), /Invalid research session/)
   const missingProvenance = structuredClone(sessionExample)
