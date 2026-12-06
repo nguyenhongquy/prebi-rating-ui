@@ -400,7 +400,12 @@ export class G11Workspace {
   }
 
   async listApplied(): Promise<ResearchSession[]> {
-    const sessions = new Map<string, ResearchSession>((await this.list()).map(session => [session.session_id, session]))
+    return (await this.listSnapshot()).applied
+  }
+
+  async listSnapshot(): Promise<{ applied: ResearchSession[]; persisted: ResearchSession[] }> {
+    const persisted = await this.list()
+    const sessions = new Map<string, ResearchSession>(persisted.map(session => [session.session_id, session]))
     for (const [sessionId, snapshot] of this.appliedSnapshots) {
       const stored = sessions.get(sessionId)
       if (!stored || snapshot.revision > stored.revision) sessions.set(sessionId, snapshot)
@@ -408,7 +413,7 @@ export class G11Workspace {
         throw new Error('Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten.')
       }
     }
-    return orderResearchSessions([...sessions.values()])
+    return { applied: orderResearchSessions([...sessions.values()]), persisted }
   }
 
   async load(sessionId: string): Promise<ResearchSession | undefined> {
@@ -675,12 +680,13 @@ export class G11Workspace {
 export type WorkspaceRefreshSnapshot = {
   metadata: WorkspaceMetadata | undefined
   sessions: ResearchSession[]
+  persistedSessions: ResearchSession[]
   selectedSessionId: string | null
   selectedSession: ResearchSession | null
 }
 
 export function createWorkspaceRefreshCoordinator(
-  workspace: Pick<G11Workspace, 'metadata' | 'listApplied' | 'load'>,
+  workspace: Pick<G11Workspace, 'metadata' | 'listSnapshot' | 'load'>,
 ) {
   let intendedSelection: string | null | undefined
   let selectionVersion = 0
@@ -692,11 +698,16 @@ export function createWorkspaceRefreshCoordinator(
     refreshVersion++
   }
 
+  function invalidate() {
+    refreshVersion++
+  }
+
   return {
     get intendedSelection() {
       return intendedSelection
     },
     setIntendedSelection,
+    invalidate,
     async refresh(explicitSelection?: string | null): Promise<WorkspaceRefreshSnapshot | null> {
       if (explicitSelection !== undefined && explicitSelection !== intendedSelection) {
         setIntendedSelection(explicitSelection)
@@ -710,10 +721,10 @@ export function createWorkspaceRefreshCoordinator(
       const metadata = await workspace.metadata()
       if (!isCurrent()) return null
       if (!metadata) {
-        return { metadata: undefined, sessions: [], selectedSessionId: null, selectedSession: null }
+        return { metadata: undefined, sessions: [], persistedSessions: [], selectedSessionId: null, selectedSession: null }
       }
 
-      const sessions = await workspace.listApplied()
+      const { applied: sessions, persisted: persistedSessions } = await workspace.listSnapshot()
       if (!isCurrent()) return null
       const selectedSessionId = requestSelection === undefined ? metadata.selected_session_id : requestSelection
       const selectedSession = selectedSessionId
@@ -722,7 +733,7 @@ export function createWorkspaceRefreshCoordinator(
       if (!isCurrent()) return null
 
       if (intendedSelection === undefined) intendedSelection = selectedSessionId
-      return { metadata, sessions, selectedSessionId, selectedSession }
+      return { metadata, sessions, persistedSessions, selectedSessionId, selectedSession }
     },
     clearIntendedSelection() {
       setIntendedSelection(undefined)

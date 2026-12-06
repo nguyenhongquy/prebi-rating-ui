@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import test, { afterEach } from 'node:test'
+import { createArtifact, createConfirmedSession, now } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
 const modulePath = process.env.PREBI_G11_WORKSPACE_MODULE
@@ -75,6 +76,7 @@ require.cache[compiledLocalModule] = {
 }
 const { G11Workspace, createAutosaver, createLatestRequestGuard, createWorkspaceRefreshCoordinator, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
+const { createFeedbackPairPresentation } = require(process.env.PREBI_FEEDBACK_GENERATION_PRESENTATION_MODULE)
 const { completeAnalyticsReview, createAnalyticsReviewEvaluation } = require(process.env.PREBI_ANALYTICS_REVIEW_COMPLETION_MODULE)
 const { applyAnalyticsReviewDraft, applyCorrectionDraftToWorkspace, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
 const { AnalyticsGenerationCoordinator } = require(process.env.PREBI_ANALYTICS_GENERATION_MODULE)
@@ -181,6 +183,30 @@ function delayNextRead(key) {
   queued.push({ started: markStarted, promise })
   readGates.set(key, queued)
   return { started, release }
+}
+
+function partialFeedbackPair(session) {
+  const pendingG1 = contracts.beginPairedFeedbackRequest(session, 'G1', 'refresh-g1-attempt', now)
+  const completedG1 = contracts.finishPairedFeedbackRequest(
+    pendingG1,
+    'G1',
+    'refresh-g1-attempt',
+    'succeeded',
+    now,
+    createArtifact(session, 'G1'),
+    undefined,
+    'b'.repeat(40),
+  )
+  const pendingG11 = contracts.beginPairedFeedbackRequest(completedG1, 'G1.1', 'refresh-g11-attempt', now)
+  return contracts.finishPairedFeedbackRequest(
+    pendingG11,
+    'G1.1',
+    'refresh-g11-attempt',
+    'failed',
+    now,
+    undefined,
+    'provider_failure',
+  )
 }
 
 test('persists 20 independent M3 sessions and duplicate bundle imports preserve them', async () => {
@@ -418,7 +444,7 @@ test('WP5 apply serializes duplicate actions and excludes selection or replaceme
   assert.equal((await workspace.load(reviewable.session_id)).analytics.reviewed.segments[0].edit_history.length, 1)
 })
 
-test('WP5 explicit intended selection survives a newer background generation refresh', async () => {
+test('newer explicit selection rejects an older refresh that resolves afterward', async () => {
   const workspace = await newWorkspace()
   const { session: sessionA } = await workspace.importBundle(bundle(41), crypto.randomUUID())
   const { session: sessionB } = await workspace.importBundle(bundle(42), crypto.randomUUID())
@@ -427,30 +453,146 @@ test('WP5 explicit intended selection survives a newer background generation ref
   refreshCoordinator.setIntendedSelection(sessionA.session_id)
   assert.equal((await refreshCoordinator.refresh()).selectedSession.session_id, sessionA.session_id)
 
+  const sessionAKey = `g1.1::session::${sessionA.session_id}`
+  const olderLoad = delayNextRead(sessionAKey)
+  const olderRefresh = refreshCoordinator.refresh()
+  await olderLoad.started
+
   refreshCoordinator.setIntendedSelection(sessionB.session_id)
   await workspace.select(sessionB.session_id)
-  const sessionBKey = `g1.1::session::${sessionB.session_id}`
-  const explicitLoad = delayNextRead(sessionBKey)
-  const explicitRefresh = refreshCoordinator.refresh()
-  await explicitLoad.started
+  const newerSnapshot = await refreshCoordinator.refresh()
+  olderLoad.release()
+  const staleSnapshot = await olderRefresh
 
-  const backgroundLoad = delayNextRead(sessionBKey)
-  const backgroundRefresh = refreshCoordinator.refresh()
-  await backgroundLoad.started
-  backgroundLoad.release()
-  const backgroundSnapshot = await backgroundRefresh
-  explicitLoad.release()
-  const explicitSnapshot = await explicitRefresh
-
-  assert.equal(backgroundSnapshot.selectedSessionId, sessionB.session_id)
-  assert.equal(backgroundSnapshot.selectedSession.session_id, sessionB.session_id)
-  assert.equal(backgroundSnapshot.selectedSession.reflection_id, sessionB.reflection_id)
-  assert.equal(explicitSnapshot, null)
+  assert.equal(newerSnapshot.selectedSessionId, sessionB.session_id)
+  assert.equal(newerSnapshot.selectedSession.session_id, sessionB.session_id)
+  assert.equal(newerSnapshot.selectedSession.reflection_id, sessionB.reflection_id)
+  assert.ok(newerSnapshot.persistedSessions.some(session => session.session_id === sessionB.session_id))
+  assert.equal(staleSnapshot, null)
   assert.equal(refreshCoordinator.intendedSelection, sessionB.session_id)
 
   const displayedSnapshot = await refreshCoordinator.refresh()
   assert.equal(displayedSnapshot.selectedSession.session_id, sessionB.session_id)
   assert.equal(displayedSnapshot.selectedSession.prepared_text, sessionB.prepared_text)
+})
+
+test('refresh publication rejects an older persisted read after an exact save and preserves durable readiness', async () => {
+  const workspace = await newWorkspace()
+  const session = createConfirmedSession()
+  const partial = partialFeedbackPair(session)
+  const pendingRetry = contracts.beginPairedFeedbackRequest(partial, 'G1.1', 'refresh-retry-attempt', now)
+  const complete = contracts.finishPairedFeedbackRequest(
+    pendingRetry,
+    'G1.1',
+    'refresh-retry-attempt',
+    'succeeded',
+    now,
+    createArtifact(session, 'G1.1'),
+    undefined,
+    'b'.repeat(40),
+  )
+  const sessionKey = `g1.1::session::${session.session_id}`
+  entries.set(sessionKey, structuredClone(partial))
+  const metadata = await workspace.metadata()
+  entries.set('g1.1::workspace', { ...metadata, selected_session_id: session.session_id })
+
+  writeFailure = new Error('SENTINEL_RETRY_STORAGE_FAILURE')
+  await assert.rejects(workspace.save(complete), /SENTINEL_RETRY_STORAGE_FAILURE/)
+  writeFailure = null
+
+  const current = await workspace.load(session.session_id)
+  const beforeRetry = await workspace.list()
+  const progress = {
+    running: false,
+    paused: false,
+    selectedSessionIds: [],
+    queueSessionIds: [],
+    queueConditions: [],
+    currentSessionId: null,
+    currentCondition: null,
+    outcomes: [],
+    exclusions: {},
+    message: '',
+  }
+  const unsavedPresentation = createFeedbackPairPresentation(
+    current,
+    beforeRetry.find(item => item.session_id === session.session_id),
+    workspace.persistenceState(session.session_id),
+    progress,
+  )
+  assert.equal(unsavedPresentation.state, 'unsaved')
+  assert.equal(unsavedPresentation.ready, false)
+
+  let markPersistedReadStarted
+  let releasePersistedRead
+  const persistedReadStarted = new Promise(resolve => { markPersistedReadStarted = resolve })
+  const persistedReadGate = new Promise(resolve => { releasePersistedRead = resolve })
+  let delayFirstPersistedRead = true
+  const refreshCoordinator = createWorkspaceRefreshCoordinator({
+    metadata: () => workspace.metadata(),
+    load: sessionId => workspace.load(sessionId),
+    listSnapshot: async () => {
+      const snapshot = await workspace.listSnapshot()
+      if (delayFirstPersistedRead) {
+        delayFirstPersistedRead = false
+        markPersistedReadStarted()
+        await persistedReadGate
+      }
+      return snapshot
+    },
+  })
+  let publishedSnapshot
+  const publishRefresh = async () => {
+    const snapshot = await refreshCoordinator.refresh()
+    if (snapshot) publishedSnapshot = snapshot
+    return snapshot
+  }
+
+  const olderRefresh = publishRefresh()
+  await persistedReadStarted
+  await workspace.retry(session.session_id)
+
+  const newerSnapshot = await publishRefresh()
+  assert.ok(newerSnapshot)
+  const durablePresentation = createFeedbackPairPresentation(
+    newerSnapshot.selectedSession,
+    newerSnapshot.persistedSessions.find(item => item.session_id === session.session_id),
+    workspace.persistenceState(session.session_id),
+    progress,
+  )
+  assert.equal(durablePresentation.state, 'ready')
+  assert.equal(durablePresentation.ready, true)
+  assert.equal(publishedSnapshot, newerSnapshot)
+
+  releasePersistedRead()
+  assert.equal(await olderRefresh, null)
+  assert.equal(publishedSnapshot, newerSnapshot)
+  assert.equal(publishedSnapshot.persistedSessions[0].feedback.conditions['G1.1'].request.state, 'succeeded')
+})
+
+test('workspace transition invalidation prevents an in-flight refresh from publishing', async () => {
+  const workspace = await newWorkspace()
+  let markPersistedReadStarted
+  let releasePersistedRead
+  const persistedReadStarted = new Promise(resolve => { markPersistedReadStarted = resolve })
+  const persistedReadGate = new Promise(resolve => { releasePersistedRead = resolve })
+  const refreshCoordinator = createWorkspaceRefreshCoordinator({
+    metadata: () => workspace.metadata(),
+    load: sessionId => workspace.load(sessionId),
+    listSnapshot: async () => {
+      const snapshot = await workspace.listSnapshot()
+      markPersistedReadStarted()
+      await persistedReadGate
+      return snapshot
+    },
+  })
+
+  const refresh = refreshCoordinator.refresh()
+  await persistedReadStarted
+  refreshCoordinator.invalidate()
+  releasePersistedRead()
+
+  assert.equal(await refresh, null)
 })
 
 test('WP5 latest-request guard ignores older refreshes that complete last', async () => {

@@ -37,14 +37,37 @@ function createStorage(sessions) {
     ...sessions.map(session => [`${prefix}session::${session.session_id}`, structuredClone(session)]),
   ])
   let failWriteWhen
+  let failWriteError
+  let failListError
+  let failReadWhen
+  let readsBeforeFailure = 0
+  let failReadError
   const storage = {
     entries,
-    failNextWrite(predicate) { failWriteWhen = predicate },
-    async readSession(key) { return structuredClone(entries.get(key)) },
+    failNextWrite(predicate, error = new Error('Synthetic quota failure')) {
+      failWriteWhen = predicate
+      failWriteError = error
+    },
+    failNextList(error) { failListError = error },
+    failReadAfter(predicate, skippedReads, error) {
+      failReadWhen = predicate
+      readsBeforeFailure = skippedReads
+      failReadError = error
+    },
+    async readSession(key) {
+      if (failReadWhen?.(key)) {
+        if (readsBeforeFailure > 0) readsBeforeFailure--
+        else {
+          failReadWhen = undefined
+          throw failReadError
+        }
+      }
+      return structuredClone(entries.get(key))
+    },
     async writeSession(key, value) {
       if (failWriteWhen?.(key, value)) {
         failWriteWhen = undefined
-        throw new Error('Synthetic quota failure')
+        throw failWriteError
       }
       entries.set(key, structuredClone(value))
     },
@@ -52,6 +75,11 @@ function createStorage(sessions) {
       for (const entry of replacements) entries.set(entry.key, structuredClone(entry.value))
     },
     async listSessions(keyPrefix) {
+      if (failListError) {
+        const error = failListError
+        failListError = undefined
+        throw error
+      }
       return [...entries]
         .filter(([key]) => key.startsWith(keyPrefix))
         .map(([key, value]) => ({ key, value: structuredClone(value) }))
@@ -200,6 +228,25 @@ test('feedback queue ownership excludes stale work and another task lease', asyn
   await analyticsExecution
 })
 
+test('unexpected storage failures never enter feedback progress or rejected action messages', async () => {
+  const session = createConfirmedSession()
+  const { workspace, storage } = await setupWorkspace([session])
+  const calls = []
+  const service = coordinator(workspace, makeGenerator([session], calls))
+  const sentinel = 'SENTINEL_LOCAL_STORAGE_PATH'
+  storage.failNextList(new Error(sentinel))
+
+  await assert.rejects(service.startIndividual(session.session_id), error => {
+    assert.doesNotMatch(error.message, new RegExp(sentinel))
+    return true
+  })
+
+  assert.doesNotMatch(service.snapshot().message, new RegExp(sentinel))
+  assert.match(service.snapshot().message, /unerwarteter Fehler/)
+  assert.equal(calls.length, 0)
+  assert.equal(workspace.generationActive, false)
+})
+
 test('paired eligibility and domain transition reject unsupported or historically locked inputs', () => {
   const session = createConfirmedSession()
   assert.deepEqual(feedbackEligibility(session, true, true, 'saved'), { eligible: true, conditions: ['G1', 'G1.1'] })
@@ -221,6 +268,28 @@ test('paired eligibility and domain transition reject unsupported or historicall
   historical.feedback = { format: 'document_generation', original: { document_id: session.reflection_id } }
   assert.equal(feedbackEligibility(historical, true, true, 'saved').eligible, false)
   assert.throws(() => contracts.beginPairedFeedbackRequest(historical, 'G1', 'historical-attempt', now), /Historical single-generation/)
+})
+
+test('unexpected feedback preflight exceptions produce a fixed eligibility reason', () => {
+  const session = createConfirmedSession()
+  let documentTextReads = 0
+  const reviewed = new Proxy(session.analytics.reviewed, {
+    get(target, property, receiver) {
+      if (property === 'document_text' && ++documentTextReads === 3) {
+        throw new Error('SENTINEL_PREFLIGHT_DETAILS')
+      }
+      return Reflect.get(target, property, receiver)
+    },
+  })
+
+  const eligibility = feedbackEligibility({
+    ...session,
+    analytics: { ...session.analytics, reviewed },
+  }, true, true, 'saved')
+
+  assert.equal(eligibility.eligible, false)
+  assert.match(eligibility.reason, /nicht sicher vorbereitet/)
+  assert.doesNotMatch(eligibility.reason, /SENTINEL_PREFLIGHT_DETAILS/)
 })
 
 test('paired history binds request events, exact analytics references, and the permanent lock', () => {
@@ -395,11 +464,13 @@ test('pending-save failure sends no request; exact save retry then explicit resu
   const calls = []
   const service = coordinator(workspace, makeGenerator([session], calls))
   storage.failNextWrite((_key, value) => value.feedback?.format === 'paired_document_generation'
-    && value.feedback.conditions.G1.request.state === 'pending')
+    && value.feedback.conditions.G1.request.state === 'pending', new Error('SENTINEL_PENDING_SAVE'))
 
   await service.startIndividual(session.session_id)
   assert.equal(calls.length, 0)
   assert.equal(service.snapshot().paused, true)
+  assert.doesNotMatch(service.snapshot().message, /SENTINEL_PENDING_SAVE/)
+  assert.match(service.snapshot().message, /exakt diesen Stand erneut/)
   const pending = await workspace.load(session.session_id)
   assert.equal(service.currentAttemptId, pending.feedback.conditions.G1.request.attempt_id)
   await workspace.retry(session.session_id)
@@ -481,11 +552,20 @@ test('outcome-save failure retries the exact outcome without redispatch or dupli
   const calls = []
   const service = coordinator(workspace, makeGenerator([session], calls))
   storage.failNextWrite((_key, value) => value.feedback?.format === 'paired_document_generation'
-    && value.feedback.conditions.G1.request.state === 'succeeded')
+    && value.feedback.conditions.G1.request.state === 'succeeded', new Error('SENTINEL_OUTCOME_SAVE'))
 
   await service.startIndividual(session.session_id)
   assert.equal(calls.filter(call => call.condition === 'G1').length, 1)
   assert.equal(service.snapshot().paused, true)
+  assert.doesNotMatch(service.snapshot().message, /SENTINEL_OUTCOME_SAVE/)
+  assert.match(service.snapshot().message, /Die Anfrage wird nicht wiederholt/)
+  await workspace.retry(session.session_id)
+  const sessionKey = `${prefix}session::${session.session_id}`
+  storage.failReadAfter(key => key === sessionKey, 1, new Error('SENTINEL_RESUME_SAVE'))
+  await service.resume()
+  assert.doesNotMatch(service.snapshot().message, /SENTINEL_RESUME_SAVE/)
+  assert.match(service.snapshot().message, /exakten Feedbackausgang erneut/)
+  assert.equal(calls.filter(call => call.condition === 'G1').length, 1)
   await workspace.retry(session.session_id)
   await service.resume()
   assert.equal(calls.filter(call => call.condition === 'G1').length, 1)

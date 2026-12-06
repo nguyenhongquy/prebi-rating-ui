@@ -79,12 +79,31 @@ const initialProgress = (): FeedbackGenerationProgress => ({
 })
 
 const conditions: FeedbackCondition[] = ['G1', 'G1.1']
+const unexpectedFeedbackQueueError = 'Ein unerwarteter Fehler hat die Feedbackwarteschlange angehalten. Prüfen Sie den Speicherstatus, bevor Sie sie ausdrücklich fortsetzen.'
+const controlledFeedbackQueueErrors = new Set([
+  'Eine Generierungswarteschlange läuft bereits.',
+  'Der Arbeitsbereich ist schreibgeschützt.',
+  'Speichern Sie zuerst alle nicht gespeicherten Arbeitsstände im Arbeitsbereich.',
+  'Die Generierungswarteschlange wird bereits fortgesetzt.',
+  'Die unterbrochene Warteschlange gehört nicht mehr zum aktuellen Arbeitsbereich.',
+  'Speichern Sie zuerst den exakten Feedbackausgang, bevor Sie die Warteschlange fortsetzen.',
+  'Erteilen Sie vor dem Fortsetzen erneut Ihre Zustimmung zur externen Verarbeitung.',
+  'Der ausstehende Feedbackversuch gehört nicht mehr zum aktuellen Arbeitsbereich.',
+  'Der ausstehende Feedbackversuch konnte nicht sicher fortgesetzt werden.',
+  'Die unterbrochene Feedbackwarteschlange gehört nicht mehr zum aktuellen Arbeitsbereich.',
+])
+
+function safeFeedbackQueueError(error: unknown): string {
+  if (error instanceof FeedbackApiError) return error.message
+  if (error instanceof Error && controlledFeedbackQueueErrors.has(error.message)) return error.message
+  return unexpectedFeedbackQueueError
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
-export function feedbackEligibility(
+function evaluateFeedbackEligibility(
   session: ResearchSession,
   consent: boolean,
   writable: boolean,
@@ -138,7 +157,9 @@ export function feedbackEligibility(
       }
       return null
     } catch (error) {
-      return error instanceof Error ? error.message : 'Die Feedbackanfrage ist für diese Reflexion nicht geeignet.'
+      return error instanceof FeedbackApiError
+        ? error.message
+        : 'Die Feedbackanfrage konnte nicht sicher vorbereitet werden. Prüfen Sie die bestätigte Analyse.'
     }
   }
   if (session.feedback === null) {
@@ -170,9 +191,26 @@ export function feedbackEligibility(
   return { eligible: true, conditions: missing }
 }
 
+export function feedbackEligibility(
+  session: ResearchSession,
+  consent: boolean,
+  writable: boolean,
+  persistenceState: PersistenceState,
+): FeedbackEligibility {
+  try {
+    return evaluateFeedbackEligibility(session, consent, writable, persistenceState)
+  } catch {
+    return {
+      eligible: false,
+      reason: 'Die Feedbackberechtigung konnte nicht sicher geprüft werden. Prüfen Sie die bestätigte Analyse.',
+    }
+  }
+}
+
 export class PairedFeedbackGenerationCoordinator {
   private readonly generate: GenerationFunction
   private progress = initialProgress()
+  private handledQueueError: unknown
   private readonly lifecycle: SharedGenerationQueueCoordinator<FeedbackWorkItem>
   private requestContext: FeedbackRequestContext | undefined
   private dispatchPending = false
@@ -204,7 +242,10 @@ export class PairedFeedbackGenerationCoordinator {
         currentCondition: null,
         message: 'Die Paired-Feedbackwarteschlange wurde abgeschlossen.',
       }),
-      onError: error => this.handleQueueError(error),
+      onError: error => {
+        this.handledQueueError = error
+        this.handleQueueError(error)
+      },
     })
   }
 
@@ -265,11 +306,11 @@ export class PairedFeedbackGenerationCoordinator {
   }
 
   async resume(): Promise<void> {
-    await this.lifecycle.resume()
+    await this.runQueueAction(() => this.lifecycle.resume())
   }
 
   private async startQueue(sessionIds: string[]): Promise<void> {
-    await this.lifecycle.startQueue(async () => {
+    await this.runQueueAction(() => this.lifecycle.startQueue(async () => {
       const uniqueIds = [...new Set(sessionIds)]
       const selected = new Set(uniqueIds)
       const ordered = orderResearchSessions(await this.workspace.listApplied()).filter(session => selected.has(session.session_id))
@@ -297,7 +338,19 @@ export class PairedFeedbackGenerationCoordinator {
         message: queueConditions.length ? '' : 'Keine ausgewählten Reflexionen sind derzeit für Paired-Feedback generierungsfähig.',
       })
       return queueConditions
-    })
+    }))
+  }
+
+  private async runQueueAction(action: () => Promise<void>): Promise<void> {
+    this.handledQueueError = undefined
+    try {
+      await action()
+    } catch (error) {
+      if (this.handledQueueError !== error) this.handleQueueError(error)
+      throw new Error(this.progress.message || safeFeedbackQueueError(error))
+    } finally {
+      this.handledQueueError = undefined
+    }
   }
 
   private async checkQueueTask(item: FeedbackWorkItem, lease: GenerationLease): Promise<GenerationQueueDecision> {
@@ -374,9 +427,8 @@ export class PairedFeedbackGenerationCoordinator {
     if (this.outcomePending) {
       try {
         await this.persistRetainedOutcome()
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : 'Speichern fehlgeschlagen.'
-        this.pauseQueue(`Speichern Sie zuerst den exakten Feedbackausgang, bevor Sie die Warteschlange fortsetzen. ${detail}`)
+      } catch {
+          this.pauseQueue('Speichern Sie den exakten Feedbackausgang erneut, bevor Sie die Warteschlange ausdrücklich fortsetzen.')
         return 'pause'
       }
       this.completePersistedOutcome()
@@ -397,14 +449,22 @@ export class PairedFeedbackGenerationCoordinator {
   }
 
   private handleQueueError(error: unknown): void {
-    if (this.dispatchPending || this.outcomePending) {
+    if (this.outcomePending) {
+      this.pauseQueue('Speichern Sie den exakten Feedbackausgang erneut, bevor Sie die Warteschlange ausdrücklich fortsetzen.')
+      return
+    }
+    if (this.dispatchPending) {
       this.pauseQueue('Der aktuelle Feedbackversuch bleibt für eine ausdrückliche Wiederaufnahme erhalten.')
       return
     }
     if (this.requestContext) this.workspace.finishFeedbackRequestContext(this.requestContext)
     this.requestContext = undefined
-    this.update({ paused: false, currentSessionId: null, currentCondition: null })
-    if (error instanceof Error) this.update({ message: error.message })
+    this.update({
+      paused: false,
+      currentSessionId: null,
+      currentCondition: null,
+      message: safeFeedbackQueueError(error),
+    })
   }
 
   private invalidateRequestContext(context?: FeedbackRequestContext): void {
@@ -456,8 +516,8 @@ export class PairedFeedbackGenerationCoordinator {
     this.pendingSnapshot = pending
     try {
       await persistGenerationSnapshot(this.workspace, pending)
-    } catch (error) {
-      this.pauseAfterPersistenceFailure(session.session_id, item.condition, error,
+    } catch {
+      this.pauseAfterPersistenceFailure(session.session_id, item.condition,
         'Die ausstehende Feedbackanfrage konnte nicht gespeichert werden. Es wurde keine externe Anfrage gesendet.')
       return 'pause'
     }
@@ -565,8 +625,8 @@ export class PairedFeedbackGenerationCoordinator {
     this.outcomeSnapshot = outcome
     try {
       await persistGenerationSnapshot(this.workspace, outcome)
-    } catch (error) {
-      this.pauseAfterPersistenceFailure(context.sessionId, context.condition, error,
+    } catch {
+      this.pauseAfterPersistenceFailure(context.sessionId, context.condition,
         'Das vollständige Feedbackergebnis konnte nicht gespeichert werden. Die Anfrage wird nicht wiederholt.')
       return 'pause'
     }
@@ -598,8 +658,8 @@ export class PairedFeedbackGenerationCoordinator {
     this.outcomeSnapshot = outcome
     try {
       await persistGenerationSnapshot(this.workspace, outcome)
-    } catch (error) {
-      this.pauseAfterPersistenceFailure(context.sessionId, context.condition, error,
+    } catch {
+      this.pauseAfterPersistenceFailure(context.sessionId, context.condition,
         'Die nicht gesendete Feedbackanfrage konnte nicht als unterbrochen gespeichert werden.')
       return 'pause'
     }
@@ -674,14 +734,13 @@ export class PairedFeedbackGenerationCoordinator {
   private pauseAfterPersistenceFailure(
     sessionId: string,
     condition: FeedbackCondition,
-    error: unknown,
     detail: string,
   ): void {
     this.update({
       paused: true,
       currentSessionId: sessionId,
       currentCondition: condition,
-      message: `${detail} ${error instanceof Error ? error.message : 'Speichern fehlgeschlagen.'}`,
+      message: `${detail} Speichern Sie exakt diesen Stand erneut und setzen Sie die Warteschlange danach ausdrücklich fort.`,
     })
   }
 }

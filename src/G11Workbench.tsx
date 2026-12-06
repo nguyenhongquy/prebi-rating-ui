@@ -64,6 +64,9 @@ const stateLabels: Record<PersistenceState, string> = {
   failed: 'Speichern fehlgeschlagen',
 }
 
+const feedbackActionError = 'Die Feedbackaktion konnte nicht sicher abgeschlossen werden. Prüfen Sie den Speicherstatus und setzen Sie die Warteschlange nur ausdrücklich fort.'
+const feedbackRefreshError = 'Der Feedbackstatus konnte nicht sicher aktualisiert werden. Laden Sie den Arbeitsbereich erneut.'
+
 const requestStateLabels: Record<NonNullable<ResearchSession['analytics_request']>['state'], string> = {
   idle: 'Nicht angefragt',
   pending: 'Ausstehend',
@@ -111,8 +114,7 @@ export default function G11Workbench() {
     statuses.current.set(id, state)
     setPersistenceBySession(Object.fromEntries(statuses.current))
     if (selectedId.current === id) setSaveState(state)
-    if (workspace.current?.generationActive) void refresh().catch(error => setError(message(error)))
-    void workspace.current.list().then(setPersistedSessions).catch(error => setError(message(error)))
+    void refresh().catch(() => setError('Der Arbeitsbereich konnte nach einer Änderung nicht sicher aktualisiert werden. Laden Sie ihn erneut.'))
   }))
   const refreshCoordinator = useRef(createWorkspaceRefreshCoordinator(workspace.current))
   const autosaver = useRef(createAutosaver(workspace.current))
@@ -205,7 +207,7 @@ export default function G11Workbench() {
     }))
     const id = snapshot.selectedSessionId
     setAppliedSessions(snapshot.sessions)
-    setPersistedSessions(await workspace.current.list())
+    setPersistedSessions(snapshot.persistedSessions)
     setMetadata(snapshot.metadata)
     setLecturerId(snapshot.metadata.lecturer_id)
     setSessions(summaries)
@@ -255,8 +257,8 @@ export default function G11Workbench() {
       .then(entries => {
         if (active) setFeedbackBatchEligibility(Object.fromEntries(entries))
       })
-      .catch(caught => {
-        if (active) setError(message(caught))
+      .catch(() => {
+        if (active) setError('Die Feedbackberechtigung konnte nicht sicher geprüft werden. Prüfen Sie den Speicherstatus und laden Sie den Arbeitsbereich erneut.')
       })
     return () => { active = false }
   }, [metadata?.lecturer_id, sessions, consent, writable, persistenceBySession])
@@ -311,6 +313,7 @@ export default function G11Workbench() {
   }, [pendingFinalization, session?.stage])
 
   async function takeLock() {
+    refreshCoordinator.current.invalidate()
     setWritable(false)
     setError('')
     let acquired = false
@@ -367,10 +370,12 @@ export default function G11Workbench() {
   }, [])
 
   async function initialize() {
+    refreshCoordinator.current.invalidate()
     setError('')
     try {
       const meta = await workspace.current.initialize(lecturerId.trim())
       setMetadata(meta)
+      await refresh()
       setNotice('Arbeitsbereich initialisiert. Lokale Speicherung schützt nicht vor Browserdatenlöschung oder Geräteausfall.')
     } catch (caught) { setError(message(caught)) }
   }
@@ -379,6 +384,7 @@ export default function G11Workbench() {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+    refreshCoordinator.current.invalidate()
     setBusy(true)
     try {
       if (file.size > 5_000_000) throw new Error('Das Reflexionspaket überschreitet das Limit von 5 MB.')
@@ -790,13 +796,20 @@ export default function G11Workbench() {
     setGenerationPreparing(true)
     setError('')
     try {
-      const hasPriorAttempt = session.feedback?.format === 'paired_document_generation'
-        && Object.values(session.feedback.conditions).some(condition => condition.attempt_ids.length > 0)
-      if (hasPriorAttempt) await feedbackCoordinator.current.retryGeneration(session.session_id)
-      else await feedbackCoordinator.current.startIndividual(session.session_id)
-      await refresh()
-    } catch (caught) {
-      setError(message(caught))
+      try {
+        const hasPriorAttempt = session.feedback?.format === 'paired_document_generation'
+          && Object.values(session.feedback.conditions).some(condition => condition.attempt_ids.length > 0)
+        if (hasPriorAttempt) await feedbackCoordinator.current.retryGeneration(session.session_id)
+        else await feedbackCoordinator.current.startIndividual(session.session_id)
+      } catch {
+        setError(feedbackCoordinator.current.snapshot().message || feedbackActionError)
+        return
+      }
+      try {
+        await refresh()
+      } catch {
+        setError(feedbackRefreshError)
+      }
     } finally {
       setGenerationPreparing(false)
     }
@@ -806,10 +819,17 @@ export default function G11Workbench() {
     setGenerationPreparing(true)
     setError('')
     try {
-      await feedbackCoordinator.current.startBatch(feedbackBatchSelection)
-      await refresh()
-    } catch (caught) {
-      setError(message(caught))
+      try {
+        await feedbackCoordinator.current.startBatch(feedbackBatchSelection)
+      } catch {
+        setError(feedbackCoordinator.current.snapshot().message || feedbackActionError)
+        return
+      }
+      try {
+        await refresh()
+      } catch {
+        setError(feedbackRefreshError)
+      }
     } finally {
       setGenerationPreparing(false)
     }
@@ -832,10 +852,17 @@ export default function G11Workbench() {
     setGenerationPreparing(true)
     setError('')
     try {
-      await feedbackCoordinator.current.resume()
-      await refresh()
-    } catch (caught) {
-      setError(message(caught))
+      try {
+        await feedbackCoordinator.current.resume()
+      } catch {
+        setError(feedbackCoordinator.current.snapshot().message || feedbackActionError)
+        return
+      }
+      try {
+        await refresh()
+      } catch {
+        setError(feedbackRefreshError)
+      }
     } finally {
       setGenerationPreparing(false)
     }
@@ -845,11 +872,19 @@ export default function G11Workbench() {
     setError('')
     try {
       await autosaver.current.retry(sessionId)
-      await refresh()
-      setNotice('Der exakte gespeicherte Arbeitsstand wurde erneut gesichert. Eine Analyseanfrage wird nicht automatisch gestartet; setzen Sie die Warteschlange ausdrücklich fort.')
     } catch (caught) {
-      setError(message(caught))
+      setError(generationTask === 'feedback'
+        ? 'Der exakte Feedbackarbeitsstand konnte nicht gespeichert werden. Wiederholen Sie den Speicheraufruf vor der ausdrücklichen Fortsetzung.'
+        : message(caught))
+      return
     }
+    try {
+      await refresh()
+    } catch (caught) {
+      setError(generationTask === 'feedback' ? feedbackRefreshError : message(caught))
+      return
+    }
+    setNotice('Der exakte gespeicherte Arbeitsstand wurde erneut gesichert. Eine Analyseanfrage wird nicht automatisch gestartet; setzen Sie die Warteschlange ausdrücklich fort.')
   }
 
   async function exportWorkspace(emergency = false) {
@@ -860,10 +895,15 @@ export default function G11Workbench() {
       catch (caught) { if (!emergency) throw caught }
       const exported = parseWorkspaceExport(await workspace.current.exportWorkspace([], emergency))
       downloadJson(exported)
+      refreshCoordinator.current.invalidate()
       await workspace.current.recordExport(exported)
       await refresh()
       setNotice(emergency ? 'Notexport initiiert. Prüfen Sie die heruntergeladene Datei; die externe Sicherung ist nicht verifiziert.' : 'Export initiiert. Prüfen Sie die heruntergeladene Datei; die externe Sicherung ist nicht verifiziert.')
-    } catch (caught) { setError(message(caught)) }
+    } catch (caught) {
+      setError(generationTask === 'feedback'
+        ? 'Der Feedbackarbeitsstand konnte nicht sicher exportiert werden. Prüfen Sie den Speicherstatus und versuchen Sie den Notexport erneut.'
+        : message(caught))
+    }
     finally { setBusy(false) }
   }
 
@@ -871,6 +911,7 @@ export default function G11Workbench() {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+    refreshCoordinator.current.invalidate()
     setBusy(true)
     try {
       if (file.size > 50_000_000) throw new Error('Der Arbeitsbereichsexport ist zu groß.')
@@ -878,10 +919,12 @@ export default function G11Workbench() {
       await autosaver.current.flush()
       let outcome: 'restored' | 'identical'
       try {
+        refreshCoordinator.current.invalidate()
         outcome = await workspace.current.restore(imported, false)
       } catch (caught) {
         if (!(caught instanceof Error) || !caught.message.includes('ausdrücklich bestätigt')) throw caught
         if (!window.confirm('Der vorhandene Arbeitsbereich wird vollständig ersetzt. Exportieren Sie den aktuellen Stand zuvor, wenn Sie ihn behalten möchten. Fortfahren?')) return
+        refreshCoordinator.current.invalidate()
         outcome = await workspace.current.restore(imported, true)
       }
       const recovered = await workspace.current.recover()
