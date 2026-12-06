@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
 import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
+import { PairedFeedbackGenerationCoordinator, type FeedbackEligibility, type FeedbackGenerationProgress } from './feedbackGeneration'
+import {
+  createFeedbackBatchSummary,
+  createFeedbackPairPresentation,
+  feedbackFailureGuidance,
+} from './feedbackGenerationPresentation'
 import { isAnalyticsReviewReadOnly, type Evaluation } from './researchContracts'
 import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.1.0.json'
 import AnalyticsReviewPanel from './AnalyticsReviewPanel'
@@ -43,7 +49,9 @@ type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 're
   persistenceState: PersistenceState
 }
 
-type ReflectionStatusFilter = 'all' | 'needs-analysis' | 'review' | 'completed' | 'attention'
+type AnalyticsStatusFilter = 'all' | 'needs-analysis' | 'review' | 'completed' | 'attention'
+type FeedbackStatusFilter = 'all' | 'needs-feedback' | 'pair-progress' | 'pair-ready' | 'attention'
+type GenerationTask = 'analytics' | 'feedback'
 
 const stateLabels: Record<PersistenceState, string> = {
   unsaved: 'Änderungen noch nicht gespeichert',
@@ -82,8 +90,13 @@ export default function G11Workbench() {
   const consentRef = useRef(false)
   const preparationComplete = useRef(new URLSearchParams(window.location.search).get('preparationComplete') === '1')
   const [batchSelection, setBatchSelection] = useState<ResearchSession['session_id'][]>([])
+  const [feedbackBatchSelection, setFeedbackBatchSelection] = useState<ResearchSession['session_id'][]>([])
   const [batchEligibility, setBatchEligibility] = useState<Record<string, AnalyticsEligibility>>({})
-  const [statusFilter, setStatusFilter] = useState<ReflectionStatusFilter>('all')
+  const [feedbackBatchEligibility, setFeedbackBatchEligibility] = useState<Record<string, FeedbackEligibility>>({})
+  const [analyticsStatusFilter, setAnalyticsStatusFilter] = useState<AnalyticsStatusFilter>('all')
+  const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<FeedbackStatusFilter>('all')
+  const [generationTask, setGenerationTask] = useState<GenerationTask>('analytics')
+  const [generationPreparing, setGenerationPreparing] = useState(false)
   const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
   const selectedId = useRef<string | null>(null)
   const correctionDraftRef = useRef<AnalyticsReviewDraft | null>(null)
@@ -95,6 +108,7 @@ export default function G11Workbench() {
     setPersistenceBySession(Object.fromEntries(statuses.current))
     if (selectedId.current === id) setSaveState(state)
     if (workspace.current?.generationActive) void refresh().catch(error => setError(message(error)))
+    void workspace.current.list().then(setPersistedSessions).catch(error => setError(message(error)))
   }))
   const refreshCoordinator = useRef(createWorkspaceRefreshCoordinator(workspace.current))
   const autosaver = useRef(createAutosaver(workspace.current))
@@ -102,10 +116,28 @@ export default function G11Workbench() {
     hasConsent: () => consentRef.current,
     onChange: setGenerationProgress,
   }))
+  const [feedbackProgress, setFeedbackProgress] = useState<FeedbackGenerationProgress>({
+    running: false,
+    paused: false,
+    selectedSessionIds: [],
+    queueSessionIds: [],
+    queueConditions: [],
+    currentSessionId: null,
+    currentCondition: null,
+    outcomes: [],
+    exclusions: {},
+    message: '',
+  })
+  const feedbackCoordinator = useRef(new PairedFeedbackGenerationCoordinator(workspace.current, {
+    hasConsent: () => consentRef.current,
+    onChange: setFeedbackProgress,
+  }))
   const [metadata, setMetadata] = useState<Awaited<ReturnType<G11Workspace['metadata']>>>()
   const metadataRef = useRef(metadata)
   metadataRef.current = metadata
   const [sessions, setSessions] = useState<SessionSummary[]>([])
+  const [appliedSessions, setAppliedSessions] = useState<ResearchSession[]>([])
+  const [persistedSessions, setPersistedSessions] = useState<ResearchSession[]>([])
   const [session, setSession] = useState<ResearchSession | null>(null)
   const [reviewView, setReviewView] = useState<AnalyticsReviewView>('original')
   const [reviewStep, setReviewStep] = useState<'review' | 'completion'>('review')
@@ -144,6 +176,8 @@ export default function G11Workbench() {
     if (!snapshot.metadata) {
       setMetadata(undefined)
       setSessions([])
+      setAppliedSessions([])
+      setPersistedSessions([])
       setSession(null)
       selectedId.current = null
       setSaveState('saved')
@@ -164,6 +198,8 @@ export default function G11Workbench() {
       persistenceState: workspace.current.persistenceState(session_id),
     }))
     const id = snapshot.selectedSessionId
+    setAppliedSessions(snapshot.sessions)
+    setPersistedSessions(await workspace.current.list())
     setMetadata(snapshot.metadata)
     setLecturerId(snapshot.metadata.lecturer_id)
     setSessions(summaries)
@@ -193,6 +229,25 @@ export default function G11Workbench() {
     void Promise.all(sessions.map(async item => [item.session_id, await coordinator.current.eligibility(item.session_id)] as const))
       .then(entries => {
         if (active) setBatchEligibility(Object.fromEntries(entries))
+      })
+      .catch(caught => {
+        if (active) setError(message(caught))
+      })
+    return () => { active = false }
+  }, [metadata?.lecturer_id, sessions, consent, writable, persistenceBySession])
+
+  useEffect(() => {
+    let active = true
+    if (!metadata || !sessions.length) {
+      setFeedbackBatchEligibility({})
+      return () => { active = false }
+    }
+    void Promise.all(sessions.map(async item => [
+      item.session_id,
+      await feedbackCoordinator.current.eligibility(item.session_id),
+    ] as const))
+      .then(entries => {
+        if (active) setFeedbackBatchEligibility(Object.fromEntries(entries))
       })
       .catch(caught => {
         if (active) setError(message(caught))
@@ -674,8 +729,31 @@ export default function G11Workbench() {
     }
   }
 
+  function toggleFeedbackBatchSelection(sessionId: ResearchSession['session_id']) {
+    setFeedbackBatchSelection(current => current.includes(sessionId)
+      ? current.filter(id => id !== sessionId)
+      : [...current, sessionId])
+  }
+
+  function toggleEligibleFeedbackSelection() {
+    const eligibleIds = sessions
+      .filter(item => feedbackBatchEligibility[item.session_id]?.eligible)
+      .map(item => item.session_id)
+    if (eligibleIds.length && eligibleIds.every(id => feedbackBatchSelection.includes(id))) {
+      setFeedbackBatchSelection(current => current.filter(id => !eligibleIds.includes(id)))
+    } else {
+      setFeedbackBatchSelection(current => [...new Set([...current, ...eligibleIds])])
+    }
+  }
+
+  function selectGenerationTask(task: GenerationTask) {
+    if (generationPreparing || workspace.current.generationActive) return
+    setGenerationTask(task)
+  }
+
   async function startIndividualGeneration(retry = false) {
     if (!session) return
+    setGenerationPreparing(true)
     setError('')
     try {
       if (retry) await coordinator.current.retryGeneration(session.session_id)
@@ -683,26 +761,77 @@ export default function G11Workbench() {
       await refresh()
     } catch (caught) {
       setError(message(caught))
+    } finally {
+      setGenerationPreparing(false)
     }
   }
 
   async function startBatchGeneration() {
+    setGenerationPreparing(true)
     setError('')
     try {
       await coordinator.current.startBatch(batchSelection)
       await refresh()
     } catch (caught) {
       setError(message(caught))
+    } finally {
+      setGenerationPreparing(false)
+    }
+  }
+
+  async function startFeedbackIndividual() {
+    if (!session) return
+    setGenerationPreparing(true)
+    setError('')
+    try {
+      const hasPriorAttempt = session.feedback?.format === 'paired_document_generation'
+        && Object.values(session.feedback.conditions).some(condition => condition.attempt_ids.length > 0)
+      if (hasPriorAttempt) await feedbackCoordinator.current.retryGeneration(session.session_id)
+      else await feedbackCoordinator.current.startIndividual(session.session_id)
+      await refresh()
+    } catch (caught) {
+      setError(message(caught))
+    } finally {
+      setGenerationPreparing(false)
+    }
+  }
+
+  async function startFeedbackBatch() {
+    setGenerationPreparing(true)
+    setError('')
+    try {
+      await feedbackCoordinator.current.startBatch(feedbackBatchSelection)
+      await refresh()
+    } catch (caught) {
+      setError(message(caught))
+    } finally {
+      setGenerationPreparing(false)
     }
   }
 
   async function resumeGeneration() {
+    setGenerationPreparing(true)
     setError('')
     try {
       await coordinator.current.resume()
       await refresh()
     } catch (caught) {
       setError(message(caught))
+    } finally {
+      setGenerationPreparing(false)
+    }
+  }
+
+  async function resumeFeedbackGeneration() {
+    setGenerationPreparing(true)
+    setError('')
+    try {
+      await feedbackCoordinator.current.resume()
+      await refresh()
+    } catch (caught) {
+      setError(message(caught))
+    } finally {
+      setGenerationPreparing(false)
     }
   }
 
@@ -789,6 +918,26 @@ export default function G11Workbench() {
     reason,
   }))
   const reflectionDisplayLabels = useMemo(() => createReflectionDisplayLabels(sessions), [sessions])
+  const appliedById = useMemo(() => new Map(appliedSessions.map(item => [item.session_id, item])), [appliedSessions])
+  const persistedById = useMemo(() => new Map(persistedSessions.map(item => [item.session_id, item])), [persistedSessions])
+  const feedbackPresentations = useMemo(() => {
+    const presentations = new Map<string, ReturnType<typeof createFeedbackPairPresentation>>()
+    for (const item of sessions) {
+      const applied = appliedById.get(item.session_id)
+      if (!applied) continue
+      presentations.set(item.session_id, createFeedbackPairPresentation(
+      applied,
+      persistedById.get(item.session_id),
+      persistenceBySession[item.session_id] ?? item.persistenceState,
+      feedbackProgress,
+      ))
+    }
+    return presentations
+  }, [sessions, appliedById, persistedById, persistenceBySession, feedbackProgress])
+  const displayLabelForId = (id: string) => {
+    const item = sessions.find(candidate => candidate.session_id === id)
+    return item ? reflectionDisplayLabels.get(item.session_id) ?? item.reflection_label : 'Unbekannte Reflexion'
+  }
   const generationOutcomeSummary = createGenerationOutcomeSummary(
     generationProgress.queueSessionIds,
     generationProgress.completed,
@@ -808,16 +957,29 @@ export default function G11Workbench() {
     const queued = generationProgress.queueSessionIds.includes(item.session_id)
     return failed && (!queued || currentGenerationOutcomeSessionIds.has(item.session_id))
   }
+  const activeStatusFilter = generationTask === 'analytics' ? analyticsStatusFilter : feedbackStatusFilter
   const visibleSessions = sessions.filter(item => {
-    if (statusFilter === 'needs-analysis') return item.stage === 'prepared' && item.analyticsRequestState !== 'succeeded'
-    if (statusFilter === 'review') return item.stage === 'analytics_review' && item.analyticsRequestState === 'succeeded'
-    if (statusFilter === 'completed') return item.stage === 'analytics_confirmed' || item.stage === 'analytics_rejected'
-    if (statusFilter === 'attention') return item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'
+    if (generationTask === 'analytics') {
+      if (analyticsStatusFilter === 'needs-analysis') return item.stage === 'prepared' && item.analyticsRequestState !== 'succeeded'
+      if (analyticsStatusFilter === 'review') return item.stage === 'analytics_review' && item.analyticsRequestState === 'succeeded'
+      if (analyticsStatusFilter === 'completed') return item.stage === 'analytics_confirmed' || item.stage === 'analytics_rejected'
+      if (analyticsStatusFilter === 'attention') return item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'
+        || (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved'
+      return true
+    }
+    const pair = feedbackPresentations.get(item.session_id)
+    if (feedbackStatusFilter === 'needs-feedback') return Boolean(feedbackBatchEligibility[item.session_id]?.eligible)
+    if (feedbackStatusFilter === 'pair-progress') return ['pending', 'partial', 'failed', 'interrupted', 'unsaved'].includes(pair?.state ?? '')
+    if (feedbackStatusFilter === 'pair-ready') return Boolean(pair?.ready)
+    if (feedbackStatusFilter === 'attention') return ['failed', 'interrupted', 'unsaved'].includes(pair?.state ?? '')
       || (persistenceBySession[item.session_id] ?? item.persistenceState) !== 'saved'
     return true
   })
   const eligibleBatchIds = sessions
     .filter(item => batchEligibility[item.session_id]?.eligible)
+    .map(item => item.session_id)
+  const eligibleFeedbackIds = sessions
+    .filter(item => feedbackBatchEligibility[item.session_id]?.eligible)
     .map(item => item.session_id)
   const currentSessionIndex = session ? sessions.findIndex(item => item.session_id === session.session_id) : -1
   const previousSession = currentSessionIndex > 0 ? sessions[currentSessionIndex - 1] : undefined
@@ -844,12 +1006,41 @@ export default function G11Workbench() {
     if (state === 'Fehlgeschlagen' || state === 'Unterbrochen' || state.startsWith('Ergebnis noch')) return 'failed'
     return 'idle'
   }
+  const feedbackGenerationStateLabel = (item: SessionSummary) => {
+    const queuedTasks = feedbackProgress.queueConditions.filter(task => task.sessionId === item.session_id)
+    const completedTasks = feedbackProgress.outcomes.filter(outcome => outcome.sessionId === item.session_id)
+    if (feedbackProgress.currentSessionId === item.session_id && feedbackProgress.running) return 'Anfrage läuft'
+    if (queuedTasks.length > completedTasks.length) return feedbackProgress.paused ? 'Angehalten' : 'Wartend'
+    return feedbackPresentations.get(item.session_id)?.status ?? 'Status wird geprüft.'
+  }
+  const feedbackGenerationStateClass = (item: SessionSummary) => {
+    const label = feedbackGenerationStateLabel(item)
+    if (label === 'Wartend' || label === 'Angehalten') return 'waiting'
+    if (label === 'Anfrage läuft') return 'pending'
+    const state = feedbackPresentations.get(item.session_id)?.state
+    if (state === 'ready') return 'succeeded'
+    if (state === 'pending') return 'pending'
+    if (state === 'partial' || state === 'unsaved' || state === 'failed'
+      || state === 'interrupted' || state === 'noncomparable') return 'failed'
+    return 'idle'
+  }
   const selectedSessionSummary = session
     ? sessions.find(item => item.session_id === session.session_id)
     : undefined
   const selectedIsQueued = Boolean(session
     && generationProgress.queueSessionIds.includes(session.session_id)
     && !generationProgress.completed.includes(session.session_id))
+  const generationTaskSwitchBlocked = generationPreparing || workspace.current.generationActive
+  const selectedFeedbackEligibility = session
+    ? feedbackBatchEligibility[session.session_id]
+    : undefined
+  const selectedFeedbackPair = session
+    ? feedbackPresentations.get(session.session_id)
+    : undefined
+  const selectedFeedbackIsQueued = Boolean(session
+    && feedbackProgress.queueConditions.some(task => task.sessionId === session.session_id)
+    && feedbackProgress.outcomes.filter(outcome => outcome.sessionId === session.session_id).length
+      < feedbackProgress.queueConditions.filter(task => task.sessionId === session.session_id).length)
   const selectedActionReason = !session
     ? 'Wählen Sie eine Reflexion aus.'
     : selectedRequestState === 'pending'
@@ -858,11 +1049,9 @@ export default function G11Workbench() {
         ? session.stage === 'analytics_review' ? 'Die Analyse steht zur Prüfung bereit.' : 'Die Reflexion ist abgeschlossen und schreibgeschützt.'
         : selectedIsQueued
           ? 'Diese Reflexion wartet in der aktuellen Warteschlange.'
-          : generationProgress.running
+          : workspace.current.generationActive
             ? 'Die aktuelle Warteschlange muss zuerst abgeschlossen oder ausdrücklich pausiert werden.'
-            : generationProgress.paused
-              ? 'Die Warteschlange ist angehalten. Setzen Sie sie ausdrücklich fort, bevor Sie eine weitere Anfrage starten.'
-              : hasCorrectionDraft
+            : hasCorrectionDraft
                 ? 'Wenden Sie den Korrekturentwurf an oder verwerfen Sie ihn, bevor Sie eine Analyse starten.'
                 : pendingFinalization
                   ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
@@ -873,6 +1062,27 @@ export default function G11Workbench() {
                       : selectedEligibility?.eligible
                         ? 'Analyse kann gestartet werden.'
                         : selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'
+  const selectedFeedbackActionReason = !session
+    ? 'Wählen Sie eine Reflexion aus.'
+    : selectedFeedbackPair?.ready
+      ? 'Beide vergleichbaren Originale sind dauerhaft gespeichert. Die Vergleichsbewertung ist ein nachgelagerter Schritt.'
+      : selectedFeedbackPair?.state === 'noncomparable'
+        ? 'Das vollständige Paar ist nicht vergleichbar. Es bleibt erhalten; erneute Generierung ist gesperrt.'
+        : selectedFeedbackIsQueued
+          ? 'Diese Reflexion wartet in der aktuellen Rückmeldungswarteschlange.'
+          : workspace.current.generationActive
+            ? 'Die aktuelle Generierungswarteschlange muss zuerst abgeschlossen oder ausdrücklich pausiert werden.'
+            : hasCorrectionDraft
+              ? 'Wenden Sie den Korrekturentwurf an oder verwerfen Sie ihn, bevor Sie Rückmeldungen generieren.'
+              : pendingFinalization
+                ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
+                : !writable
+                  ? 'Der Arbeitsbereich ist schreibgeschützt.'
+                  : !consent
+                    ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+                    : selectedFeedbackEligibility?.eligible
+                        ? 'Die fehlenden Rückmeldungen können angefragt werden.'
+                        : selectedFeedbackEligibility?.reason ?? 'Startberechtigung wird geprüft.'
   const batchActionReason = !writable
     ? 'Der Arbeitsbereich ist schreibgeschützt.'
     : !consent
@@ -881,18 +1091,46 @@ export default function G11Workbench() {
         ? 'Wählen Sie mindestens eine analysierbare Reflexion aus.'
         : !batchSelection.some(id => eligibleBatchIds.includes(id))
           ? 'In der aktuellen Auswahl gibt es keine analysierbare Reflexion.'
-          : generationProgress.running
+          : workspace.current.generationActive
             ? 'Die aktuelle Warteschlange muss zuerst abgeschlossen oder ausdrücklich pausiert werden.'
-            : generationProgress.paused
-              ? 'Setzen Sie die angehaltene Warteschlange ausdrücklich fort, bevor Sie eine neue starten.'
-              : hasCorrectionDraft
+            : hasCorrectionDraft
                 ? 'Wenden Sie den Korrekturentwurf an oder verwerfen Sie ihn, bevor Sie eine Analyse starten.'
                 : pendingFinalization
                   ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
                   : ''
+  const feedbackBatchActionReason = !writable
+    ? 'Der Arbeitsbereich ist schreibgeschützt.'
+    : !consent
+      ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+      : !feedbackBatchSelection.length
+        ? 'Wählen Sie mindestens eine generierungsfähige Reflexion aus.'
+        : !feedbackBatchSelection.some(id => eligibleFeedbackIds.includes(id))
+          ? 'In der aktuellen Auswahl gibt es keine generierungsfähige Reflexion.'
+          : workspace.current.generationActive
+            ? 'Die aktuelle Warteschlange muss zuerst abgeschlossen oder ausdrücklich pausiert werden.'
+            : hasCorrectionDraft
+              ? 'Wenden Sie den Korrekturentwurf an oder verwerfen Sie ihn, bevor Sie Rückmeldungen generieren.'
+              : pendingFinalization
+                ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
+                : ''
   const generationRequestedCount = generationProgress.queueSessionIds.length + Object.keys(generationProgress.exclusions).length
   const affectedGenerationSessions = sessions.filter(item => currentGenerationOutcomeSessionIds.has(item.session_id)
     && (item.analyticsRequestState === 'failed' || item.analyticsRequestState === 'interrupted'))
+  const feedbackSummarySessionIds = feedbackProgress.selectedSessionIds.length
+    ? feedbackProgress.selectedSessionIds
+    : feedbackBatchSelection
+  const feedbackMissingConditionTasks = feedbackProgress.selectedSessionIds.length
+    ? feedbackProgress.queueConditions.length
+    : feedbackBatchSelection.reduce((total, id) => {
+      const eligibility = feedbackBatchEligibility[id]
+      return total + (eligibility?.eligible ? eligibility.conditions.length : 0)
+    }, 0)
+  const feedbackBatchSummary = createFeedbackBatchSummary(
+    feedbackSummarySessionIds,
+    feedbackMissingConditionTasks,
+    feedbackProgress,
+    persistedSessions,
+  )
 
   return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}>
     <main className="g11-workspace">
@@ -929,37 +1167,91 @@ export default function G11Workbench() {
           </div>
         </details>
 
+        <nav className="g11-generation-task-switch" aria-label="Generierungsaufgabe auswählen">
+          <div role="group" aria-label="Generierungsaufgabe">
+            <button
+              type="button"
+              aria-pressed={generationTask === 'analytics'}
+              disabled={generationTaskSwitchBlocked && generationTask !== 'analytics'}
+              onClick={() => selectGenerationTask('analytics')}
+            >Analytik</button>
+            <button
+              type="button"
+              aria-pressed={generationTask === 'feedback'}
+              disabled={generationTaskSwitchBlocked && generationTask !== 'feedback'}
+              onClick={() => selectGenerationTask('feedback')}
+            >Rückmeldungen</button>
+          </div>
+          {generationTaskSwitchBlocked && <p role="status">Die Aufgabenwahl ist gesperrt, bis die aktive Warteschlange abgeschlossen oder ausdrücklich fortgesetzt wurde.</p>}
+        </nav>
+
         <div className="g11-workspace-grid">
           <aside className="g11-overview-column" aria-label="Reflexionsübersicht">
             <details className="g11-overview" open>
               <summary>Reflexionsübersicht ({sessions.length})</summary>
               {sessions.length ? <>
                 <label>Statusfilter
-                  <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as ReflectionStatusFilter)}>
-                    <option value="all">Alle Reflexionen</option>
-                    <option value="needs-analysis">Analyse ausstehend</option>
-                    <option value="review">Prüfung bereit</option>
-                    <option value="attention">Benötigt Aufmerksamkeit</option>
-                    <option value="completed">Abgeschlossen</option>
+                  <select
+                    value={activeStatusFilter}
+                    onChange={event => generationTask === 'analytics'
+                      ? setAnalyticsStatusFilter(event.target.value as AnalyticsStatusFilter)
+                      : setFeedbackStatusFilter(event.target.value as FeedbackStatusFilter)}
+                  >
+                    {generationTask === 'analytics' ? <>
+                      <option value="all">Alle Reflexionen</option>
+                      <option value="needs-analysis">Analyse ausstehend</option>
+                      <option value="review">Prüfung bereit</option>
+                      <option value="attention">Benötigt Aufmerksamkeit</option>
+                      <option value="completed">Abgeschlossen</option>
+                    </> : <>
+                      <option value="all">Alle Reflexionen</option>
+                      <option value="needs-feedback">Rückmeldungen ausstehend</option>
+                      <option value="pair-progress">Paar in Arbeit</option>
+                      <option value="pair-ready">Bereit zum Rückmeldungsvergleich</option>
+                      <option value="attention">Benötigt Aufmerksamkeit</option>
+                    </>}
                   </select>
                 </label>
                 <div className="g11-overview-selection-actions">
-                  <button type="button" disabled={!writable || busy || !eligibleBatchIds.length || Boolean(pendingFinalization)} onClick={toggleEligibleBatchSelection}>
-                    {eligibleBatchIds.length && eligibleBatchIds.every(id => batchSelection.includes(id))
-                      ? 'Auswahl analysierbarer Reflexionen aufheben'
-                      : 'Alle analysierbaren auswählen'}
-                  </button>
-                  <button type="button" disabled={busy || !batchSelection.length} onClick={() => setBatchSelection([])}>Gesamte Auswahl aufheben</button>
+                  {generationTask === 'analytics' ? <>
+                    <button type="button" disabled={!writable || busy || !eligibleBatchIds.length || Boolean(pendingFinalization)} onClick={toggleEligibleBatchSelection}>
+                      {eligibleBatchIds.length && eligibleBatchIds.every(id => batchSelection.includes(id))
+                        ? 'Auswahl analysierbarer Reflexionen aufheben'
+                        : 'Alle analysierbaren auswählen'}
+                    </button>
+                    <button type="button" disabled={busy || !batchSelection.length} onClick={() => setBatchSelection([])}>Gesamte Auswahl aufheben</button>
+                  </> : <>
+                    <button type="button" disabled={!writable || busy || !eligibleFeedbackIds.length || Boolean(pendingFinalization)} onClick={toggleEligibleFeedbackSelection}>
+                      {eligibleFeedbackIds.length && eligibleFeedbackIds.every(id => feedbackBatchSelection.includes(id))
+                        ? 'Auswahl generierungsfähiger Reflexionen aufheben'
+                        : 'Alle generierungsfähigen auswählen'}
+                    </button>
+                    <button type="button" disabled={busy || !feedbackBatchSelection.length} onClick={() => setFeedbackBatchSelection([])}>Gesamte Auswahl aufheben</button>
+                  </>}
                 </div>
                 <p className="g11-overview-selection-count" aria-live="polite">
-                  {batchSelection.length} für die sequenzielle Analyse ausgewählt. Die Filterung ändert diese Auswahl nicht.
+                  {generationTask === 'analytics'
+                    ? `${batchSelection.length} für die sequenzielle Analyse ausgewählt. Die Filterung ändert diese Auswahl nicht.`
+                    : `${feedbackBatchSelection.length} für die sequenzielle Rückmeldungsgenerierung ausgewählt. Die Filterung ändert diese Auswahl nicht.`}
                 </p>
                 <ul className="g11-reflection-list">
                   {visibleSessions.map(item => {
                     const displayLabel = reflectionDisplayLabels.get(item.session_id) ?? item.reflection_label
                     const selected = session?.session_id === item.session_id
                     const persistence = persistenceBySession[item.session_id] ?? item.persistenceState
-                    const eligibility = batchEligibility[item.session_id]
+                    const eligibility = generationTask === 'analytics'
+                      ? batchEligibility[item.session_id]
+                      : feedbackBatchEligibility[item.session_id]
+                    const isSelectedForTask = generationTask === 'analytics'
+                      ? batchSelection.includes(item.session_id)
+                      : feedbackBatchSelection.includes(item.session_id)
+                    const rowState = generationTask === 'analytics'
+                      ? generationStateLabel(item)
+                      : feedbackGenerationStateLabel(item)
+                    const rowStateClass = generationTask === 'analytics'
+                      ? generationStateClass(item)
+                      : feedbackGenerationStateClass(item)
+                    const pair = feedbackPresentations.get(item.session_id)
                     return <li className={selected ? 'g11-reflection-row is-active' : 'g11-reflection-row'} key={item.session_id}>
                       <button
                         type="button"
@@ -970,27 +1262,40 @@ export default function G11Workbench() {
                         disabled={!writable || busy || Boolean(pendingFinalization)}
                       >
                         <strong>{displayLabel}</strong>
-                        <span className={`g11-status g11-status-${generationStateClass(item)}`}>
-                          <span aria-hidden="true">{generationStateClass(item) === 'succeeded' ? '✓' : generationStateClass(item) === 'failed' ? '!' : '●'}</span>
-                          Analyse {generationStateLabel(item)}
+                        <span className={`g11-status g11-status-${rowStateClass}`}>
+                          <span aria-hidden="true">{rowStateClass === 'succeeded' ? '✓' : rowStateClass === 'failed' ? '!' : '●'}</span>
+                          {generationTask === 'analytics' ? 'Analyse' : 'Rückmeldungen'} {rowState}
                         </span>
+                        {generationTask === 'feedback' && pair && <span className="g11-row-persistence">
+                          Dauerhafte Originale: {pair.durableOriginals}/2
+                        </span>}
                         <span className="g11-row-persistence">{stateLabels[persistence]}</span>
                       </button>
                       <label className="g11-batch-choice">
                         <input
                           type="checkbox"
-                          checked={batchSelection.includes(item.session_id)}
-                          onChange={() => toggleBatchSelection(item.session_id)}
+                          checked={isSelectedForTask}
+                          onChange={() => generationTask === 'analytics'
+                            ? toggleBatchSelection(item.session_id)
+                            : toggleFeedbackBatchSelection(item.session_id)}
                           disabled={!writable || busy || Boolean(pendingFinalization) || !eligibility?.eligible}
-                          aria-label={`${displayLabel} für die Analyse auswählen`}
+                          aria-label={`${displayLabel} für ${generationTask === 'analytics' ? 'die Analyse' : 'die Rückmeldungen'} auswählen`}
                         />
-                        <span>Für Analyse auswählen</span>
+                        <span>{generationTask === 'analytics' ? 'Für Analyse auswählen' : 'Für Rückmeldungen auswählen'}</span>
                       </label>
                       {!eligibility?.eligible && <small className="g11-disabled-reason">{eligibility?.reason ?? 'Auswahl wird geprüft.'}</small>}
-                      {showGenerationFailureGuidance(item) && <small className="g11-row-error">{analyticsFailureGuidance(
+                      {generationTask === 'analytics' && showGenerationFailureGuidance(item) && <small className="g11-row-error">{analyticsFailureGuidance(
                         item.analyticsErrorCategory,
                         item.analyticsRequestState === 'interrupted' ? 'interrupted' : 'failed',
                       )}</small>}
+                      {generationTask === 'feedback' && pair?.conditions.length ? <details className="g11-feedback-technical-details">
+                        <summary>Technische Bedingungen (G1/G1.1)</summary>
+                        <ul>{pair.conditions.map(condition => <li key={condition.condition}>
+                          <strong>{condition.condition}:</strong> {condition.status}
+                          {condition.safeErrorCategory
+                            && <p>{condition.currentAttempt ? '' : 'Letzter gespeicherter Ausgang. '}{feedbackFailureGuidance(condition.safeErrorCategory, condition.status.startsWith('Unterbrochen') ? 'interrupted' : 'failed')}</p>}
+                        </li>)}</ul>
+                      </details> : null}
                     </li>
                   })}
                 </ul>
@@ -1019,7 +1324,7 @@ export default function G11Workbench() {
                   <button type="button" disabled={!nextSession || busy} onClick={() => nextSession && requestSessionSelection(nextSession.session_id)}>Nächste Reflexion</button>
                 </nav>
 
-                <section className="g11-generation" aria-labelledby="g11-generation-title">
+                {generationTask === 'analytics' ? <section className="g11-generation" aria-labelledby="g11-generation-title">
                   <h2 id="g11-generation-title">Analyse starten</h2>
                   <p>Für die Analyse werden Reflexionskennung und vorbereiteter Text übertragen. Anfragen werden einzeln und nacheinander verarbeitet; nach einem Neustart erfolgt keine automatische Wiederholung.</p>
                   <label className="g11-consent">
@@ -1035,7 +1340,7 @@ export default function G11Workbench() {
                   <div className="g11-generation-actions">
                     <button
                       type="button"
-                      disabled={!writable || !consent || !batchSelection.length || !batchSelection.some(id => eligibleBatchIds.includes(id)) || generationProgress.running || generationProgress.paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      disabled={!writable || !consent || !batchSelection.length || !batchSelection.some(id => eligibleBatchIds.includes(id)) || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
                       onClick={() => void startBatchGeneration()}
                     >
                       Ausgewählte Reflexionen nacheinander analysieren ({batchSelection.length})
@@ -1043,7 +1348,7 @@ export default function G11Workbench() {
                     {selectedRequestState === 'idle' || selectedRequestState === 'failed' || selectedRequestState === 'interrupted'
                       ? <button
                         type="button"
-                        disabled={!writable || !consent || !selectedEligibility?.eligible || generationProgress.running || generationProgress.paused || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                        disabled={!writable || !consent || !selectedEligibility?.eligible || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
                         onClick={() => void startIndividualGeneration(selectedRequestState === 'failed' || selectedRequestState === 'interrupted')}
                       >
                         {selectedRequestState === 'failed'
@@ -1088,7 +1393,7 @@ export default function G11Workbench() {
                     </p>
                     <p>{generationProgress.message}</p>
                     {generationProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
-                    {generationProgress.paused && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
+                    {generationProgress.paused && workspace.current.generationActive && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
                     {affectedGenerationSessions.length > 0 && <div className="g11-generation-attention">
                       <h3>Betroffene Reflexionen</h3>
                       <ul>{affectedGenerationSessions.map(item => <li key={item.session_id}>
@@ -1103,7 +1408,126 @@ export default function G11Workbench() {
                     <h3>Nicht gestartet</h3>
                     <ul>{generationExclusions.map(item => <li key={item.id}>{item.reflectionId}: {item.reason}</li>)}</ul>
                   </div>}
-                </section>
+                </section> : <section className="g11-generation" aria-labelledby="g11-feedback-generation-title">
+                  <h2 id="g11-feedback-generation-title">Rückmeldungen generieren</h2>
+                  <p>Für jede Reflexion werden beide fehlenden Rückmeldungen nacheinander angefragt. Die erste berechtigte Anfrage sperrt die bestätigte Analyse dauerhaft; alle weiteren Anfragen verwenden exakt denselben gespeicherten Stand.</p>
+                  <p>Ein vollständiges Paar ist nur dann für den nachgelagerten Rückmeldungsvergleich bereit, wenn beide vergleichbaren Originale dauerhaft gespeichert sind. WP6 zeigt keine Kandidateninhalte und startet keine Bewertung oder Auswahl.</p>
+                  <label className="g11-consent">
+                    <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
+                    Ich stimme der externen Verarbeitung der ausgewählten Reflexionen durch den Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+                  </label>
+                  <p className="g11-selected-status">
+                    Status: <strong>{selectedFeedbackPair?.status ?? 'Keine Reflexion ausgewählt.'}</strong>
+                    {' · '}{selectedFeedbackActionReason}
+                    {selectedFeedbackPair && <> · Dauerhafte Originale: {selectedFeedbackPair.durableOriginals}/2</>}
+                  </p>
+                  <div className="g11-generation-actions">
+                    <button
+                      type="button"
+                      disabled={!writable || !consent || !feedbackBatchSelection.length || !feedbackBatchSelection.some(id => eligibleFeedbackIds.includes(id)) || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      onClick={() => void startFeedbackBatch()}
+                    >
+                      Ausgewählte Reflexionen nacheinander bearbeiten ({feedbackBatchSelection.length})
+                    </button>
+                    {selectedFeedbackEligibility?.eligible && selectedFeedbackPair?.missingConditions.length
+                      ? <button
+                        type="button"
+                        disabled={!writable || !consent || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                        onClick={() => void startFeedbackIndividual()}
+                      >
+                        {selectedFeedbackPair.missingConditions.length === 2
+                          && selectedFeedbackPair.currentOriginals === 0
+                          && !(session.feedback?.format === 'paired_document_generation'
+                            && Object.values(session.feedback.conditions).some(condition => condition.attempt_ids.length > 0))
+                          ? 'Beide Rückmeldungen generieren'
+                          : 'Fehlende Variante erneut anfragen'}
+                      </button>
+                      : selectedFeedbackEligibility && !selectedFeedbackEligibility.eligible
+                        && selectedFeedbackPair?.state === 'noncomparable'
+                        ? <p role="status">Das vollständige, nicht vergleichbare Paar bleibt unverändert erhalten. Eine erneute Generierung oder ein Vergleich ist gesperrt.</p>
+                        : selectedFeedbackPair?.ready
+                          ? <p role="status">Bereit zum Rückmeldungsvergleich. Der Vergleich ist ein nachgelagerter Schritt und wird in WP6 nicht ausgeführt.</p>
+                          : null}
+                    {saveState === 'failed' && <button type="button" disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
+                  </div>
+                  {feedbackBatchActionReason && <p className="g11-disabled-reason" role="status">Stapelaktion nicht verfügbar: {feedbackBatchActionReason}</p>}
+                  {selectedFeedbackEligibility && !selectedFeedbackEligibility.eligible
+                    && selectedFeedbackActionReason !== 'Die fehlenden Rückmeldungen können angefragt werden.'
+                    && <p className="g11-disabled-reason" role="status">Einzelaktion nicht verfügbar: {selectedFeedbackActionReason}</p>}
+                  {selectedFeedbackPair?.state === 'unsaved' && <p className="g11-warning" role="status">
+                    Ein oder mehrere Originale liegen nur im angewendeten Arbeitsstand vor. Wiederholen Sie zuerst exakt das Speichern; es wird dabei keine Generierung ausgelöst.
+                  </p>}
+                  {feedbackProgress.selectedSessionIds.length > 0 && <div className="g11-generation-progress" role="status" aria-live="polite">
+                    <ul className="g11-generation-counts" aria-label="Zusammenfassung der Rückmeldungswarteschlange">
+                      <li>Ausgewählte Reflexionen: {feedbackBatchSummary.selectedReflections}</li>
+                      <li>Fehlende Bedingungsanfragen: {feedbackBatchSummary.missingConditionTasks}</li>
+                      <li>Dauerhafte technische Endausgänge: {feedbackBatchSummary.persistedTerminalOutcomes}</li>
+                      <li>Dauerhaft gespeicherte Originale: {feedbackBatchSummary.durableSuccessfulOriginals} / {feedbackBatchSummary.selectedReflections * 2}</li>
+                      <li>Vergleichbare Paare: {feedbackBatchSummary.comparablePairs}</li>
+                      <li>Nicht gestartet / ausgeschlossen: {feedbackBatchSummary.exclusions}</li>
+                    </ul>
+                    <p>
+                      {feedbackProgress.currentSessionId
+                        ? ` · Aktiv: ${displayLabelForId(feedbackProgress.currentSessionId)}`
+                        : ''}
+                      {feedbackProgress.paused ? ' · angehalten' : ''}
+                      {feedbackProgress.currentCondition ? ' · aktive technische Bedingung ist in den Details aufgeführt' : ''}
+                    </p>
+                    <p>{feedbackProgress.message}</p>
+                    {feedbackProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => feedbackCoordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
+                    {feedbackProgress.paused && workspace.current.generationActive && <button
+                      disabled={!writable || !consent || feedbackProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      onClick={() => void resumeFeedbackGeneration()}
+                    >Warteschlange fortsetzen</button>}
+                    {feedbackProgress.selectedSessionIds.map(sessionId => {
+                      const item = sessions.find(candidate => candidate.session_id === sessionId)
+                      const pair = feedbackPresentations.get(sessionId)
+                      if (!item || !pair) return null
+                      return <details className="g11-feedback-technical-details" key={sessionId}>
+                        <summary>{displayLabelForId(sessionId)}: technische Bedingungen (G1/G1.1)</summary>
+                        <ul>{pair.conditions.map(condition => <li key={condition.condition}>
+                          <strong>{condition.condition}:</strong> {condition.status}
+                          {condition.safeErrorCategory
+                            && <p>{condition.currentAttempt ? '' : 'Letzter gespeicherter Ausgang. '}{feedbackFailureGuidance(condition.safeErrorCategory, condition.status.startsWith('Unterbrochen') ? 'interrupted' : 'failed')}</p>}
+                        </li>)}</ul>
+                      </details>
+                    })}
+                    {feedbackProgress.outcomes.some(outcome => outcome.state !== 'succeeded') && <div className="g11-generation-attention">
+                      <h3>Betroffene Reflexionen</h3>
+                      <ul>{[...new Set(feedbackProgress.outcomes
+                        .filter(outcome => outcome.state !== 'succeeded')
+                        .map(outcome => outcome.sessionId))]
+                        .map(sessionId => {
+                          const item = sessions.find(candidate => candidate.session_id === sessionId)
+                          const outcome = [...feedbackProgress.outcomes].reverse().find(candidate => candidate.sessionId === sessionId && candidate.state !== 'succeeded')
+                          if (!item || !outcome || outcome.state === 'succeeded') return null
+                          return <li key={sessionId}>
+                            <button type="button" onClick={() => requestSessionSelection(sessionId)}>
+                              {displayLabelForId(sessionId)} öffnen · fehlende Variante
+                            </button>
+                            <p>{feedbackFailureGuidance(outcome.safeErrorCategory, outcome.state)}</p>
+                          </li>
+                        })}</ul>
+                    </div>}
+                  </div>}
+                  {feedbackProgress.exclusions && Object.keys(feedbackProgress.exclusions).length > 0 && <div className="g11-generation-exclusions" role="status">
+                    <h3>Nicht gestartet</h3>
+                    <ul>{Object.entries(feedbackProgress.exclusions).map(([id, reason]) => {
+                      const excluded = sessions.find(item => item.session_id === id)
+                      return <li key={id}>
+                      {excluded ? reflectionDisplayLabels.get(excluded.session_id) ?? excluded.reflection_label : 'Unbekannte Reflexion'}: {reason}
+                      </li>
+                    })}</ul>
+                  </div>}
+                  {selectedFeedbackPair?.conditions.length ? <details className="g11-feedback-technical-details">
+                    <summary>Technische Bedingungen (G1/G1.1)</summary>
+                    <ul>{selectedFeedbackPair.conditions.map(condition => <li key={condition.condition}>
+                      <strong>{condition.condition}:</strong> {condition.status}
+                      {condition.safeErrorCategory
+                        && <p>{condition.currentAttempt ? '' : 'Letzter gespeicherter Ausgang. '}{feedbackFailureGuidance(condition.safeErrorCategory, condition.status.startsWith('Unterbrochen') ? 'interrupted' : 'failed')}</p>}
+                    </li>)}</ul>
+                  </details> : null}
+                </section>}
 
                 {workspaceSaveState !== 'saved' && <section className="g11-warning" role="status" aria-live="polite">
                   <h2>Speicherstatus des Arbeitsbereichs: {stateLabels[workspaceSaveState]}</h2>
@@ -1246,22 +1670,32 @@ export default function G11Workbench() {
                 </section>}
 
                 <details className="g11-research-record">
-                  <summary>Vorbereiteter Text und historischer Arbeitsstand</summary>
+                  <summary>Vorbereiteter Text und Forschungsstand</summary>
                   <p>Diese Forschungsdaten werden schreibgeschützt angezeigt. Die Originalanalyse und Korrekturhistorie bleiben in der Analyseansicht zugänglich.</p>
                   <h3>Vorbereiteter Reflexionstext</h3>
                   <pre>{session.prepared_text}</pre>
-                  {session.feedback && <div>
-                    <h3>Vorhandener Feedback-Datensatz (schreibgeschützt)</h3>
-                    <pre>{typeof session.feedback.draft === 'string'
-                      ? session.feedback.draft
-                      : session.feedback.draft
-                        ? JSON.stringify(session.feedback.draft, null, 2)
-                        : typeof session.feedback.original === 'string'
-                          ? session.feedback.original
-                          : session.feedback.original
-                            ? JSON.stringify(session.feedback.original, null, 2)
-                            : 'Kein Feedback gespeichert.'}</pre>
-                  </div>}
+                  {session.feedback?.format === 'paired_document_generation'
+                    ? <div>
+                      <h3>Gepaarter Rückmeldungsdatensatz (Inhalte in WP6 nicht angezeigt)</h3>
+                      <p>
+                        {selectedFeedbackPair?.status ?? 'Der Paarstatus wird geprüft.'}
+                        {' · Dauerhafte Originale: '}{selectedFeedbackPair?.durableOriginals ?? 0}/2
+                      </p>
+                    </div>
+                    : session.feedback && <div>
+                      <h3>{session.feedback.format === 'document_generation'
+                        ? 'Historische Einzelgenerierung (schreibgeschützt)'
+                        : 'Historischer Legacy-Datensatz (schreibgeschützt)'}</h3>
+                      <pre>{typeof session.feedback.draft === 'string'
+                        ? session.feedback.draft
+                        : session.feedback.draft
+                          ? JSON.stringify(session.feedback.draft, null, 2)
+                          : typeof session.feedback.original === 'string'
+                            ? session.feedback.original
+                            : session.feedback.original
+                              ? JSON.stringify(session.feedback.original, null, 2)
+                              : 'Kein Feedback gespeichert.'}</pre>
+                    </div>}
                 </details>
               </>}
           </div>

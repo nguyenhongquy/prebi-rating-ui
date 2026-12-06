@@ -43,6 +43,7 @@ export interface FeedbackOutcomeSummary {
 export interface FeedbackGenerationProgress {
   running: boolean
   paused: boolean
+  selectedSessionIds: string[]
   queueSessionIds: string[]
   queueConditions: FeedbackWorkItem[]
   currentSessionId: string | null
@@ -67,6 +68,7 @@ type CoordinatorOptions = {
 const initialProgress = (): FeedbackGenerationProgress => ({
   running: false,
   paused: false,
+  selectedSessionIds: [],
   queueSessionIds: [],
   queueConditions: [],
   currentSessionId: null,
@@ -280,6 +282,7 @@ export class PairedFeedbackGenerationCoordinator {
       }
       this.update({
         ...initialProgress(),
+        selectedSessionIds: uniqueIds,
         queueSessionIds: [...new Set(queueConditions.map(item => item.sessionId))],
         queueConditions,
         exclusions,
