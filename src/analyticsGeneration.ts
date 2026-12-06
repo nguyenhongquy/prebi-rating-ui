@@ -7,6 +7,7 @@ import {
   type PersistenceState,
 } from './g11Workspace'
 import { canonicalJson } from './ratingValidation'
+import { checkPendingGenerationSnapshot, persistGenerationSnapshot } from './generationLifecycle'
 
 export type AnalyticsEligibility = { eligible: true } | { eligible: false; reason: string }
 
@@ -383,7 +384,7 @@ export class AnalyticsGenerationCoordinator {
     let pending = beginAnalyticsRequest(session, attemptId)
     this.pendingSnapshot = pending
     try {
-      await this.workspace.persistenceBarrier(pending)
+      await persistGenerationSnapshot(this.workspace, pending)
     } catch (error) {
       this.pauseAfterPersistenceFailure(session.session_id, error, 'Die ausstehende Anfrage konnte nicht gespeichert werden. Es wurde keine externe Anfrage gesendet.')
       return
@@ -449,7 +450,7 @@ export class AnalyticsGenerationCoordinator {
       this.outcomeSnapshot = interrupted
       this.outcomePending = true
       try {
-        await this.workspace.persistenceBarrier(interrupted)
+        await persistGenerationSnapshot(this.workspace, interrupted)
         this.workspace.finishAnalyticsRequestContext(context)
         this.requestContext = undefined
         this.outcomePending = false
@@ -464,6 +465,28 @@ export class AnalyticsGenerationCoordinator {
       } catch (error) {
         this.pauseAfterPersistenceFailure(sessionId, error, 'Die nicht gesendete Anfrage konnte nicht als unterbrochen gespeichert werden.')
       }
+      return
+    }
+
+    const sharedSnapshotCheck = await checkPendingGenerationSnapshot({
+      workspace: this.workspace,
+      sessionId,
+      attemptId: context.attemptId,
+      expected: session,
+      isContextCurrent: () => this.workspace.isAnalyticsRequestContextCurrent(context),
+      pendingAttempt: current => current.analytics_request?.state === 'pending'
+        ? current.analytics_request.attempt_id
+        : null,
+      hasConsent: this.options.hasConsent,
+    })
+    if (sharedSnapshotCheck !== 'current') {
+      this.blockedAttempt = sharedSnapshotCheck !== 'unsaved' && sharedSnapshotCheck !== 'consent_withdrawn'
+      const message = sharedSnapshotCheck === 'unsaved'
+        ? 'Der Arbeitsbereich enthält nicht gespeicherte Änderungen. Es wurde keine externe Anfrage gesendet.'
+        : sharedSnapshotCheck === 'consent_withdrawn'
+          ? 'Erteilen Sie vor dem Fortsetzen erneut Ihre Zustimmung zur externen Verarbeitung.'
+          : 'Der gespeicherte Analyseversuch ist nicht mehr aktuell. Es wurde nichts gesendet.'
+      this.pauseQueue(message)
       return
     }
 
@@ -525,7 +548,7 @@ export class AnalyticsGenerationCoordinator {
     }
 
     try {
-      await this.workspace.persistenceBarrier(outcome)
+      await persistGenerationSnapshot(this.workspace, outcome)
     } catch (error) {
       this.outcomePending = true
       this.outcomeSnapshot = outcome

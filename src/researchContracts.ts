@@ -26,6 +26,17 @@ import researchSessionSchema from '../schemas/g1.1/research-session-1.0.0.schema
 import workspaceExportSchema from '../schemas/g1.1/workspace-export-1.0.0.schema.json'
 import researchSessionSchema11 from '../schemas/g1.1/research-session-1.1.0.schema.json'
 import workspaceExportSchema11 from '../schemas/g1.1/workspace-export-1.1.0.schema.json'
+import researchSessionSchema12 from '../schemas/g1.1/research-session-1.2.0.schema.json'
+import workspaceExportSchema12 from '../schemas/g1.1/workspace-export-1.2.0.schema.json'
+import {
+  compareFeedbackPair,
+  isHistoricalFeedbackArtifact,
+  validateFeedbackArtifact,
+  validateConfirmedAnalyticsReference,
+  type ConfirmedAnalyticsReference,
+  type FeedbackCondition,
+  type FeedbackGenerationArtifact,
+} from './feedbackContracts'
 import analyticsReviewQuestionnaire from '../questionnaires/g1.1/analytics-review-1.0.0.json'
 import analyticsReviewQuestionnaire11 from '../questionnaires/g1.1/analytics-review-1.1.0.json'
 import feedbackBaselineQuestionnaire from '../questionnaires/g1.1/feedback-baseline-1.0.0.json'
@@ -139,12 +150,31 @@ export interface FeedbackRejection {
 }
 
 export interface FeedbackContainer {
+  format?: 'legacy' | 'document_generation'
   original: unknown // Immutable originally generated feedback
   draft?: unknown | null
   revisions?: FeedbackRevision[]
   approval?: FeedbackApproval | null
   rejection?: FeedbackRejection | null
 }
+
+export interface PairedFeedbackCondition {
+  request: TechnicalRequestState
+  attempt_ids: string[]
+  original: FeedbackGenerationArtifact | null
+}
+
+export interface PairedFeedbackContainer {
+  format: 'paired_document_generation'
+  conditions: Record<FeedbackCondition, PairedFeedbackCondition>
+  original?: never
+  draft?: never
+  revisions?: never
+  approval?: never
+  rejection?: never
+}
+
+export type SessionFeedback = FeedbackContainer | PairedFeedbackContainer
 
 export interface AnalyticsRejection {
   timestamp: string // ISO 8601 UTC
@@ -177,7 +207,7 @@ interface ResearchSessionBase {
   created_at: string // ISO 8601 UTC
   updated_at: string // ISO 8601 UTC
   stage: SessionStage
-  feedback: FeedbackContainer | null
+  feedback: SessionFeedback | null
   analytics_request?: TechnicalRequestState
   feedback_request?: TechnicalRequestState
   analytics_attempt_ids?: string[]
@@ -189,11 +219,12 @@ interface ResearchSessionBase {
 export type ResearchSession = ResearchSessionBase & (
   | { schema_version: '1.0.0'; bundle_position?: never; analytics: (Omit<AnalyticsContainer, 'generation_backend_commit'> & { generation_backend_commit?: never }) | null }
   | { schema_version: '1.1.0'; bundle_position: number | null; analytics: (AnalyticsContainer & { generation_backend_commit: string | null }) | null }
+  | { schema_version: '1.2.0'; bundle_position: number | null; analytics: (AnalyticsContainer & { generation_backend_commit: string | null }) | null }
 )
 
 export interface WorkspaceExport {
   kind: 'prebi_workspace_export'
-  schema_version: '1.0.0' | '1.1.0'
+  schema_version: '1.0.0' | '1.1.0' | '1.2.0'
   exported_at: string // ISO 8601 UTC
   lecturer_id: LecturerId
   application_version: string
@@ -242,6 +273,8 @@ let researchSessionValidator: ValidateFunction<ResearchSession> | undefined
 let workspaceExportValidator: ValidateFunction<WorkspaceExport> | undefined
 let researchSessionValidator11: ValidateFunction<ResearchSession> | undefined
 let workspaceExportValidator11: ValidateFunction<WorkspaceExport> | undefined
+let researchSessionValidator12: ValidateFunction<ResearchSession> | undefined
+let workspaceExportValidator12: ValidateFunction<WorkspaceExport> | undefined
 let reflectionAnalyticsValidator: ValidateFunction<Record<string, unknown>> | undefined
 
 function getReflectionBundleValidator(): ValidateFunction<ReflectionBundle> {
@@ -250,6 +283,10 @@ function getReflectionBundleValidator(): ValidateFunction<ReflectionBundle> {
 }
 
 function getResearchSessionValidator(version: unknown): ValidateFunction<ResearchSession> {
+  if (version === '1.2.0') {
+    if (!researchSessionValidator12) researchSessionValidator12 = ajv.compile(researchSessionSchema12) as ValidateFunction<ResearchSession>
+    return researchSessionValidator12
+  }
   if (version === '1.1.0') {
     if (!researchSessionValidator11) researchSessionValidator11 = ajv.compile(researchSessionSchema11) as ValidateFunction<ResearchSession>
     return researchSessionValidator11
@@ -260,6 +297,10 @@ function getResearchSessionValidator(version: unknown): ValidateFunction<Researc
 }
 
 function getWorkspaceExportValidator(version: unknown): ValidateFunction<WorkspaceExport> {
+  if (version === '1.2.0') {
+    if (!workspaceExportValidator12) workspaceExportValidator12 = ajv.compile(workspaceExportSchema12) as ValidateFunction<WorkspaceExport>
+    return workspaceExportValidator12
+  }
   if (version === '1.1.0') {
     if (!workspaceExportValidator11) workspaceExportValidator11 = ajv.compile(workspaceExportSchema11) as ValidateFunction<WorkspaceExport>
     return workspaceExportValidator11
@@ -328,11 +369,17 @@ function validateEventPayload(event: ResearchEvent, version: ResearchSession['sc
     const reference = details.confirmed_analytics_reference as Record<string, unknown> | undefined
     requireThat(reference?.type === 'analytics' && reference.revision === 0 && reference.state === 'confirmed',
       'feedback_requested requires a confirmed analytics reference.')
+    validateConfirmedAnalyticsReference(reference)
+    if (details.condition !== undefined) requireThat(details.condition === 'G1' || details.condition === 'G1.1',
+      'feedback_requested condition is unsupported.')
   } else if (type === 'analytics_requested' || type === 'analytics_succeeded' || type === 'analytics_failed' || type === 'analytics_interrupted'
     || type === 'feedback_succeeded' || type === 'feedback_failed' || type === 'feedback_interrupted') {
     if (details !== null && details !== undefined) {
       requireThat(typeof details.attempt_id === 'string' && ATTEMPT_ID.test(details.attempt_id as string), `${type} requires attempt_id.`)
       if (type.includes('failed')) requireThat(typeof details.safe_error_category === 'string', `${type} requires safe_error_category.`)
+      if (type.startsWith('feedback_') && details.condition !== undefined) {
+        requireThat(details.condition === 'G1' || details.condition === 'G1.1', `${type} condition is unsupported.`)
+      }
     }
   } else if (type === 'feedback_revision_recorded') {
     requireThat(Number.isInteger(details?.feedback_revision) && (details?.feedback_revision as number) >= 1, 'feedback_revision_recorded requires feedback_revision.')
@@ -457,6 +504,10 @@ function validateFeedbackState(session: ResearchSession): void {
   
   if (session.feedback) {
     requireThat(session.analytics?.confirmed_at, 'Feedback requires confirmed analytics.')
+    if (session.feedback.format === 'paired_document_generation') {
+      validatePairedFeedbackState(session, session.feedback)
+      return
+    }
     if (session.feedback.rejection) {
       requireThat(session.stage === 'feedback_rejected', 'Rejected feedback must be in feedback_rejected stage.')
     }
@@ -477,6 +528,79 @@ function validateFeedbackState(session: ResearchSession): void {
         requireThat(session.feedback.rejection.reason_codes.length === session.feedback.rejection.reasons.length,
           'Rejection reason codes must correspond to rejection reasons.')
       }
+    }
+
+    function validatePairedFeedbackState(session: ResearchSession, feedback: PairedFeedbackContainer): void {
+      requireThat(session.schema_version === '1.2.0', 'Paired feedback requires ResearchSession v1.2.0.')
+      requireThat(session.analytics?.locked_at, 'Paired feedback requires permanently locked analytics.')
+      requireThat(session.feedback_request === undefined && session.feedback_attempt_ids === undefined,
+        'Paired feedback cannot duplicate condition request state at the session level.')
+      requireThat(isRecord(session.analytics.reviewed), 'Paired feedback requires a complete reviewed analytics artifact.')
+      const confirmedAnalytics = session.analytics.reviewed
+      const reference = validateConfirmedAnalyticsReference({
+        type: 'analytics',
+        revision: 0,
+        state: 'confirmed',
+        confirmed_at: session.analytics.confirmed_at,
+      })
+      const sessionAttempts = new Set<string>()
+      const eventAttempts = new Map<string, { condition: FeedbackCondition; requested: boolean; outcome?: string }>()
+      for (const event of session.events) {
+        if (!event.type.startsWith('feedback_') || !isRecord(event.details) || event.details.condition === undefined) continue
+        const condition = event.details.condition
+        const attemptId = event.details.attempt_id
+        if (condition !== 'G1' && condition !== 'G1.1') continue
+        if (typeof attemptId !== 'string') continue
+        const key = `${condition}:${attemptId}`
+        const entry = eventAttempts.get(key) ?? { condition, requested: false }
+        if (event.type === 'feedback_requested') entry.requested = true
+        else if (['feedback_succeeded', 'feedback_failed', 'feedback_interrupted'].includes(event.type)) entry.outcome = event.type
+        eventAttempts.set(key, entry)
+      }
+      for (const condition of ['G1', 'G1.1'] as const) {
+        const state = feedback.conditions[condition]
+        requireThat(Array.isArray(state.attempt_ids), `Paired ${condition} attempt history is invalid.`)
+        for (const attemptId of state.attempt_ids) {
+          requireThat(ATTEMPT_ID.test(attemptId) && !sessionAttempts.has(attemptId),
+            'Feedback attempt identifiers must be valid and unique across conditions.')
+          sessionAttempts.add(attemptId)
+          const event = eventAttempts.get(`${condition}:${attemptId}`)
+          requireThat(event?.requested, `Paired ${condition} attempt history is missing its request event.`)
+        }
+        const request = state.request
+        if (request.state === 'idle') {
+          requireThat(request.attempt_id === null && state.attempt_ids.length === 0 && state.original === null,
+            `Idle paired ${condition} state cannot have attempts or an artifact.`)
+        } else {
+          requireThat(request.attempt_id !== null && state.attempt_ids.includes(request.attempt_id),
+            `Paired ${condition} request attempt is missing from its history.`)
+          const currentAttempt = eventAttempts.get(`${condition}:${request.attempt_id}`)
+          requireThat(currentAttempt?.requested
+            && (request.state === 'pending'
+              ? currentAttempt.outcome === undefined
+              : currentAttempt.outcome === `feedback_${request.state}`),
+          `Paired ${condition} request state does not match its event history.`)
+        }
+        if (request.state === 'pending') {
+          requireThat(state.original === null, `Pending paired ${condition} request cannot already have an artifact.`)
+        } else if (request.state === 'succeeded') {
+          requireThat(state.original !== null, `Successful paired ${condition} request requires its original artifact.`)
+        } else {
+          requireThat(state.original === null, `Failed or interrupted paired ${condition} request cannot have an artifact.`)
+        }
+        if (state.original) {
+          validateFeedbackArtifact(state.original, {
+            condition,
+            documentId: session.reflection_id,
+            confirmedAnalyticsReference: reference,
+            confirmedAnalytics,
+            allowSyntheticCommit: false,
+          })
+        }
+      }
+      const comparison = compareFeedbackPair(feedback.conditions.G1.original, feedback.conditions['G1.1'].original)
+      requireThat(session.stage === (comparison.comparable ? 'feedback_review' : 'analytics_confirmed'),
+        'Paired feedback stage must follow derived complete-pair comparability.')
     }
   }
 }
@@ -548,7 +672,7 @@ export function parseResearchSession(value: unknown): ResearchSession {
   validateAnalyticsState(session)
   validateFeedbackState(session)
   
-  if (session.feedback) {
+  if (session.feedback && session.feedback.format !== 'paired_document_generation') {
     validateFeedbackRevisions(session.feedback)
   }
   
@@ -601,8 +725,31 @@ export function parseWorkspaceExport(value: unknown): WorkspaceExport {
 }
 
 export function migrateResearchSession(value: unknown): ResearchSession {
-  const session = parseResearchSession(value)
-  if (session.schema_version === '1.1.0') return session
+  const parsed = parseResearchSession(value)
+  if (parsed.schema_version === '1.2.0') return parsed
+  const version11 = migrateResearchSessionTo11(parsed)
+  const feedback = version11.feedback
+    ? {
+        ...version11.feedback,
+        format: isHistoricalFeedbackArtifact(version11.feedback.original)
+          && version11.feedback_request?.state === 'succeeded'
+          && version11.feedback_request.attempt_id !== null
+          && version11.events.some(event => event.type === 'feedback_succeeded'
+            && isRecord(event.details)
+            && event.details.attempt_id === version11.feedback_request?.attempt_id)
+          ? 'document_generation' as const
+          : 'legacy' as const,
+      }
+    : null
+  return parseResearchSession({
+    ...version11,
+    schema_version: '1.2.0',
+    feedback,
+  })
+}
+
+function migrateResearchSessionTo11(session: ResearchSession): ResearchSession {
+  if (session.schema_version === '1.1.0' || session.schema_version === '1.2.0') return session
   return parseResearchSession({
     ...session,
     schema_version: '1.1.0',
@@ -612,13 +759,81 @@ export function migrateResearchSession(value: unknown): ResearchSession {
 }
 
 export function migrateWorkspaceExport(value: unknown): WorkspaceExport {
-  const workspace = parseWorkspaceExport(value)
-  if (workspace.schema_version === '1.1.0') return workspace
+  const parsed = parseWorkspaceExport(value)
+  if (parsed.schema_version === '1.2.0') return parsed
+  const workspace11 = parsed.schema_version === '1.0.0'
+    ? parseWorkspaceExport({
+        ...parsed,
+        schema_version: '1.1.0',
+        sessions: parsed.sessions.map(migrateResearchSessionTo11),
+      })
+    : parsed
   return parseWorkspaceExport({
-    ...workspace,
-    schema_version: '1.1.0',
-    sessions: workspace.sessions.map(migrateResearchSession),
+    ...workspace11,
+    schema_version: '1.2.0',
+    sessions: workspace11.sessions.map(migrateResearchSession),
   })
+}
+
+function requirePrefix<T>(before: T[], after: T[], message: string): void {
+  requireThat(after.length >= before.length
+    && before.every((value, index) => canonicalJson(value) === canonicalJson(after[index])), message)
+}
+
+export function assertResearchSessionTransition(previousValue: ResearchSession, nextValue: ResearchSession): void {
+  const previous = migrateResearchSession(previousValue)
+  const next = migrateResearchSession(nextValue)
+  requireThat(previous.session_id === next.session_id
+    && previous.lecturer_id === next.lecturer_id
+    && previous.bundle_id === next.bundle_id
+    && previous.reflection_id === next.reflection_id
+    && previous.reflection_label === next.reflection_label
+    && previous.prepared_text === next.prepared_text,
+  'Research session identity and prepared text are immutable.')
+  requireThat(next.revision >= previous.revision
+    && (next.revision !== previous.revision || canonicalJson(next) === canonicalJson(previous)),
+  'A changed research session must have a higher revision.')
+  requirePrefix(previous.events, next.events, 'Research events are append-only.')
+  requirePrefix(previous.analytics_attempt_ids ?? [], next.analytics_attempt_ids ?? [], 'Analytics attempt history is append-only.')
+  if (previous.feedback_attempt_ids) {
+    requirePrefix(previous.feedback_attempt_ids, next.feedback_attempt_ids ?? [], 'Feedback attempt history is append-only.')
+  }
+  if (previous.analytics) {
+    requireThat(next.analytics
+      && canonicalJson(previous.analytics.original) === canonicalJson(next.analytics.original),
+    'Original analytics are immutable.')
+    if (previous.analytics.confirmed_at) {
+      requireThat(next.analytics.confirmed_at === previous.analytics.confirmed_at,
+        'Analytics confirmation is immutable.')
+    }
+    if (previous.analytics.locked_at) {
+      requireThat(next.analytics.locked_at === previous.analytics.locked_at
+        && canonicalJson(previous.analytics.reviewed) === canonicalJson(next.analytics.reviewed),
+      'Locked confirmed analytics cannot be changed or unlocked.')
+    }
+  }
+  const priorFeedback = previous.feedback
+  const nextFeedback = next.feedback
+  if (priorFeedback?.format === 'paired_document_generation') {
+    requireThat(nextFeedback?.format === 'paired_document_generation',
+      'Paired feedback format and condition records are immutable.')
+    for (const condition of ['G1', 'G1.1'] as const) {
+      const before = priorFeedback.conditions[condition]
+      const after = nextFeedback.conditions[condition]
+      requirePrefix(before.attempt_ids, after.attempt_ids, `Paired ${condition} attempt history is append-only.`)
+      if (before.original) {
+        requireThat(canonicalJson(before.original) === canonicalJson(after.original),
+          `Successful ${condition} feedback original is immutable.`)
+      }
+    }
+  } else if (priorFeedback) {
+    requireThat(nextFeedback && nextFeedback.format === priorFeedback.format
+      && canonicalJson(priorFeedback.original) === canonicalJson(nextFeedback.original),
+    'Historical feedback format and original artifact are immutable.')
+  } else {
+    requireThat(!(nextFeedback && (nextFeedback.format === 'legacy' || nextFeedback.format === 'document_generation')),
+      'Historical feedback cannot be introduced through an ordinary session update.')
+  }
 }
 
 export function isAnalyticsReviewReadOnly(session: ResearchSession): boolean {
@@ -689,7 +904,7 @@ export function createResearchSession(
   
   const session: ResearchSession = {
     kind: 'prebi_research_session',
-    schema_version: '1.1.0',
+    schema_version: '1.2.0',
     session_id: brandUUID(sessionId || browserRandomUUID()),
     lecturer_id: lecturerId,
     bundle_id: bundleId,
@@ -721,8 +936,9 @@ export function createResearchSession(
 const terminalStages: SessionStage[] = ['approved', 'analytics_rejected', 'feedback_rejected']
 function nextSession(session: ResearchSession, patch: Partial<ResearchSessionBase> & { analytics?: AnalyticsContainer | null }, timestamp = new Date().toISOString(), revisionIncrement = 1): ResearchSession {
   requireThat(!terminalStages.includes(session.stage), 'Terminal sessions are read-only.')
-  const next = structuredClone({ ...session, ...patch, revision: session.revision + revisionIncrement, updated_at: timestamp })
-  return parseResearchSession(next)
+  const next = parseResearchSession(structuredClone({ ...session, ...patch, revision: session.revision + revisionIncrement, updated_at: timestamp }))
+  assertResearchSessionTransition(session, next)
+  return next
 }
 
 function appendEvent(session: ResearchSession, type: ResearchEventType, timestamp: string, details: Record<string, unknown> | null = null): ResearchEvent[] {
@@ -820,6 +1036,8 @@ export function rejectAnalytics(session: ResearchSession, timestamp = new Date()
 }
 
 export function beginFeedbackRequest(session: ResearchSession, attemptId: string, timestamp = new Date().toISOString(), feedback?: unknown): ResearchSession {
+  requireThat(session.schema_version !== '1.2.0',
+    'New feedback generation requires the paired G1/G1.1 lifecycle.')
   requireThat(ATTEMPT_ID.test(attemptId), 'Attempt ID is invalid.')
   requireThat(session.analytics?.confirmed_at, 'Feedback requires confirmed analytics.')
   requireThat(['analytics_confirmed', 'feedback_review'].includes(session.stage), 'Feedback request is not allowed from this source stage.')
@@ -847,6 +1065,8 @@ export function beginFeedbackRequest(session: ResearchSession, attemptId: string
 }
 
 export function finishFeedbackRequest(session: ResearchSession, attemptId: string, result: 'succeeded' | 'failed' | 'interrupted', timestamp = new Date().toISOString(), feedback?: unknown, safeErrorCategory?: string): ResearchSession {
+  requireThat(session.schema_version !== '1.2.0',
+    'New feedback generation requires the paired G1/G1.1 lifecycle.')
   requireThat(session.feedback_request?.attempt_id === attemptId, 'Attempt ID does not match the pending feedback request.')
   requireThat(session.feedback_request?.state === 'pending', 'No pending feedback request.')
   requireThat(['analytics_confirmed', 'feedback_review'].includes(session.stage), 'Feedback request completion is not allowed from this stage.')
@@ -866,6 +1086,177 @@ export function finishFeedbackRequest(session: ResearchSession, attemptId: strin
     events: appendEvent(session, eventType, timestamp, eventDetails),
   })
   return parseResearchSession(next)
+}
+
+function emptyPairedFeedbackState(): PairedFeedbackContainer {
+  const idleRequest = (): TechnicalRequestState => ({
+    state: 'idle',
+    attempt_id: null,
+    started_at: null,
+    finished_at: null,
+    safe_error_category: null,
+  })
+  return {
+    format: 'paired_document_generation',
+    conditions: {
+      G1: { request: idleRequest(), attempt_ids: [], original: null },
+      'G1.1': { request: idleRequest(), attempt_ids: [], original: null },
+    },
+  }
+}
+
+export function beginPairedFeedbackRequest(
+  session: ResearchSession,
+  condition: FeedbackCondition,
+  attemptId: string,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  requireThat(session.schema_version === '1.2.0', 'Paired feedback requests require ResearchSession v1.2.0.')
+  requireThat(ATTEMPT_ID.test(attemptId), 'Attempt ID is invalid.')
+  requireThat(session.stage === 'analytics_confirmed', 'Paired feedback requests require confirmed analytics.')
+  const analytics = session.analytics
+  const confirmedAt = analytics?.confirmed_at
+  requireThat(typeof confirmedAt === 'string', 'Paired feedback requires confirmed analytics.')
+  const reviewed = analytics?.reviewed
+  const metadata = isRecord(reviewed) ? reviewed.metadata : undefined
+  requireThat(analytics
+    && analytics.rejection === null
+    && isRecord(reviewed)
+    && reviewed.state === 'confirmed'
+    && reviewed.document_id === session.reflection_id
+    && reviewed.original_text === session.prepared_text
+    && reviewed.document_text === session.prepared_text
+    && isRecord(metadata)
+    && metadata.schema_version === '1.0.0'
+    && metadata.codebook_version === '0.1.0'
+    && !isAnalyticsReviewReadOnly(session),
+  'Paired feedback requires supported, unmodified confirmed analytics.')
+  requireThat(session.analytics_request?.state === 'succeeded'
+    && !!session.analytics_request.attempt_id
+    && session.analytics_attempt_ids?.includes(session.analytics_request.attempt_id)
+    && session.events.some(event => event.type === 'analytics_succeeded'
+      && isRecord(event.details)
+      && event.details.attempt_id === session.analytics_request?.attempt_id)
+    && session.events.some(event => event.type === 'analytics_confirmed'),
+  'Paired feedback requires a complete successful analytics history.')
+  const hasPairedHistory = session.feedback?.format === 'paired_document_generation'
+  requireThat(hasPairedHistory
+    ? session.feedback_request === undefined && session.feedback_attempt_ids === undefined
+    : session.feedback_request?.state === 'idle' && (session.feedback_attempt_ids?.length ?? 0) === 0,
+  'Historical single-generation feedback attempts cannot be reused for paired generation.')
+  const currentFeedback = session.feedback ?? emptyPairedFeedbackState()
+  requireThat(currentFeedback.format === 'paired_document_generation',
+    'Historical single-generation or legacy feedback cannot be promoted to paired feedback.')
+  const conditions = structuredClone(currentFeedback.conditions)
+  const conditionState = conditions[condition]
+  const otherCondition: FeedbackCondition = condition === 'G1' ? 'G1.1' : 'G1'
+  requireThat(conditions[otherCondition].request.state !== 'pending',
+    'Only one feedback condition request may be pending for a session.')
+  requireThat(['idle', 'failed', 'interrupted'].includes(conditionState.request.state)
+    && conditionState.original === null,
+  `Feedback condition ${condition} is not eligible for another request.`)
+  requireThat(!Object.values(conditions).some(state => state.attempt_ids.includes(attemptId)),
+    'Feedback attempt identifier was already used.')
+  const reference: ConfirmedAnalyticsReference = {
+    type: 'analytics',
+    revision: 0,
+    state: 'confirmed',
+    confirmed_at: confirmedAt,
+  }
+  conditions[condition] = {
+    ...conditionState,
+    request: {
+      state: 'pending',
+      attempt_id: attemptId,
+      started_at: timestamp,
+      finished_at: null,
+      safe_error_category: null,
+    },
+    attempt_ids: [...conditionState.attempt_ids, attemptId],
+  }
+  const updatedAnalytics = structuredClone(analytics)
+  updatedAnalytics.locked_at = updatedAnalytics.locked_at ?? timestamp
+  const baseSession = structuredClone(session)
+  delete baseSession.feedback_request
+  delete baseSession.feedback_attempt_ids
+  return nextSession(baseSession, {
+    stage: 'analytics_confirmed',
+    analytics: updatedAnalytics,
+    feedback: { format: 'paired_document_generation', conditions },
+    events: appendEvent(session, 'feedback_requested', timestamp, {
+      attempt_id: attemptId,
+      condition,
+      confirmed_analytics_reference: reference,
+    }),
+  }, timestamp)
+}
+
+export function finishPairedFeedbackRequest(
+  session: ResearchSession,
+  condition: FeedbackCondition,
+  attemptId: string,
+  result: 'succeeded' | 'failed' | 'interrupted',
+  timestamp = new Date().toISOString(),
+  artifact?: FeedbackGenerationArtifact,
+  safeErrorCategory?: string,
+  responseBackendCommit?: string,
+): ResearchSession {
+  requireThat(session.stage === 'analytics_confirmed', 'Paired feedback completion requires analytics_confirmed stage.')
+  const feedback = session.feedback
+  requireThat(feedback?.format === 'paired_document_generation', 'Paired feedback state is missing.')
+  const conditionState = feedback.conditions[condition]
+  requireThat(conditionState.request.attempt_id === attemptId && conditionState.request.state === 'pending',
+    'Attempt ID does not match the pending feedback condition.')
+  requireThat(result !== 'succeeded' || artifact !== undefined, 'Successful feedback requires a complete artifact.')
+  let original = conditionState.original
+  if (result === 'succeeded') {
+    requireThat(session.analytics?.reviewed && session.analytics.confirmed_at,
+      'Successful feedback requires the locked confirmed analytics artifact.')
+    const reference: ConfirmedAnalyticsReference = {
+      type: 'analytics',
+      revision: 0,
+      state: 'confirmed',
+      confirmed_at: session.analytics.confirmed_at,
+    }
+    original = validateFeedbackArtifact(artifact, {
+      condition,
+      documentId: session.reflection_id,
+      confirmedAnalyticsReference: reference,
+      confirmedAnalytics: session.analytics.reviewed as Record<string, unknown>,
+      ...(responseBackendCommit ? { expectedBackendCommit: responseBackendCommit } : {}),
+    })
+  }
+  const nextConditions = structuredClone(feedback.conditions)
+  const nextRequest: TechnicalRequestState = {
+    ...conditionState.request,
+    state: result,
+    finished_at: timestamp,
+    safe_error_category: safeErrorCategory ?? null,
+  }
+  nextConditions[condition] = {
+    ...conditionState,
+    request: nextRequest,
+    original: result === 'succeeded' ? original : conditionState.original,
+  }
+  const eventType: ResearchEventType = result === 'succeeded'
+    ? 'feedback_succeeded'
+    : result === 'failed' ? 'feedback_failed' : 'feedback_interrupted'
+  const eventDetails = result === 'failed'
+    ? { attempt_id: attemptId, condition, safe_error_category: safeErrorCategory ?? 'unknown_error' }
+    : { attempt_id: attemptId, condition }
+  const comparison = compareFeedbackPair(nextConditions.G1.original, nextConditions['G1.1'].original)
+  return nextSession(session, {
+    feedback: { format: 'paired_document_generation', conditions: nextConditions },
+    stage: comparison.comparable ? 'feedback_review' : 'analytics_confirmed',
+    events: appendEvent(session, eventType, timestamp, eventDetails),
+  }, timestamp)
+}
+
+export function pairedFeedbackComparison(session: ResearchSession) {
+  if (session.feedback?.format !== 'paired_document_generation') {
+    return { complete: false, comparable: false, reasons: ['no_paired_feedback'] }
+  }
+  return compareFeedbackPair(session.feedback.conditions.G1.original, session.feedback.conditions['G1.1'].original)
 }
 
 export function recordFeedbackRevision(session: ResearchSession, feedback: unknown, trigger: FeedbackRevisionTrigger, timestamp = new Date().toISOString(), revision?: number): ResearchSession {
@@ -993,6 +1384,21 @@ export function recoverInterruptedRequests(session: ResearchSession, timestamp =
     next.stage = next.analytics?.confirmed_at ? 'analytics_confirmed' : 'prepared'
     changed = true
   }
+  if (next.feedback?.format === 'paired_document_generation') {
+    for (const condition of ['G1', 'G1.1'] as const) {
+      const state = next.feedback.conditions[condition]
+      if (state.request.state !== 'pending') continue
+      const attemptId = state.request.attempt_id
+      requireThat(typeof attemptId === 'string', `Pending ${condition} feedback is missing its attempt identifier.`)
+      state.request = { ...state.request, state: 'interrupted', finished_at: timestamp, safe_error_category: null }
+      next.events = appendEvent(next, 'feedback_interrupted', timestamp, {
+        attempt_id: attemptId,
+        condition,
+      })
+      changed = true
+    }
+    if (changed) next.stage = 'analytics_confirmed'
+  }
   if (!changed) return structuredClone(next)
   next.revision += 1
   next.updated_at = timestamp
@@ -1072,7 +1478,7 @@ export function classifyWorkspaceRestore(
   if (candidate.kind !== 'prebi_workspace_export') {
     return { type: 'invalid', message: 'Imported kind is invalid.', replacement_confirmed: false }
   }
-  if (candidate.schema_version !== '1.0.0' && candidate.schema_version !== '1.1.0') {
+  if (candidate.schema_version !== '1.0.0' && candidate.schema_version !== '1.1.0' && candidate.schema_version !== '1.2.0') {
     return { type: 'unsupported', message: 'Imported workspace schema version is unsupported.', replacement_confirmed: false }
   }
   let importedWorkspace: WorkspaceExport
@@ -1083,7 +1489,7 @@ export function classifyWorkspaceRestore(
   }
 
   const currentWorkspace: WorkspaceExport = Array.isArray(current)
-    ? { kind: 'prebi_workspace_export', schema_version: '1.1.0', exported_at: new Date(0).toISOString(), lecturer_id: (current[0]?.lecturer_id ?? '') as LecturerId, application_version: 'unknown', sessions: current.map(migrateResearchSession) }
+    ? { kind: 'prebi_workspace_export', schema_version: '1.2.0', exported_at: new Date(0).toISOString(), lecturer_id: (current[0]?.lecturer_id ?? '') as LecturerId, application_version: 'unknown', sessions: current.map(migrateResearchSession) }
     : migrateWorkspaceExport(current)
   if (currentWorkspace.sessions.length === 0) {
     return { type: 'empty-workspace', message: 'Existing workspace is empty.', replacement_confirmed: false }

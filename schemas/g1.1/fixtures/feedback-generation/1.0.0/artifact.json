@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.0.0",
+  "document_id": "doc-synthetic-1",
+  "confirmed_analytics_reference": {
+    "type": "analytics",
+    "revision": 0,
+    "state": "confirmed",
+    "confirmed_at": "2026-12-01T10:00:00.000Z"
+  },
+  "output": {
+    "evidence_synthesis": [
+      {
+        "dimension_id": "SW",
+        "demonstrated_depth": [
+          {
+            "interpretation": "Synthetic observation in the reflection.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "development": [
+          {
+            "interpretation": "Synthetic description of the observation.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "integrative_coherence": [
+          {
+            "interpretation": "Synthetic connection to the reflection context.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "limitations": [],
+        "uncertainty": []
+      },
+      {
+        "dimension_id": "UA",
+        "demonstrated_depth": [
+          {
+            "interpretation": "Synthetic explanation in the reflection.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "development": [
+          {
+            "interpretation": "Synthetic development of the explanation.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "integrative_coherence": [
+          {
+            "interpretation": "Synthetic connection between explanation and context.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "limitations": [],
+        "uncertainty": []
+      },
+      {
+        "dimension_id": "HA",
+        "demonstrated_depth": [
+          {
+            "interpretation": "Synthetic future action in the reflection.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "development": [
+          {
+            "interpretation": "Synthetic development of the future action.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "integrative_coherence": [
+          {
+            "interpretation": "Synthetic connection between action and observation.",
+            "evidence_refs": ["s1"]
+          }
+        ],
+        "limitations": [],
+        "uncertainty": []
+      }
+    ],
+    "assessment": {
+      "component_assessments": [
+        {
+          "dimension_id": "SW",
+          "band": 1.5,
+          "justification": "Synthetic justification grounded in s1.",
+          "evidence_segment_ids": ["s1"],
+          "intermediate_score_explanation": "The lower anchor is met; the higher anchor is not fully supported."
+        },
+        {
+          "dimension_id": "UA",
+          "band": 1.5,
+          "justification": "Synthetic justification grounded in s1.",
+          "evidence_segment_ids": ["s1"],
+          "intermediate_score_explanation": "The lower anchor is met; the higher anchor is not fully supported."
+        },
+        {
+          "dimension_id": "HA",
+          "band": 1.5,
+          "justification": "Synthetic justification grounded in s1.",
+          "evidence_segment_ids": ["s1"],
+          "intermediate_score_explanation": "The lower anchor is met; the higher anchor is not fully supported."
+        }
+      ]
+    },
+    "feedback": {
+      "strengths": [
+        {
+          "message": "Synthetic strength grounded in s1.",
+          "evidence_segment_ids": ["s1"]
+        }
+      ],
+      "weaknesses": [],
+      "suggestions": [
+        {
+          "message": "Synthetic suggestion grounded in s1.",
+          "evidence_segment_ids": ["s1"]
+        }
+      ]
+    }
+  },
+  "provenance": {
+    "run_id": "00000000-0000-4000-8000-000000000001",
+    "generation_timestamp": "2030-01-02T03:04:05Z",
+    "condition": "G1.1",
+    "model_name": "synthetic-fixture-model-no-provider",
+    "generation_parameters": {
+      "fixture_mode": "synthetic-no-provider"
+    },
+    "prompt_components": [
+      {
+        "artifact_id": "generation",
+        "version": "3.0.0",
+        "sha256": "18342470ce5a5d53104aee7bcf6404631ba4b4985659f4c82752964c07bb50f5"
+      },
+      {
+        "artifact_id": "generation_g11_confirmed_analytics",
+        "version": "1.0.0",
+        "sha256": "114ec923e37aa20428567b6949b2c2b6745d1db7da5b72abb1c2ed6c9ffa0af0"
+      }
+    ],
+    "rendered_prompt_sha256": "3a236a874eaf41ad5feb656766e184d843f1e05c1655a40d165efaf9bda97b6e",
+    "rubric_id": "unterrichtsreflexion-expert",
+    "rubric_version": "1.3.0",
+    "rubric_artifact_sha256": "a44919040b64274985d3a086441ac41f07e58d716175336b4825c64f5d2fbcc0",
+    "pipeline_version": "2.0.0",
+    "backend_commit": "0000000000000000000000000000000000000000",
+    "attempt_count": 1
+  }
+}

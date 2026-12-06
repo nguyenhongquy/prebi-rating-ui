@@ -1,0 +1,45 @@
+{
+  "confirmed_analytics": {
+    "document_id": "doc-synthetic-1",
+    "original_text": "  Ä😀é\n 第二行",
+    "document_text": "  Ä😀é\n 第二行",
+    "segments": [
+      {
+        "scope": "uncertain",
+        "scope_confidence": "uncertain",
+        "scope_explanation": "Synthetic uncertainty for fixture.",
+        "boundary_uncertainty": "Synthetic boundary uncertainty.",
+        "process_labels": [
+          {
+            "label": "HA",
+            "source": "lecturer",
+            "confidence": "uncertain",
+            "explanation": "Synthetic uncertain label."
+          }
+        ],
+        "segment_id": "s1",
+        "text": "  Ä😀é\n 第二行",
+        "char_offset_start": 0,
+        "char_offset_end": 11,
+        "order": 0,
+        "edit_history": []
+      }
+    ],
+    "state": "confirmed",
+    "metadata": {
+      "schema_version": "1.0.0",
+      "codebook_version": "0.1.0",
+      "prompt_version": "synthetic-prompt",
+      "model_identifier": "synthetic-model",
+      "analysis_timestamp": "2026-12-01T09:30:00Z"
+    },
+    "next_segment_number": 2
+  },
+  "confirmed_analytics_reference": {
+    "type": "analytics",
+    "revision": 0,
+    "state": "confirmed",
+    "confirmed_at": "2026-12-01T10:00:00.000Z"
+  },
+  "condition": "G1"
+}

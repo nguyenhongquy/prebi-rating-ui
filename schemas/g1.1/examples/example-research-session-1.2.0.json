@@ -1,0 +1,485 @@
+{
+  "kind": "prebi_research_session",
+  "schema_version": "1.2.0",
+  "session_id": "660e8400-e29b-41d4-a716-446655440000",
+  "lecturer_id": "L03",
+  "bundle_id": "550e8400-e29b-41d4-a716-446655440000",
+  "reflection_id": "550e8400-e29b-41d4-a716-446655440001",
+  "reflection_label": "R001",
+  "bundle_position": 0,
+  "prepared_text": "Die Gruppenarbeit war unruhig. Ich möchte klare Rollen vereinbaren.",
+  "revision": 6,
+  "created_at": "2026-12-01T09:00:00.000Z",
+  "updated_at": "2026-12-01T10:01:00.000Z",
+  "stage": "feedback_review",
+  "analytics": {
+    "original": {
+      "document_id": "550e8400-e29b-41d4-a716-446655440001",
+      "original_text": "Die Gruppenarbeit war unruhig. Ich möchte klare Rollen vereinbaren.",
+      "document_text": "Die Gruppenarbeit war unruhig. Ich möchte klare Rollen vereinbaren.",
+      "segments": [
+        {
+          "segment_id": "s1",
+          "text": "Die Gruppenarbeit war unruhig. ",
+          "char_offset_start": 0,
+          "char_offset_end": 31,
+          "order": 0,
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
+          "edit_history": []
+        },
+        {
+          "segment_id": "s2",
+          "text": "Ich möchte klare Rollen vereinbaren.",
+          "char_offset_start": 31,
+          "char_offset_end": 67,
+          "order": 1,
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "HA",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
+          "edit_history": []
+        }
+      ],
+      "state": "original",
+      "metadata": {
+        "schema_version": "1.0.0",
+        "codebook_version": "0.1.0",
+        "prompt_version": "synthetic-example",
+        "model_identifier": "synthetic-example",
+        "analysis_timestamp": "2026-12-01T09:30:00.000Z"
+      },
+      "next_segment_number": 3
+    },
+    "reviewed": {
+      "document_id": "550e8400-e29b-41d4-a716-446655440001",
+      "original_text": "Die Gruppenarbeit war unruhig. Ich möchte klare Rollen vereinbaren.",
+      "document_text": "Die Gruppenarbeit war unruhig. Ich möchte klare Rollen vereinbaren.",
+      "segments": [
+        {
+          "segment_id": "s1",
+          "text": "Die Gruppenarbeit war unruhig. ",
+          "char_offset_start": 0,
+          "char_offset_end": 31,
+          "order": 0,
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "SW",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
+          "edit_history": []
+        },
+        {
+          "segment_id": "s2",
+          "text": "Ich möchte klare Rollen vereinbaren.",
+          "char_offset_start": 31,
+          "char_offset_end": 67,
+          "order": 1,
+          "scope": "in_scope",
+          "scope_confidence": "confirmed",
+          "scope_explanation": null,
+          "boundary_uncertainty": null,
+          "process_labels": [
+            {
+              "label": "HA",
+              "source": "llm",
+              "confidence": "confirmed",
+              "explanation": null
+            }
+          ],
+          "edit_history": []
+        }
+      ],
+      "state": "confirmed",
+      "metadata": {
+        "schema_version": "1.0.0",
+        "codebook_version": "0.1.0",
+        "prompt_version": "synthetic-example",
+        "model_identifier": "synthetic-example",
+        "analysis_timestamp": "2026-12-01T09:30:00.000Z"
+      },
+      "next_segment_number": 3
+    },
+    "confirmed_at": "2026-12-01T10:00:00.000Z",
+    "locked_at": "2026-12-01T10:00:00.000Z",
+    "source_commit": "25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98",
+    "source_schema_version": "1.0.0",
+    "source_model_version": "0.1.0",
+    "generation_backend_commit": "0000000000000000000000000000000000000000"
+  },
+  "feedback": {
+    "format": "document_generation",
+    "original": {
+      "schema_version": "1.0.0",
+      "document_id": "550e8400-e29b-41d4-a716-446655440001",
+      "confirmed_analytics_reference": {
+        "type": "analytics",
+        "revision": 0,
+        "state": "confirmed",
+        "confirmed_at": "2026-12-01T10:00:00.000Z"
+      },
+      "output": {
+        "evidence_synthesis": [
+          {
+            "dimension_id": "SW",
+            "demonstrated_depth": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "development": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "integrative_coherence": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "limitations": [],
+            "uncertainty": []
+          },
+          {
+            "dimension_id": "UA",
+            "demonstrated_depth": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "development": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "integrative_coherence": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "limitations": [],
+            "uncertainty": []
+          },
+          {
+            "dimension_id": "HA",
+            "demonstrated_depth": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "development": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "integrative_coherence": [
+              {
+                "interpretation": "Die Reflexion benennt eine Situation und einen nächsten Schritt.",
+                "evidence_refs": [
+                  "s1",
+                  "s2"
+                ]
+              }
+            ],
+            "limitations": [],
+            "uncertainty": []
+          }
+        ],
+        "assessment": {
+          "component_assessments": [
+            {
+              "dimension_id": "SW",
+              "band": 1,
+              "justification": "Die Aussage bleibt knapp.",
+              "evidence_segment_ids": [
+                "s1",
+                "s2"
+              ],
+              "intermediate_score_explanation": null
+            },
+            {
+              "dimension_id": "UA",
+              "band": 1,
+              "justification": "Die Aussage bleibt knapp.",
+              "evidence_segment_ids": [
+                "s1",
+                "s2"
+              ],
+              "intermediate_score_explanation": null
+            },
+            {
+              "dimension_id": "HA",
+              "band": 1,
+              "justification": "Die Aussage bleibt knapp.",
+              "evidence_segment_ids": [
+                "s1",
+                "s2"
+              ],
+              "intermediate_score_explanation": null
+            }
+          ]
+        },
+        "feedback": {
+          "strengths": [
+            {
+              "message": "Sie benennen eine konkrete Schwierigkeit.",
+              "evidence_segment_ids": [
+                "s1"
+              ]
+            }
+          ],
+          "weaknesses": [],
+          "suggestions": [
+            {
+              "message": "Erläutern Sie, wie klare Rollen die Zusammenarbeit unterstützen könnten.",
+              "evidence_segment_ids": [
+                "s2"
+              ]
+            }
+          ]
+        }
+      },
+      "provenance": {
+        "run_id": "660e8400-e29b-41d4-a716-446655440001",
+        "generation_timestamp": "2026-12-01T10:01:00.000Z",
+        "condition": "G1.1",
+        "model_name": "synthetic-example",
+        "generation_parameters": {},
+        "prompt_components": [
+          {
+            "artifact_id": "synthetic-core",
+            "version": "0.0.0",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          {
+            "artifact_id": "synthetic-supplement",
+            "version": "0.0.0",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ],
+        "rendered_prompt_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "rubric_id": "synthetic-rubric",
+        "rubric_version": "0.0.0",
+        "rubric_artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "pipeline_version": "0.0.0",
+        "backend_commit": "0000000000000000000000000000000000000000",
+        "attempt_count": 1
+      }
+    },
+    "draft": {
+      "assessment": {
+        "component_assessments": [
+          {
+            "dimension_id": "SW",
+            "band": 1,
+            "justification": "Die Aussage bleibt knapp.",
+            "evidence_segment_ids": [
+              "s1",
+              "s2"
+            ],
+            "intermediate_score_explanation": null
+          },
+          {
+            "dimension_id": "UA",
+            "band": 1,
+            "justification": "Die Aussage bleibt knapp.",
+            "evidence_segment_ids": [
+              "s1",
+              "s2"
+            ],
+            "intermediate_score_explanation": null
+          },
+          {
+            "dimension_id": "HA",
+            "band": 1,
+            "justification": "Die Aussage bleibt knapp.",
+            "evidence_segment_ids": [
+              "s1",
+              "s2"
+            ],
+            "intermediate_score_explanation": null
+          }
+        ]
+      },
+      "feedback": {
+        "strengths": [
+          {
+            "message": "Sie benennen eine konkrete Schwierigkeit.",
+            "evidence_segment_ids": [
+              "s1"
+            ]
+          }
+        ],
+        "weaknesses": [],
+        "suggestions": [
+          {
+            "message": "Erläutern Sie, wie klare Rollen die Zusammenarbeit unterstützen könnten.",
+            "evidence_segment_ids": [
+              "s2"
+            ]
+          }
+        ]
+      }
+    },
+    "revisions": [],
+    "approval": null,
+    "rejection": null
+  },
+  "analytics_request": {
+    "state": "succeeded",
+    "attempt_id": "a1",
+    "started_at": "2026-12-01T09:00:00.000Z",
+    "finished_at": "2026-12-01T09:30:00.000Z",
+    "safe_error_category": null
+  },
+  "feedback_request": {
+    "state": "succeeded",
+    "attempt_id": "f1",
+    "started_at": "2026-12-01T10:00:00.000Z",
+    "finished_at": "2026-12-01T10:01:00.000Z",
+    "safe_error_category": null
+  },
+  "analytics_attempt_ids": [
+    "a1"
+  ],
+  "feedback_attempt_ids": [
+    "f1"
+  ],
+  "evaluations": [
+    {
+      "questionnaire_id": "analytics_review",
+      "questionnaire_version": "1.1.0",
+      "status": "skipped",
+      "artifact": {
+        "type": "analytics",
+        "revision": 0
+      },
+      "timestamp": "2026-12-01T10:00:00.000Z",
+      "responses": {}
+    }
+  ],
+  "events": [
+    {
+      "sequence": 1,
+      "timestamp": "2026-12-01T09:00:00.000Z",
+      "type": "reflection_prepared",
+      "details": {
+        "preparation_method": "manual"
+      }
+    },
+    {
+      "sequence": 2,
+      "timestamp": "2026-12-01T09:00:00.000Z",
+      "type": "analytics_requested",
+      "details": {
+        "attempt_id": "a1"
+      }
+    },
+    {
+      "sequence": 3,
+      "timestamp": "2026-12-01T09:30:00.000Z",
+      "type": "analytics_succeeded",
+      "details": {
+        "attempt_id": "a1"
+      }
+    },
+    {
+      "sequence": 4,
+      "timestamp": "2026-12-01T10:00:00.000Z",
+      "type": "evaluation_skipped",
+      "details": {
+        "questionnaire_id": "analytics_review",
+        "questionnaire_version": "1.1.0",
+        "artifact": {
+          "type": "analytics",
+          "revision": 0
+        }
+      }
+    },
+    {
+      "sequence": 5,
+      "timestamp": "2026-12-01T10:00:00.000Z",
+      "type": "analytics_confirmed",
+      "details": null
+    },
+    {
+      "sequence": 6,
+      "timestamp": "2026-12-01T10:00:00.000Z",
+      "type": "feedback_requested",
+      "details": {
+        "attempt_id": "f1",
+        "confirmed_analytics_reference": {
+          "type": "analytics",
+          "revision": 0,
+          "state": "confirmed",
+          "confirmed_at": "2026-12-01T10:00:00.000Z"
+        }
+      }
+    },
+    {
+      "sequence": 7,
+      "timestamp": "2026-12-01T10:01:00.000Z",
+      "type": "feedback_succeeded",
+      "details": {
+        "attempt_id": "f1"
+      }
+    }
+  ]
+}

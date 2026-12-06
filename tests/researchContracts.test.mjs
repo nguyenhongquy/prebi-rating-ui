@@ -1018,7 +1018,7 @@ test('Correction: complete prepared-to-confirmed analytics workflow round-trips'
   }
   assert.throws(() => domain.finishAnalyticsRequest(session, 'analytics-workflow-1', 'succeeded', now, {
     original: preparation, source_schema_version: '1.0.0', source_model_version: 'codebook-1.2.0',
-  }), /provenance/)
+  }), /provenance|generation_backend_commit/)
   session = domain.finishAnalyticsRequest(session, 'analytics-workflow-1', 'succeeded', now, {
     original: preparation,
     source_schema_version: '1.0.0',
@@ -1036,12 +1036,12 @@ test('WP1 migrates historical examples without inventing research activity', () 
   const original = structuredClone(historical)
   const migrated = domain.migrateWorkspaceExport(historical)
   assert.deepEqual(historical, original)
-  assert.equal(migrated.schema_version, '1.1.0')
+  assert.equal(migrated.schema_version, '1.2.0')
   for (const [index, session] of migrated.sessions.entries()) {
     const previous = original.sessions[index]
     assert.deepEqual(session, {
       ...previous,
-      schema_version: '1.1.0',
+      schema_version: '1.2.0',
       bundle_position: null,
       analytics: previous.analytics ? { ...previous.analytics, generation_backend_commit: null } : null,
     })
@@ -1099,7 +1099,7 @@ test('WP1 orders bundles and positions without inferring historical positions', 
   tieA.reflection_id = '00000000-0000-4000-8000-000000000002'
   assert.deepEqual(domain.orderResearchSessions([tieB, tieA, tieA2]).map(item => item.reflection_id), [tieA2.reflection_id, tieA.reflection_id, tieB.reflection_id])
   const duplicate = { ...sessions[4], session_id: randomUUID(), reflection_id: randomUUID() }
-  assert.throws(() => domain.parseWorkspaceExport({ ...createValidExport([]), schema_version: '1.1.0', sessions: [...sessions, duplicate] }), /positions/)
+  assert.throws(() => domain.parseWorkspaceExport({ ...createValidExport([]), schema_version: '1.2.0', sessions: [...sessions, duplicate] }), /positions/)
 })
 
 test('Correction: concurrent and reused analytics attempts are rejected', () => {

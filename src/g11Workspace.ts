@@ -11,6 +11,7 @@ import {
   parseResearchSession as parseM3ResearchSession,
   parseWorkspaceExport as parseM3WorkspaceExport,
   recoverInterruptedRequests,
+  assertResearchSessionTransition,
   type ReflectionBundle,
   type ResearchSession,
   type WorkspaceExport,
@@ -28,7 +29,7 @@ export type WorkspaceMetadata = {
   selected_session_id: string | null
   last_exported_at: string | null
   last_exported_revisions: Record<string, number>
-  last_exported_schema_version: '1.0.0' | '1.1.0' | null
+  last_exported_schema_version: '1.0.0' | '1.1.0' | '1.2.0' | null
 }
 
 export type PersistenceState = 'unsaved' | 'saving' | 'saved' | 'failed'
@@ -37,10 +38,15 @@ export type GenerationLease = {
   generation: number
   ownership: number
 }
-export type AnalyticsRequestContext = GenerationLease & {
+export type GenerationTaskKind = 'analytics' | 'feedback'
+export type GenerationRequestContext = GenerationLease & {
+  taskKind: GenerationTaskKind
   sessionId: string
   attemptId: string
+  condition?: 'G1' | 'G1.1'
 }
+export type AnalyticsRequestContext = GenerationRequestContext & { taskKind: 'analytics'; condition?: never }
+export type FeedbackRequestContext = GenerationRequestContext & { taskKind: 'feedback'; condition: 'G1' | 'G1.1' }
 
 export function createLatestRequestGuard() {
   let generation = 0
@@ -83,7 +89,9 @@ function parseMetadata(value: unknown): WorkspaceMetadata {
   requireThat(isRecord(value.last_exported_revisions)
     && Object.values(value.last_exported_revisions).every(revision => Number.isSafeInteger(revision) && (revision as number) >= 0), 'Ungültige Exportrevisionen.')
   requireThat(value.last_exported_schema_version === undefined || value.last_exported_schema_version === null
-    || value.last_exported_schema_version === '1.0.0' || value.last_exported_schema_version === '1.1.0', 'Ungültige Exportversion.')
+    || value.last_exported_schema_version === '1.0.0'
+    || value.last_exported_schema_version === '1.1.0'
+    || value.last_exported_schema_version === '1.2.0', 'Ungültige Exportversion.')
   return { ...structuredClone(value), last_exported_schema_version: value.last_exported_schema_version ?? null } as WorkspaceMetadata
 }
 
@@ -99,7 +107,7 @@ export class G11Workspace {
   private readonly persistence = new Map<string, PersistenceState>()
   private generation = 0
   private generationLease: GenerationLease | undefined
-  private activeRequest: AnalyticsRequestContext | undefined
+  private activeRequest: GenerationRequestContext | undefined
   private workspaceOperation: symbol | undefined
 
   constructor(
@@ -127,6 +135,8 @@ export class G11Workspace {
     if (snapshot) {
       const parsed = parseResearchSession(snapshot)
       requireThat(parsed.session_id === sessionId, 'Der ungespeicherte Arbeitsstand gehört zu einer anderen Sitzung.')
+      const previous = this.appliedSnapshots.get(sessionId)
+      if (previous) assertResearchSessionTransition(previous, parsed)
       this.rememberAppliedSnapshot(parsed)
     }
     this.persistence.set(sessionId, 'unsaved')
@@ -204,16 +214,41 @@ export class G11Workspace {
   beginAnalyticsRequestContext(lease: GenerationLease, sessionId: string, attemptId: string): AnalyticsRequestContext {
     requireThat(this.isGenerationLeaseCurrent(lease), 'Der Generierungskontext ist nicht mehr aktuell.')
     requireThat(!this.activeRequest, 'Im Arbeitsbereich ist bereits eine Analyseanfrage aktiv.')
-    const context: AnalyticsRequestContext = { ...lease, sessionId, attemptId }
+    const context: AnalyticsRequestContext = { ...lease, sessionId, attemptId, taskKind: 'analytics' }
+    this.activeRequest = context
+    return { ...context }
+  }
+
+  beginFeedbackRequestContext(
+    lease: GenerationLease,
+    sessionId: string,
+    attemptId: string,
+    condition: 'G1' | 'G1.1',
+  ): FeedbackRequestContext {
+    requireThat(this.isGenerationLeaseCurrent(lease), 'Der Generierungskontext ist nicht mehr aktuell.')
+    requireThat(!this.activeRequest, 'Im Arbeitsbereich ist bereits eine Generierungsanfrage aktiv.')
+    const context: FeedbackRequestContext = { ...lease, sessionId, attemptId, taskKind: 'feedback', condition }
     this.activeRequest = context
     return { ...context }
   }
 
   isAnalyticsRequestContextCurrent(context: AnalyticsRequestContext): boolean {
-    return this.isGenerationLeaseCurrent(context)
+    return context.taskKind === 'analytics'
+      && this.isGenerationLeaseCurrent(context)
       && this.activeRequest?.token === context.token
+      && this.activeRequest.taskKind === context.taskKind
       && this.activeRequest.sessionId === context.sessionId
       && this.activeRequest.attemptId === context.attemptId
+  }
+
+  isFeedbackRequestContextCurrent(context: FeedbackRequestContext): boolean {
+    return context.taskKind === 'feedback'
+      && this.isGenerationLeaseCurrent(context)
+      && this.activeRequest?.token === context.token
+      && this.activeRequest.taskKind === context.taskKind
+      && this.activeRequest.sessionId === context.sessionId
+      && this.activeRequest.attemptId === context.attemptId
+      && this.activeRequest.condition === context.condition
   }
 
   isAnalyticsRequestActive(sessionId: string): boolean {
@@ -221,11 +256,21 @@ export class G11Workspace {
   }
 
   finishAnalyticsRequestContext(context: AnalyticsRequestContext): void {
-    if (this.activeRequest?.token === context.token
+    if (context.taskKind === 'analytics'
+      && this.activeRequest?.token === context.token
+      && this.activeRequest.taskKind === context.taskKind
       && this.activeRequest.sessionId === context.sessionId
       && this.activeRequest.attemptId === context.attemptId) this.activeRequest = undefined
   }
 
+  finishFeedbackRequestContext(context: FeedbackRequestContext): void {
+    if (context.taskKind === 'feedback'
+      && this.activeRequest?.token === context.token
+      && this.activeRequest.taskKind === context.taskKind
+      && this.activeRequest.sessionId === context.sessionId
+      && this.activeRequest.attemptId === context.attemptId
+      && this.activeRequest.condition === context.condition) this.activeRequest = undefined
+  }
   finishGenerationLease(lease: GenerationLease): void {
     if (this.generationLease?.token !== lease.token) return
     this.activeRequest = undefined
@@ -306,7 +351,7 @@ export class G11Workspace {
     })
     parseM3WorkspaceExport({
       kind: 'prebi_workspace_export',
-      schema_version: '1.1.0',
+      schema_version: '1.2.0',
       exported_at: new Date(0).toISOString(),
       lecturer_id: metadata.lecturer_id,
       application_version: 'migration',
@@ -409,7 +454,7 @@ export class G11Workspace {
     }
     parseM3WorkspaceExport({
       kind: 'prebi_workspace_export',
-      schema_version: '1.1.0',
+      schema_version: '1.2.0',
       exported_at: new Date(0).toISOString(),
       lecturer_id: metadata.lecturer_id,
       application_version: 'import',
@@ -427,7 +472,7 @@ export class G11Workspace {
   async save(sessionValue: ResearchSession): Promise<void> {
     this.assertWritable()
     const session = parseResearchSession(sessionValue)
-    requireThat(session.schema_version === '1.1.0', 'Historische Sitzungen müssen vor der Bearbeitung migriert werden.')
+    requireThat(session.schema_version === '1.2.0', 'Historische Sitzungen müssen vor der Bearbeitung migriert werden.')
     const locallyApplied = this.appliedSnapshots.get(session.session_id)
     requireThat(!locallyApplied || session.revision >= locallyApplied.revision, 'Ein älterer Arbeitsstand kann den neuesten angewendeten Stand nicht ersetzen.')
     requireThat(!locallyApplied || session.revision !== locallyApplied.revision || canonicalJson(session) === canonicalJson(locallyApplied),
@@ -448,6 +493,8 @@ export class G11Workspace {
       'Versionskonflikt: Der gespeicherte Arbeitsstand enthält bei gleicher Revision andere Daten.')
     requireThat(!previous || !['approved', 'analytics_rejected', 'feedback_rejected'].includes(previous.stage)
       || canonicalJson(session) === canonicalJson(previous), 'Abgeschlossene Sitzungen sind schreibgeschützt.')
+    const predecessor = locallyApplied && (!previous || locallyApplied.revision >= previous.revision) ? locallyApplied : previous
+    if (predecessor) assertResearchSessionTransition(predecessor, session)
     this.retainAppliedSnapshot(session)
     await this.enqueueSave(session)
   }
@@ -473,6 +520,7 @@ export class G11Workspace {
       }
       if (previous && session.revision === previous.revision && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Versionskonflikt: Der Arbeitsstand wurde in einem anderen Fenster geändert.')
       if (previous && ['approved', 'analytics_rejected', 'feedback_rejected'].includes(previous.stage) && canonicalJson(session) !== canonicalJson(previous)) throw new Error('Abgeschlossene Sitzungen sind schreibgeschützt.')
+      if (previous) assertResearchSessionTransition(previous, session)
       requireThat(this.writable && this.ownership === ownership, 'Die Bearbeitung wurde während des Schreibens übernommen.')
       if (!previous || session.revision > previous.revision) await this.storage.writeSession(this.sessionKey(session.session_id), session)
       if (this.pending.get(session.session_id) === session) {
@@ -529,6 +577,12 @@ export class G11Workspace {
         for (const request of [next.analytics_request, next.feedback_request]) {
           if (request?.state === 'interrupted' && request.attempt_id) recovered.push(request.attempt_id)
         }
+        if (next.feedback?.format === 'paired_document_generation') {
+          for (const condition of ['G1', 'G1.1'] as const) {
+            const request = next.feedback.conditions[condition].request
+            if (request.state === 'interrupted' && request.attempt_id) recovered.push(request.attempt_id)
+          }
+        }
         await this.save(next)
       }
     }
@@ -548,6 +602,7 @@ export class G11Workspace {
       const parsed = parseResearchSession(session)
       const storedSession = byId.get(parsed.session_id)
       if (!storedSession || parsed.revision > storedSession.revision) {
+        if (storedSession) assertResearchSessionTransition(storedSession, parsed)
         byId.set(parsed.session_id, parsed)
       } else if (parsed.revision === storedSession.revision && canonicalJson(parsed) !== canonicalJson(storedSession)) {
         throw new Error('Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten und wurden nicht zusammengeführt.')
@@ -557,7 +612,7 @@ export class G11Workspace {
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
     return {
       kind: 'prebi_workspace_export',
-      schema_version: '1.1.0',
+      schema_version: '1.2.0',
       exported_at: new Date().toISOString(),
       lecturer_id: brandId(metadata.lecturer_id),
       application_version: '0.1.0',
@@ -684,7 +739,7 @@ export function hasChangesSinceWorkspaceExport(
   exportedRevisions: Record<string, number>,
   exportedSchemaVersion: WorkspaceMetadata['last_exported_schema_version'],
 ): boolean {
-  return exportedSchemaVersion !== '1.1.0'
+  return exportedSchemaVersion !== '1.2.0'
     || sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
 }
 

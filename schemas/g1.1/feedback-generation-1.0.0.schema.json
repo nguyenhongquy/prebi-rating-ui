@@ -1,0 +1,449 @@
+{
+  "$defs": {
+    "ConfirmedAnalyticsReference": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmed_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{3})?Z$",
+          "title": "Confirmed At",
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 0,
+          "minimum": 0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "state": {
+          "const": "confirmed",
+          "title": "State",
+          "type": "string"
+        },
+        "type": {
+          "const": "analytics",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "revision",
+        "state",
+        "confirmed_at"
+      ],
+      "title": "ConfirmedAnalyticsReference",
+      "type": "object"
+    },
+    "DimensionSynthesis": {
+      "additionalProperties": false,
+      "properties": {
+        "demonstrated_depth": {
+          "items": {
+            "$ref": "#/$defs/SynthesisClaim"
+          },
+          "minItems": 1,
+          "title": "Demonstrated Depth",
+          "type": "array"
+        },
+        "development": {
+          "items": {
+            "$ref": "#/$defs/SynthesisClaim"
+          },
+          "minItems": 1,
+          "title": "Development",
+          "type": "array"
+        },
+        "dimension_id": {
+          "enum": [
+            "SW",
+            "UA",
+            "HA"
+          ],
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "integrative_coherence": {
+          "items": {
+            "$ref": "#/$defs/SynthesisClaim"
+          },
+          "minItems": 1,
+          "title": "Integrative Coherence",
+          "type": "array"
+        },
+        "limitations": {
+          "items": {
+            "$ref": "#/$defs/SynthesisClaim"
+          },
+          "title": "Limitations",
+          "type": "array"
+        },
+        "uncertainty": {
+          "items": {
+            "$ref": "#/$defs/SynthesisClaim"
+          },
+          "title": "Uncertainty",
+          "type": "array"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "demonstrated_depth",
+        "development",
+        "integrative_coherence",
+        "limitations",
+        "uncertainty"
+      ],
+      "title": "DimensionSynthesis",
+      "type": "object"
+    },
+    "DocumentAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "component_assessments": {
+          "items": {
+            "$ref": "#/$defs/DocumentDimensionAssessment"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Component Assessments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "component_assessments"
+      ],
+      "title": "DocumentAssessment",
+      "type": "object"
+    },
+    "DocumentDimensionAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "band": {
+          "$ref": "#/$defs/DocumentScore"
+        },
+        "dimension_id": {
+          "enum": [
+            "SW",
+            "UA",
+            "HA"
+          ],
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "evidence_segment_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Segment Ids",
+          "type": "array"
+        },
+        "intermediate_score_explanation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Intermediate Score Explanation"
+        },
+        "justification": {
+          "minLength": 1,
+          "title": "Justification",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "band",
+        "justification",
+        "evidence_segment_ids",
+        "intermediate_score_explanation"
+      ],
+      "title": "DocumentDimensionAssessment",
+      "type": "object"
+    },
+    "DocumentGenerationOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "assessment": {
+          "$ref": "#/$defs/DocumentAssessment"
+        },
+        "evidence_synthesis": {
+          "items": {
+            "$ref": "#/$defs/DimensionSynthesis"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Evidence Synthesis",
+          "type": "array"
+        },
+        "feedback": {
+          "$ref": "#/$defs/FeedbackComponents"
+        }
+      },
+      "required": [
+        "evidence_synthesis",
+        "assessment",
+        "feedback"
+      ],
+      "title": "DocumentGenerationOutput",
+      "type": "object"
+    },
+    "DocumentScore": {
+      "enum": [
+        0.0,
+        0.5,
+        1.0,
+        1.5,
+        2.0,
+        2.5,
+        3.0
+      ],
+      "title": "DocumentScore",
+      "type": "number"
+    },
+    "FeedbackComponents": {
+      "additionalProperties": false,
+      "properties": {
+        "strengths": {
+          "items": {
+            "$ref": "#/$defs/FeedbackPoint"
+          },
+          "title": "Strengths",
+          "type": "array"
+        },
+        "suggestions": {
+          "items": {
+            "$ref": "#/$defs/FeedbackPoint"
+          },
+          "title": "Suggestions",
+          "type": "array"
+        },
+        "weaknesses": {
+          "items": {
+            "$ref": "#/$defs/FeedbackPoint"
+          },
+          "title": "Weaknesses",
+          "type": "array"
+        }
+      },
+      "title": "FeedbackComponents",
+      "type": "object"
+    },
+    "FeedbackPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_segment_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Segment Ids",
+          "type": "array"
+        },
+        "message": {
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "FeedbackPoint",
+      "type": "object"
+    },
+    "GenerationProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_count": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Attempt Count",
+          "type": "integer"
+        },
+        "backend_commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Backend Commit",
+          "type": "string"
+        },
+        "condition": {
+          "const": "G1.1",
+          "title": "Condition",
+          "type": "string"
+        },
+        "generation_parameters": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Generation Parameters",
+          "type": "object"
+        },
+        "generation_timestamp": {
+          "format": "date-time",
+          "title": "Generation Timestamp",
+          "type": "string"
+        },
+        "model_name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Model Name",
+          "type": "string"
+        },
+        "pipeline_version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+          "title": "Pipeline Version",
+          "type": "string"
+        },
+        "prompt_components": {
+          "items": {
+            "$ref": "#/$defs/PromptComponent"
+          },
+          "minItems": 1,
+          "title": "Prompt Components",
+          "type": "array"
+        },
+        "rendered_prompt_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Rendered Prompt Sha256",
+          "type": "string"
+        },
+        "rubric_artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Rubric Artifact Sha256",
+          "type": "string"
+        },
+        "rubric_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
+          "title": "Rubric Id",
+          "type": "string"
+        },
+        "rubric_version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+          "title": "Rubric Version",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "generation_timestamp",
+        "condition",
+        "model_name",
+        "generation_parameters",
+        "prompt_components",
+        "rendered_prompt_sha256",
+        "rubric_id",
+        "rubric_version",
+        "rubric_artifact_sha256",
+        "pipeline_version",
+        "backend_commit",
+        "attempt_count"
+      ],
+      "title": "GenerationProvenance",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "PromptComponent": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "version",
+        "sha256"
+      ],
+      "title": "PromptComponent",
+      "type": "object"
+    },
+    "SynthesisClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_refs": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "interpretation": {
+          "minLength": 1,
+          "title": "Interpretation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interpretation",
+        "evidence_refs"
+      ],
+      "title": "SynthesisClaim",
+      "type": "object"
+    }
+  },
+  "$id": "urn:prebi:feedback-generation:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "confirmed_analytics_reference": {
+      "$ref": "#/$defs/ConfirmedAnalyticsReference"
+    },
+    "document_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Document Id",
+      "type": "string"
+    },
+    "output": {
+      "$ref": "#/$defs/DocumentGenerationOutput"
+    },
+    "provenance": {
+      "$ref": "#/$defs/GenerationProvenance"
+    },
+    "schema_version": {
+      "const": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "document_id",
+    "confirmed_analytics_reference",
+    "output",
+    "provenance"
+  ],
+  "title": "FeedbackGenerationArtifact",
+  "type": "object"
+}
