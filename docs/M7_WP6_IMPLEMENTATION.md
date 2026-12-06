@@ -194,3 +194,51 @@ The standalone harness, temporary Playwright install, and loopback server were r
 | V26 | `npm test` 390/390, `npm run build`, and `git diff --check` passed. |
 
 No verification blocker remains for CORR-02. The correction commit and normal fast-forward publication are subject to the final ancestry/remote checks; the consolidated commit SHA and push confirmation are reported on FE #33. Stop for independent review and human Gate B; no Gate B acceptance, merge, deployment, provider call, or issue closure is authorized.
+
+## CORR-03 — authorized queue-action ownership correction
+
+CORR-03 was approved in [FE #33 correction comment](https://github.com/nguyenhongquy/prebi-rating-ui/issues/33#issuecomment-7460395454); Gate A and the prior corrections remain authoritative. Phase 0 confirmed the clean `m5-uat-improvements` branch at published commit `89e5819f45926b301f14b3d0e1dcb39a82070cc9`, matching `origin`; the backend reference remained `52b9a55704a9f9219ab262f99f92012093c9d80f`. Before source changes, `npm test` passed 390 tests, `npm run build` passed, and `git diff --check` passed.
+
+### BD06 baseline reproduction and correction
+
+Before modifying application code, a synthetic G1 request was held in flight and a competing start was invoked. On the baseline, the rejected action was handled as a queue failure: it cleared the active session/condition and attempt context. Releasing the held request then discarded its result, left G1 durably pending, and dispatched no G1.1. Three deterministic deferred-promise regressions failed on the baseline, reproducing competing start during a request, competing resume during retained-outcome recovery, and duplicate start during preparation.
+
+The correction gives each feedback queue action explicit ownership. Competing starts, resumes, and starts during another generation lease reject before queue-error handling can mutate the owner’s state; lifecycle errors are associated with their owning action. The workbench now reports the caught controlled rejection and uses an action-owner token for the shared `generationPreparing` state, so a rejected competing UI action cannot clear the active action’s pending indicator. CORR-01/02 behavior, queue lifecycle, and persistence format remain unchanged.
+
+Four deterministic concurrency regressions now pass in `tests/feedbackGeneration.test.mjs`: cross-task lease exclusion, rejection of a competing start during a held request, rejection of a competing resume during retained-outcome recovery, and rejection of a duplicate start during preparation. The retained-outcome case also verifies that a new start cannot take ownership before explicit resume.
+
+### Final automated verification
+
+| Check | Result |
+| --- | --- |
+| Phase 0 `npm test` | Passed: 390 tests. |
+| Phase 0 `npm run build` / `git diff --check` | Passed. |
+| Final `npm test` | Passed: 394 tests, 0 failures. |
+| Final `npm run build` | Passed; the existing non-failing >500 kB Vite chunk warning remains. |
+| Final `git diff --check` | Passed. |
+
+### Isolated production B01/B02/B04 verification
+
+The production `dist` was served only at `http://127.0.0.1:4183` with `python3 -m http.server 4183 --bind 127.0.0.1 --directory dist`. A standalone Playwright 1.65.1 run used Google Chrome 158.0.8127.108, fresh browser contexts, `serviceWorkers: 'block'`, and fail-closed context-wide HTTP and WebSocket routing installed before navigation. Only same-origin static GET/HEAD assets and the exact synthetic `POST /api/v2/feedback` endpoint were allowed. The backend URL was unset; ports 8000 and 5174 had no listeners. Ten schema-validated synthetic sessions were seeded. Every synthetic request asserted explicit UI consent and exact equality with the locked reviewed-analytics source and confirmed reference.
+
+| Scenario | Assertions and result |
+| --- | --- |
+| **B01 — individual pair and consent withdrawal** | R006 dispatched exactly G1 then G1.1. In a separate held-request case, withdrawing consent discarded the G1 result, paused the queue, and prevented G1.1 dispatch. |
+| **B02 — queue ownership, pause/resume, and missing-only retry** | A held R002:G1.1 did not advance until the queue was explicitly resumed; task switching and duplicate-start controls stayed disabled while the owning action was active. Batch order was `R002:G1.1`, `R004:G1`, `R004:G1.1`, `R005:G1`, `R005:G1.1`. R005:G1.1 received a synthetic 502 with an error sentinel; the sentinel did not appear in UI text. Retrying R005 dispatched only its missing G1.1. |
+| **B04 — exact-save recovery** | A one-shot IndexedDB fault on pending G1 prevented dispatch; retrying the exact save dispatched nothing, and explicit resume dispatched G1/G1.1 once. A second fault after successful R010:G1 retained the outcome; exact-save retry did not repeat G1, and explicit resume dispatched only G1.1. Storage sentinels did not appear in UI text. |
+
+Isolation counters: 110 same-origin static requests; 13 synthetic feedback calls; 0 unexpected/blocked HTTP requests; 0 WebSocket attempts; 0 page errors; 0 service workers. Versions: Node v26.13.1, npm 11.20.0, Python 3.14.7, Playwright 1.65.1, Chrome 158.0.8127.108.
+
+Commands used:
+
+```sh
+npm install --prefix /tmp/wp6-corr03-playwright --no-save --ignore-scripts --offline playwright@1.65.1
+npm run build
+python3 -m http.server 4183 --bind 127.0.0.1 --directory dist
+node ./.corr03-standalone-browser-verify.mjs
+npm test
+npm run build
+git diff --check
+```
+
+The temporary standalone harness and Playwright install are removed after verification; the loopback server is stopped. The harness deliberately did not mutate a disabled button to simulate a user action: React correctly suppresses the handler for a disabled control. B02 therefore verifies the real UI lockout, while deterministic coordinator regressions cover the competing-action rejection and state ownership. B03/B05/B06 were not rerun for CORR-03; their CORR-02 evidence above remains applicable. No provider/backend call, M8/M9 behavior, merge, deployment, Gate B acceptance, or issue closure was performed. Stop for independent review and human Gate B.

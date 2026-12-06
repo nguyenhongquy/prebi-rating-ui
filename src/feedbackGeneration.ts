@@ -210,7 +210,7 @@ export function feedbackEligibility(
 export class PairedFeedbackGenerationCoordinator {
   private readonly generate: GenerationFunction
   private progress = initialProgress()
-  private handledQueueError: unknown
+  private queueActionOwner: { errorHandled: boolean; handledError: unknown } | undefined
   private readonly lifecycle: SharedGenerationQueueCoordinator<FeedbackWorkItem>
   private requestContext: FeedbackRequestContext | undefined
   private dispatchPending = false
@@ -243,7 +243,10 @@ export class PairedFeedbackGenerationCoordinator {
         message: 'Die Paired-Feedbackwarteschlange wurde abgeschlossen.',
       }),
       onError: error => {
-        this.handledQueueError = error
+        if (this.queueActionOwner) {
+          this.queueActionOwner.errorHandled = true
+          this.queueActionOwner.handledError = error
+        }
         this.handleQueueError(error)
       },
     })
@@ -306,7 +309,7 @@ export class PairedFeedbackGenerationCoordinator {
   }
 
   async resume(): Promise<void> {
-    await this.runQueueAction(() => this.lifecycle.resume())
+    await this.runQueueAction(() => this.lifecycle.resume(), 'resume')
   }
 
   private async startQueue(sessionIds: string[]): Promise<void> {
@@ -338,18 +341,31 @@ export class PairedFeedbackGenerationCoordinator {
         message: queueConditions.length ? '' : 'Keine ausgewählten Reflexionen sind derzeit für Paired-Feedback generierungsfähig.',
       })
       return queueConditions
-    }))
+    }), 'start')
   }
 
-  private async runQueueAction(action: () => Promise<void>): Promise<void> {
-    this.handledQueueError = undefined
+  private async runQueueAction(action: () => Promise<void>, kind: 'start' | 'resume'): Promise<void> {
+    if (this.queueActionOwner) {
+      throw new Error('Eine Feedbackaktion läuft bereits. Warten Sie, bis die aktive Aktion abgeschlossen ist.')
+    }
+    if (kind === 'start' && this.lifecycle.hasLiveQueue) {
+      throw new Error('Die Paired-Feedbackwarteschlange besteht bereits. Setzen Sie sie ausdrücklich fort.')
+    }
+    if (kind === 'start' && this.workspace.generationActive) {
+      throw new Error('Eine andere Generierungswarteschlange ist aktiv. Warten Sie, bis diese abgeschlossen ist.')
+    }
+    if (kind === 'resume' && !this.lifecycle.hasLiveQueue) {
+      throw new Error('Es gibt keine angehaltene Paired-Feedbackwarteschlange, die fortgesetzt werden kann.')
+    }
+    const owner = { errorHandled: false, handledError: undefined as unknown }
+    this.queueActionOwner = owner
     try {
       await action()
     } catch (error) {
-      if (this.handledQueueError !== error) this.handleQueueError(error)
+      if (!owner.errorHandled || owner.handledError !== error) this.handleQueueError(error)
       throw new Error(this.progress.message || safeFeedbackQueueError(error))
     } finally {
-      this.handledQueueError = undefined
+      if (this.queueActionOwner === owner) this.queueActionOwner = undefined
     }
   }
 

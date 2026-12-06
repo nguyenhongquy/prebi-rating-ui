@@ -64,8 +64,8 @@ const stateLabels: Record<PersistenceState, string> = {
   failed: 'Speichern fehlgeschlagen',
 }
 
-const feedbackActionError = 'Die Feedbackaktion konnte nicht sicher abgeschlossen werden. Prüfen Sie den Speicherstatus und setzen Sie die Warteschlange nur ausdrücklich fort.'
 const feedbackRefreshError = 'Der Feedbackstatus konnte nicht sicher aktualisiert werden. Laden Sie den Arbeitsbereich erneut.'
+const generationActionBusyError = 'Eine Generierungsaktion läuft bereits. Warten Sie, bis die aktive Aktion abgeschlossen ist.'
 
 const requestStateLabels: Record<NonNullable<ResearchSession['analytics_request']>['state'], string> = {
   idle: 'Nicht angefragt',
@@ -104,6 +104,7 @@ export default function G11Workbench() {
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<FeedbackStatusFilter>('all')
   const [generationTask, setGenerationTask] = useState<GenerationTask>('analytics')
   const [generationPreparing, setGenerationPreparing] = useState(false)
+  const generationActionOwner = useRef<symbol | null>(null)
   const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
   const selectedId = useRef<string | null>(null)
   const correctionDraftRef = useRef<AnalyticsReviewDraft | null>(null)
@@ -763,10 +764,28 @@ export default function G11Workbench() {
     setGenerationTask(task)
   }
 
-  async function startIndividualGeneration(retry = false) {
-    if (!session) return
+  function beginGenerationAction(): symbol | null {
+    if (generationActionOwner.current) {
+      setError(generationActionBusyError)
+      return null
+    }
+    const owner = Symbol('generation-action')
+    generationActionOwner.current = owner
     setGenerationPreparing(true)
     setError('')
+    return owner
+  }
+
+  function finishGenerationAction(owner: symbol) {
+    if (generationActionOwner.current !== owner) return
+    generationActionOwner.current = null
+    setGenerationPreparing(false)
+  }
+
+  async function startIndividualGeneration(retry = false) {
+    if (!session) return
+    const owner = beginGenerationAction()
+    if (!owner) return
     try {
       if (retry) await coordinator.current.retryGeneration(session.session_id)
       else await coordinator.current.startIndividual(session.session_id)
@@ -774,35 +793,35 @@ export default function G11Workbench() {
     } catch (caught) {
       setError(message(caught))
     } finally {
-      setGenerationPreparing(false)
+      finishGenerationAction(owner)
     }
   }
 
   async function startBatchGeneration() {
-    setGenerationPreparing(true)
-    setError('')
+    const owner = beginGenerationAction()
+    if (!owner) return
     try {
       await coordinator.current.startBatch(batchSelection)
       await refresh()
     } catch (caught) {
       setError(message(caught))
     } finally {
-      setGenerationPreparing(false)
+      finishGenerationAction(owner)
     }
   }
 
   async function startFeedbackIndividual() {
     if (!session) return
-    setGenerationPreparing(true)
-    setError('')
+    const owner = beginGenerationAction()
+    if (!owner) return
     try {
       try {
         const hasPriorAttempt = session.feedback?.format === 'paired_document_generation'
           && Object.values(session.feedback.conditions).some(condition => condition.attempt_ids.length > 0)
         if (hasPriorAttempt) await feedbackCoordinator.current.retryGeneration(session.session_id)
         else await feedbackCoordinator.current.startIndividual(session.session_id)
-      } catch {
-        setError(feedbackCoordinator.current.snapshot().message || feedbackActionError)
+      } catch (caught) {
+        setError(message(caught))
         return
       }
       try {
@@ -811,18 +830,18 @@ export default function G11Workbench() {
         setError(feedbackRefreshError)
       }
     } finally {
-      setGenerationPreparing(false)
+      finishGenerationAction(owner)
     }
   }
 
   async function startFeedbackBatch() {
-    setGenerationPreparing(true)
-    setError('')
+    const owner = beginGenerationAction()
+    if (!owner) return
     try {
       try {
         await feedbackCoordinator.current.startBatch(feedbackBatchSelection)
-      } catch {
-        setError(feedbackCoordinator.current.snapshot().message || feedbackActionError)
+      } catch (caught) {
+        setError(message(caught))
         return
       }
       try {
@@ -831,31 +850,31 @@ export default function G11Workbench() {
         setError(feedbackRefreshError)
       }
     } finally {
-      setGenerationPreparing(false)
+      finishGenerationAction(owner)
     }
   }
 
   async function resumeGeneration() {
-    setGenerationPreparing(true)
-    setError('')
+    const owner = beginGenerationAction()
+    if (!owner) return
     try {
       await coordinator.current.resume()
       await refresh()
     } catch (caught) {
       setError(message(caught))
     } finally {
-      setGenerationPreparing(false)
+      finishGenerationAction(owner)
     }
   }
 
   async function resumeFeedbackGeneration() {
-    setGenerationPreparing(true)
-    setError('')
+    const owner = beginGenerationAction()
+    if (!owner) return
     try {
       try {
         await feedbackCoordinator.current.resume()
-      } catch {
-        setError(feedbackCoordinator.current.snapshot().message || feedbackActionError)
+      } catch (caught) {
+        setError(message(caught))
         return
       }
       try {
@@ -864,7 +883,7 @@ export default function G11Workbench() {
         setError(feedbackRefreshError)
       }
     } finally {
-      setGenerationPreparing(false)
+      finishGenerationAction(owner)
     }
   }
 

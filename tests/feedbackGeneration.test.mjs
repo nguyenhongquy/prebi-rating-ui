@@ -133,6 +133,12 @@ async function waitFor(predicate) {
   throw new Error('Timed out waiting for synthetic asynchronous operation.')
 }
 
+function deferred() {
+  let resolve
+  const promise = new Promise(accept => { resolve = accept })
+  return { promise, resolve }
+}
+
 afterEach(async () => {
   await Promise.all([...workspaces].map(workspace => workspace.releaseEditing()))
   workspaces.clear()
@@ -756,6 +762,240 @@ test('one workspace lease excludes analytics generation while paired feedback is
   resolveGeneration()
   await running
   assert.deepEqual(calls, ['G1', 'G1.1'])
+})
+
+test('a feedback start rejected by an active analytics lease leaves feedback progress unchanged', async () => {
+  const feedbackSession = createConfirmedSession()
+  const analyticsSession = contracts.createResearchSession(
+    contracts.brandId('synthetic-lecturer'),
+    contracts.brandUUID('00000000-0000-4000-8000-000000000311'),
+    {
+      reflection_id: contracts.brandUUID('00000000-0000-4000-8000-000000000312'),
+      reflection_label: 'R002',
+      prepared_text: 'Synthetic analytics queue ownership check.',
+    },
+    '00000000-0000-4000-8000-000000000313',
+    now,
+    1,
+  )
+  const { workspace } = await setupWorkspace([feedbackSession, analyticsSession])
+  const feedback = coordinator(workspace, async condition => {
+    const artifact = createArtifact(feedbackSession, condition)
+    return { artifact, generationBackendCommit: artifact.provenance.backend_commit }
+  })
+  const analyticsEntered = deferred()
+  const analyticsGate = deferred()
+  const analytics = new AnalyticsGenerationCoordinator(workspace, {
+    hasConsent: () => true,
+    generate: async () => {
+      analyticsEntered.resolve()
+      await analyticsGate.promise
+      throw new Error('Synthetic analytics failure.')
+    },
+  })
+
+  const owningAnalytics = analytics.startIndividual(analyticsSession.session_id)
+  await analyticsEntered.promise
+  const before = feedback.snapshot()
+  try {
+    let competingError
+    await assert.rejects(feedback.startIndividual(feedbackSession.session_id), error => {
+      competingError = error
+      return true
+    })
+    assert.match(competingError.message, /andere Generierungswarteschlange/)
+    assert.deepEqual(feedback.snapshot(), before)
+    assert.equal(feedback.currentAttemptId, null)
+    assert.equal(workspace.generationActive, true)
+  } finally {
+    analyticsGate.resolve()
+    await owningAnalytics
+  }
+})
+
+test('a competing start rejection cannot take ownership from an active feedback request', async () => {
+  const session = createConfirmedSession()
+  const { workspace } = await setupWorkspace([session])
+  const calls = []
+  const dispatchEntered = deferred()
+  const dispatchGate = deferred()
+  const beginLease = workspace.beginGenerationLease.bind(workspace)
+  let lease
+  workspace.beginGenerationLease = () => {
+    lease = beginLease()
+    return lease
+  }
+  const beginContext = workspace.beginFeedbackRequestContext.bind(workspace)
+  let context
+  workspace.beginFeedbackRequestContext = (...args) => {
+    context = beginContext(...args)
+    return context
+  }
+  const service = coordinator(workspace, async condition => {
+    calls.push(condition)
+    if (condition === 'G1') {
+      dispatchEntered.resolve()
+      await dispatchGate.promise
+    }
+    const artifact = createArtifact(session, condition)
+    return { artifact, generationBackendCommit: artifact.provenance.backend_commit }
+  })
+
+  const owningStart = service.startIndividual(session.session_id)
+  await dispatchEntered.promise
+  const before = service.snapshot()
+  const attemptId = service.currentAttemptId
+  assert.ok(attemptId)
+  assert.equal(context.attemptId, attemptId)
+  assert.equal(workspace.isFeedbackRequestContextCurrent(context), true)
+  assert.equal(workspace.isGenerationLeaseCurrent(lease), true)
+
+  try {
+    await assert.rejects(service.startBatch([session.session_id]), /läuft bereits/)
+    assert.deepEqual(service.snapshot(), before)
+    assert.equal(service.currentAttemptId, attemptId)
+    assert.equal(workspace.isFeedbackRequestContextCurrent(context), true)
+    assert.equal(workspace.isGenerationLeaseCurrent(lease), true)
+    assert.equal(workspace.generationActive, true)
+    assert.deepEqual(calls, ['G1'])
+  } finally {
+    dispatchGate.resolve()
+    await owningStart
+  }
+
+  const saved = await workspace.load(session.session_id)
+  assert.deepEqual(calls, ['G1', 'G1.1'])
+  assert.equal(saved.feedback.conditions.G1.request.state, 'succeeded')
+  assert.equal(saved.feedback.conditions['G1.1'].request.state, 'succeeded')
+  assert.equal(saved.events.filter(event => event.type === 'feedback_succeeded').length, 2)
+})
+
+test('a competing resume rejection cannot mutate retained-outcome recovery', async () => {
+  const session = createConfirmedSession()
+  const { workspace, storage } = await setupWorkspace([session])
+  const calls = []
+  const sessionKey = `${prefix}session::${session.session_id}`
+  const beginLease = workspace.beginGenerationLease.bind(workspace)
+  let lease
+  workspace.beginGenerationLease = () => {
+    lease = beginLease()
+    return lease
+  }
+  const beginContext = workspace.beginFeedbackRequestContext.bind(workspace)
+  let context
+  workspace.beginFeedbackRequestContext = (...args) => {
+    context = beginContext(...args)
+    return context
+  }
+  const service = coordinator(workspace, async condition => {
+    calls.push(condition)
+    const artifact = createArtifact(session, condition)
+    return { artifact, generationBackendCommit: artifact.provenance.backend_commit }
+  })
+  storage.failNextWrite((_key, value) => value.feedback?.format === 'paired_document_generation'
+    && value.feedback.conditions.G1.request.state === 'succeeded')
+
+  await service.startIndividual(session.session_id)
+  const retainedOutcomeProgress = service.snapshot()
+  const retainedOutcomeAttemptId = service.currentAttemptId
+  await assert.rejects(service.startBatch([session.session_id]), /Feedbackwarteschlange besteht bereits/)
+  assert.deepEqual(service.snapshot(), retainedOutcomeProgress)
+  assert.equal(service.currentAttemptId, retainedOutcomeAttemptId)
+  await workspace.retry(session.session_id)
+  const originalRead = storage.readSession.bind(storage)
+  const recoveryReadEntered = deferred()
+  const recoveryReadGate = deferred()
+  let sessionReads = 0
+  storage.readSession = async key => {
+    if (key === sessionKey && ++sessionReads === 2) {
+      recoveryReadEntered.resolve()
+      await recoveryReadGate.promise
+    }
+    return originalRead(key)
+  }
+
+  const owningResume = service.resume()
+  await recoveryReadEntered.promise
+  const before = service.snapshot()
+  const attemptId = service.currentAttemptId
+  assert.ok(attemptId)
+  assert.equal(context.attemptId, attemptId)
+  assert.equal(workspace.isFeedbackRequestContextCurrent(context), true)
+  assert.equal(workspace.isGenerationLeaseCurrent(lease), true)
+
+  try {
+    let competingError
+    await assert.rejects(service.resume(), error => {
+      competingError = error
+      return true
+    })
+    assert.deepEqual(service.snapshot(), before)
+    assert.match(competingError.message, /läuft bereits/)
+    assert.equal(service.currentAttemptId, attemptId)
+    assert.equal(workspace.isFeedbackRequestContextCurrent(context), true)
+    assert.equal(workspace.isGenerationLeaseCurrent(lease), true)
+    assert.deepEqual(calls, ['G1'])
+  } finally {
+    recoveryReadGate.resolve()
+    await owningResume
+  }
+
+  const saved = await workspace.load(session.session_id)
+  assert.deepEqual(calls, ['G1', 'G1.1'])
+  assert.equal(saved.feedback.conditions.G1.request.state, 'succeeded')
+  assert.equal(saved.feedback.conditions['G1.1'].request.state, 'succeeded')
+})
+
+test('a duplicate start rejected during preparation leaves the owning action unchanged', async () => {
+  const session = createConfirmedSession()
+  const { workspace, storage } = await setupWorkspace([session])
+  const calls = []
+  const listEntered = deferred()
+  const listGate = deferred()
+  const originalList = storage.listSessions.bind(storage)
+  let holdNextSessionList = true
+  storage.listSessions = async keyPrefix => {
+    if (holdNextSessionList && keyPrefix === `${prefix}session::`) {
+      holdNextSessionList = false
+      listEntered.resolve()
+      await listGate.promise
+    }
+    return originalList(keyPrefix)
+  }
+  const beginLease = workspace.beginGenerationLease.bind(workspace)
+  let lease
+  workspace.beginGenerationLease = () => {
+    lease = beginLease()
+    return lease
+  }
+  const service = coordinator(workspace, async condition => {
+    calls.push(condition)
+    const artifact = createArtifact(session, condition)
+    return { artifact, generationBackendCommit: artifact.provenance.backend_commit }
+  })
+
+  const owningStart = service.startIndividual(session.session_id)
+  await listEntered.promise
+  const before = service.snapshot()
+  assert.equal(service.currentAttemptId, null)
+  assert.equal(workspace.isGenerationLeaseCurrent(lease), true)
+
+  try {
+    await assert.rejects(service.startBatch([session.session_id]), /läuft bereits/)
+    assert.deepEqual(service.snapshot(), before)
+    assert.equal(service.currentAttemptId, null)
+    assert.equal(workspace.isGenerationLeaseCurrent(lease), true)
+    assert.equal(workspace.generationActive, true)
+    assert.deepEqual(calls, [])
+  } finally {
+    listGate.resolve()
+    await owningStart
+  }
+
+  const saved = await workspace.load(session.session_id)
+  assert.deepEqual(calls, ['G1', 'G1.1'])
+  assert.equal(saved.feedback.conditions.G1.request.state, 'succeeded')
+  assert.equal(saved.feedback.conditions['G1.1'].request.state, 'succeeded')
 })
 
 test('reload recovery interrupts only pending condition, preserves success, and is idempotent', async () => {
