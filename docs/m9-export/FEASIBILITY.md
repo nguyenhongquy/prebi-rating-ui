@@ -2,134 +2,146 @@
 
 ## Result
 
-WP1 is implemented on the isolated `m9-export-feasibility` branch, based on
-`main` at `c320f4626ad74d67a853e8cc46af42f93a628707`. This is a feasibility
-prototype only: no production workflow, research contract, persistence,
-navigation, or milestone branch was changed.
+CR-01 was implemented and exercised on the M9 feasibility branch from baseline
+`c2e4d6185a672f5a0df2896b2c9125a1884efcc3` (the prototype baseline recorded by
+draft PR #31). This remains a synthetic-data browser prototype, not a production
+export or an approved annotation policy.
 
-**Recommendation:** retain `@react-pdf/renderer` as the WP2 candidate. Browser
-generation, embedded fonts, text preservation, and multi-page layout worked
-with the current stack. This is not production approval: page numbering remains
-unresolved, and institutional asset use still needs confirmation. Do not treat
-the renderer as accepted for production until those issues are reviewed.
+The amendment demonstrates ordered reflection text, visible segment identifiers,
+qualitative feedback, category/confidence/scope markers, paragraph-level internal
+references, multi-page layout, and printed page counters. The direct
+segment-level-link criterion is only partially met: a reference resolves to the
+start of the paragraph containing the segment, not to the exact inline segment.
+That limitation and the marker convention require review before any production
+decision.
 
-## Prototype and visual reference
+## Prototype behavior
 
-The development-only page is `m9-export.html`. It selects the short, long, and
-German/Unicode synthetic fixtures and exposes a browser-local
-`generateFeedbackPdf(letter): Promise<Blob>` function. The temporary model
-contains only a title, salutation, introduction, qualitative sections, closing,
-signature, and the fixed disclosure. It has no research-session fields or
-production integration.
+- The existing feedback-only fixtures remain supported. The `annotated` fixture
+  combines synthetic SW/UA/HA feedback, multi-label and confidence states,
+  unclassified and scope states, multiple references, an unreferenced item, and
+  a long reflection paragraph spanning pages.
+- Reflection text is rendered in source order without rewriting its content.
+  Display-only sequential segment labels and annotation markers are added; no
+  student or research identifiers are introduced.
+- A single confirmed category receives a pale category background. Multi-label
+  segments instead show all category markers with confidence suffixes and no
+  prioritized background. This is a feasibility convention, not a final
+  annotation policy.
+- A compact legend explains category, confidence, and scope markers. Feedback
+  references are validated against the reflection before PDF generation.
+- Internal PDF destinations are generated document-only paragraph anchors. They
+  do not encode source-system identifiers. React-PDF did not register IDs on
+  nested inline text, so each segment reference is mapped to its containing
+  paragraph anchor. The long segment's reference was manually activated from
+  page 5 and navigated to page 1, where the paragraph begins. Other segments in
+  that paragraph likewise resolve to its beginning; visible segment labels help
+  locate the exact segment. This is a documented partial result, not exact
+  segment-level linking.
+- Printed `current / total` page counters are present on every page, implemented
+  with React-PDF's dynamic text render callback. Generated PDFs omit author
+  metadata and contain no external URI actions.
+- The fixed disclosure remains on every page:
+  “Diese Rückmeldung wurde KI-gestützt erstellt und von einer Lehrperson zur
+  Weitergabe freigegeben.”
 
-The design was compared with the legacy
-`prebi-backend/.../reports/typst/theme.typ` and `student-report.typ`. The
-prototype reuses existing local assets rather than copying the Typst template:
-PReBi and PH Ludwigsburg logos, the AP4 onion, and Figtree fonts. It applies the
-provisional green/gray palette, A4 portrait layout, and consistent repeated
-header/footer. Empty sections are filtered and automatic word hyphenation is
-disabled to avoid inserting hyphens into supplied feedback.
+## Generated browser PDFs
 
-Figtree is accompanied by `public/fonts/Figtree/OFL.txt`. No asset licence or
-institutional-use approval was found for the logos or AP4 onion; confirm those
-rights and the provisional branding before production use.
+All four PDFs below were generated from the running browser harness and the
+resulting browser Blobs were archived as the example deliverables. They are
+synthetic examples, not student data.
 
-## Browser and PDF verification
+| Fixture | File | Pages | Size (bytes) | Generation time |
+| --- | --- | ---: | ---: | ---: |
+| Short | [m9-wp1-short.pdf](examples/m9-wp1-short.pdf) | 1 | 928,984 | 0.68 s |
+| Long | [m9-wp1-long.pdf](examples/m9-wp1-long.pdf) | 2 | 936,022 | 0.62 s |
+| Edge | [m9-wp1-edge.pdf](examples/m9-wp1-edge.pdf) | 1 | 930,134 | 0.53 s |
+| Annotated | [m9-wp1-annotated.pdf](examples/m9-wp1-annotated.pdf) | 6 | 952,360 | 0.56 s |
 
-Generated in the integrated Chromium browser (user-agent reports Chrome
-150.0.7871.250 / Electron 43.8.9) on the local Vite origin. The application
-loaded its assets locally and generated each PDF as a browser Blob. A
-loopback-only receiver on `127.0.0.1:5180` was used only to archive those
-browser-generated Blobs as repository examples; it is not part of the
-prototype, does not render PDFs, and is not committed. The final edge fixture's
-download link was also clicked successfully.
+Generation time is a single browser run measured around PDF generation; it is
+not a performance benchmark. The four PDFs were visually inspected in
+Chromium's PDF viewer. Short and edge examples fit one page with the repeated
+header/disclosure and page counter; the long and annotated examples continue
+across pages without observed clipping or overlap. The annotated example's
+internal paragraph link was manually clicked and its page destination verified.
+Text remained selectable and extractable.
 
-| Fixture | Pages | Size | Example |
-| --- | ---: | ---: | --- |
-| Short | 1 | 928,912 bytes | [m9-wp1-short.pdf](examples/m9-wp1-short.pdf) |
-| Long | 2 | 935,769 bytes | [m9-wp1-long.pdf](examples/m9-wp1-long.pdf) |
-| German/Unicode edge | 1 | 930,076 bytes | [m9-wp1-edge.pdf](examples/m9-wp1-edge.pdf) |
+## PDF and browser verification
 
-The short, long, and edge PDFs were opened in the browser PDF viewer. Visual
-inspection confirmed the logos, typography, section hierarchy, disclosure,
-footer, and page flow; the long sample spans two pages with repeated headers
-and footers. PDFKit inspection independently confirmed A4 page bounds, page
-counts, extractable text, omission of the whitespace-only section, and German
-characters and punctuation (`ä`, `ß`, `„…“`, `–`, `…`, and `café`). Embedded
-Figtree Regular, SemiBold, and Bold font files are present in the PDFs.
+PDF structure was checked with PDFKit. The generated examples use A4 pages and
+embed three Figtree font subsets (Regular, SemiBold, Bold). The annotated
+example contains six internal GoTo link actions and zero URI actions. Printed
+page counters were checked on every page; extracted text confirms the repeated
+long-fixture phrase appears 80 times. The annotated long paragraph remains
+selectable across page boundaries.
 
-Long text is not rewritten or summarized. The renderer's default hyphenation
-initially inserted line-break hyphens, so the prototype now registers a
-no-hyphenation callback; final PDF text extraction found no artificial
-hyphenated line breaks.
+Browser environment: macOS, Chromium `150.0.7871.250` / Electron `43.8.13`;
+React-PDF `4.9.2`. The temporary archive receiver was loopback-only and was not
+added to the repository.
 
-**Unmet requirement — page numbering:** the final PDF pages have no printed
-page numbers. A `@react-pdf/renderer` dynamic-render callback experiment did
-not produce page-counter text in the PDF, so that code was removed. This
-investigation did not determine whether the cause was usage or a library
-limitation. Resolve and verify this before WP1 acceptance or production use.
+### Comparison with the original prototype
 
-## Performance and dependency impact
+The original report's single-run baseline and this amended single-run result are
+shown for the shared fixtures. The browser/Electron patch versions differ
+(`43.8.9` baseline versus `43.8.13` amended), and these measurements are not
+controlled benchmarks; small timing differences should not be interpreted as
+performance gains.
 
-One final browser run per fixture measured:
+| Fixture | Baseline size / time | Amended size / time | Amended minus baseline size |
+| --- | --- | --- | ---: |
+| Short | 928,912 bytes / 0.74 s | 928,984 bytes / 0.68 s | +72 bytes |
+| Long | 935,769 bytes / 0.70 s | 936,022 bytes / 0.62 s | +253 bytes |
+| Edge | 930,076 bytes / 0.64 s | 930,134 bytes / 0.53 s | +58 bytes |
 
-| Fixture | Generation time | PDF size | Observed `usedJSHeapSize` delta |
-| --- | ---: | ---: | ---: |
-| Short | 0.74 s | 907.1 KiB | +162.7 MiB |
-| Long | 0.70 s | 913.8 KiB | -40.3 MiB |
-| Edge | 0.64 s | 908.3 KiB | -50.2 MiB |
+The annotated case is new and has no baseline comparison. Single-run
+`performance.memory` heap deltas (MiB), which are nonstandard and are neither
+peak nor total memory measurements, were:
 
-These are single-run observations, not benchmarks. The heap field is a
-non-standard Chromium metric sampled before/after generation, not peak memory;
-negative deltas indicate garbage collection and make it unsuitable for memory
-estimates. Results should not be generalized to other devices or browsers.
+| Fixture | Baseline delta | Amended delta |
+| --- | ---: | ---: |
+| Short | +162.7 | +162.6 |
+| Long | -40.3 | -39.9 |
+| Edge | -50.2 | +60.6 |
+| Annotated | n/a | +38.4 |
 
-`@react-pdf/renderer@4.9.2` was added as a direct runtime dependency. The lockfile
-adds 55 package entries; existing React 19.3.0, React DOM 19.3.0, TypeScript
-6.0.3, Vite 8.3.2, and Vite React plugin 6.1.1 remain unchanged. The production
-build contains only `dist/index.html` and emits no M9 harness or PDF-renderer
-bundle, because the harness is not a production entry. The existing main
-JavaScript chunk is 518.47 kB (153.03 kB gzip), triggering Vite's 500 kB
-warning. A future production integration can keep generation behind the
-function's dynamic import so the renderer loads on demand.
+These inconsistent signed deltas are not suitable for a memory claim. A
+repeatable peak-memory measurement remains open.
 
-`npm audit` reports one moderate `fast-uri` and one high `vite` advisory; both
-were present in the approved base lockfile and were not introduced or changed
-by this work.
+## Dependency and build impact
 
-## Automated verification
+No dependency or package-manifest changes were made for CR-01. The prototype
+continues to use the baseline React-PDF `4.9.2` dependency and the existing
+local Figtree assets. No new runtime or build dependency was introduced.
 
-- `npm test` — **122 passed, 0 failed**, including two focused empty-section and
-  content-preservation tests.
-- `npm run build` — **passed**; Vite reports the 500 kB main-chunk warning noted
-  above.
-- `git diff --check` — **passed**.
-- Browser PDF text, pagination, Unicode, and embedded-font inspection — **passed
-  for the stated fixtures**.
+`npm run build` passes and continues to report the existing main-chunk size
+warning (518.47 kB; 153.03 kB gzip). The M9 harness remains outside the
+production bundle. The amendment does not add a production export path.
 
-## Acceptance assessment
+## Verification
 
-| Criterion | Result |
-| --- | --- |
-| Dedicated branch and exact base recorded | Met |
-| React, TypeScript, Vite, and browser compatibility | Met for the tested stack/browser |
-| Browser-local generation and download, without PDF backend | Met; final edge download clicked, all three Blobs generated locally |
-| No external processing or remote asset requests | Met; app/assets local. A separate loopback receiver only archived generated files |
-| AP4 assets and provisional design evaluated | Met; image usage approval remains open |
-| Short and multi-page visual inspection | Met |
-| German/Unicode, embedded fonts, and extractable text | Met |
-| Long-content pagination without clipping or overlap | Met for the synthetic long fixture |
-| Empty sections omitted; supplied qualitative text preserved | Met for the tested fixtures |
-| Research-only information excluded | Met by the isolated synthetic model and fixtures |
-| Tests, build, and dependency/performance report | Met |
-| Production contracts, persistence, and workflows unchanged | Met |
-| Printed page numbering | **Not met; resolve before acceptance** |
+- `npm test` — 124 passed.
+- `npm run build` — passed; existing main-chunk size warning noted above.
+- PDFKit inspection — page sizes/counts, text, embedded fonts, page counters,
+  internal links, and absence of external URI actions checked.
+- Chromium PDF viewer — all four final examples visually inspected; long
+  segment reference manually activated and destination confirmed.
+- `git diff --check` — passed on the final worktree.
 
-## Integration boundary
+## Feasibility assessment and boundary
 
-WP2 may reuse `src/m9Export/generateFeedbackPdf.ts` as a starting point, but
-should map an approved production letter into this minimal rendering model
-without changing research contracts or persisting PDF state. Before production
-integration, first resolve page numbering, obtain asset/branding approval, and
-validate layout against the approved contract and a broader browser/device
-matrix. No WP2 work, merge, or issue closure is included here.
+The browser can generate selectable, branded, paginated A4 PDFs for the tested
+synthetic short, long, edge, and annotated fixtures without adding dependencies.
+The existing feedback-only format remains available. The tested implementation
+does not establish real-data privacy, accessibility, browser compatibility
+beyond this environment, operational performance, final annotation semantics,
+or institutional approval.
+
+Exact inline segment destinations remain unresolved because nested inline IDs
+are not registered in the generated PDF. The current paragraph-start fallback
+is usable for demonstration but does not satisfy precise segment-level linking.
+The marker/background convention also needs human approval. These findings
+should be independently reviewed before deciding whether to address the gaps or
+proceed to a separately authorized next phase.
+
+This work is limited to the approved feasibility amendment. It does not include
+WP2, production integration, deployment, push, merge, or issue closure.

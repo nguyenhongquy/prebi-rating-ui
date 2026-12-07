@@ -64,6 +64,7 @@ export function FeedbackHarness() {
         <option value="short">Short letter</option>
         <option value="long">Long multi-page letter</option>
         <option value="edge">German and Unicode edge cases</option>
+        <option value="annotated">Annotated reflection and internal references</option>
       </select>
       <button type="button" disabled={isGenerating} onClick={generatePdf}>
         {isGenerating ? 'Generating PDF…' : 'Generate PDF'}

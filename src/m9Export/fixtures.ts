@@ -1,5 +1,7 @@
 import type { FeedbackLetter } from './feedback'
 
+const longReflectionText = 'Diese längere synthetische Passage prüft den Textfluss eines einzelnen markierten Segments über Zeilen und Seiten hinweg. Der Wortlaut bleibt unverändert; die Segmentkennung verweist weiterhin auf den Beginn der Passage. '.repeat(80)
+
 export const feedbackFixtures = {
   short: {
     title: 'Ihre Reflexion im Blick',
@@ -78,6 +80,113 @@ export const feedbackFixtures = {
       {
         heading: 'Vorschläge für nächste Schritte',
         paragraphs: ['Prüfen Sie, wie eine konkrete Beobachtung Ihre nächste Entscheidung unterstützen kann.'],
+      },
+    ],
+    closing: 'Mit freundlichen Grüßen',
+    signature: 'Ihr PReBi-Team',
+  },
+  annotated: {
+    title: 'Rückmeldung zu Ihrer Reflexion',
+    salutation: 'Guten Tag,',
+    introduction: 'Die folgende synthetische Beispieldarstellung zeigt Reflexionstext, sichtbare Segmentkennungen und qualitative Rückmeldungen mit internen PDF-Verweisen.',
+    reflection: {
+      paragraphs: [
+        {
+          segments: [
+            {
+              text: 'Zu Beginn habe ich die Aufgabe gemeinsam mit der Lerngruppe besprochen.',
+              annotations: [{ category: 'SW', confidence: 'confirmed' }],
+              scope: 'in-scope',
+            },
+            {
+              text: ' Einige Lernende fragten nach einem Beispiel, andere begannen direkt mit der Bearbeitung.',
+              annotations: [
+                { category: 'SW', confidence: 'confirmed' },
+                { category: 'UA', confidence: 'confirmed' },
+              ],
+              scope: 'in-scope',
+            },
+          ],
+        },
+        {
+          segments: [
+            {
+              text: longReflectionText,
+              annotations: [
+                { category: 'SW', confidence: 'confirmed' },
+                { category: 'UA', confidence: 'uncertain' },
+              ],
+              scope: 'in-scope',
+            },
+          ],
+        },
+        {
+          segments: [
+            {
+              text: 'Im weiteren Verlauf änderte ich die Reihenfolge der Aufgaben. ',
+              annotations: [
+                { category: 'SW', confidence: 'mixed' },
+                { category: 'UA', confidence: 'confirmed' },
+                { category: 'HA', confidence: 'uncertain' },
+              ],
+              scope: 'in-scope',
+            },
+            {
+              text: 'Rückblickend ist für mich noch offen, welche Beobachtung diese Entscheidung am besten beschreibt.',
+              annotations: [],
+              scope: 'in-scope',
+            },
+          ],
+        },
+        {
+          segments: [
+            {
+              text: 'Ein weiterer Abschnitt liegt außerhalb der hier betrachteten Kategorien.',
+              annotations: [],
+              scope: 'out-of-scope',
+            },
+            {
+              text: 'Bei der folgenden Beobachtung ist der Zuordnungsumfang noch unklar.',
+              annotations: [],
+              scope: 'uncertain',
+            },
+            {
+              text: 'Zum Ende der Stunde hielt ich meine nächste Frage schriftlich fest.',
+              annotations: [{ category: 'HA', confidence: 'confirmed' }],
+              scope: 'in-scope',
+            },
+          ],
+        },
+      ],
+    },
+    sections: [
+      {
+        heading: 'Stärken der Reflexion',
+        paragraphs: [
+          {
+            text: 'Sie halten sowohl den Einstieg als auch unterschiedliche Reaktionen fest und zeigen damit mehrere Perspektiven auf die Situation.',
+            references: [1, 2, 4],
+          },
+        ],
+      },
+      {
+        heading: 'Anregungen zur Weiterentwicklung',
+        paragraphs: [
+          {
+            text: 'Bei der längeren Passage können Sie Beobachtung und Deutung noch deutlicher voneinander trennen.',
+            references: [3],
+          },
+          'Diese qualitative Rückmeldung hat absichtlich keinen Reflexionsverweis.',
+        ],
+      },
+      {
+        heading: 'Vorschläge für nächste Schritte',
+        paragraphs: [
+          {
+            text: 'Halten Sie für die nächste Stunde eine konkrete Beobachtungsfrage fest und prüfen Sie, welche Hinweise Ihre Einschätzung stützen.',
+            references: [7, 8],
+          },
+        ],
       },
     ],
     closing: 'Mit freundlichen Grüßen',
