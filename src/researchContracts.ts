@@ -251,6 +251,12 @@ export interface FeedbackReview {
   selected_review?: SelectedFeedbackReview
 }
 
+export type PairedFeedbackDraft = {
+  release_readiness?: Partial<Record<CandidateLabel, ReleaseReadiness>>
+  preference?: PairedFeedbackPreference
+  comments?: Partial<Record<CandidateLabel | 'general', string>>
+}
+
 export interface PairedFeedbackContainer {
   format: 'paired_document_generation'
   conditions: Record<FeedbackCondition, PairedFeedbackCondition>
@@ -775,6 +781,19 @@ function validateModernPairedReview(session: ResearchSession, feedback: PairedFe
   if (selectedReview.finalization?.feedback) {
     validateSelectedFeedbackReference(selectedReview.finalization.feedback.artifact, review)
   }
+  const latestCheckpoint = selectedRefFor(
+    selection,
+    selectedReview.revisions.at(-1)?.revision ?? 0,
+  )
+  for (const outcome of [
+    selectedReview.finalization?.assessment,
+    selectedReview.finalization?.feedback,
+  ]) {
+    if (outcome) {
+      requireThat(canonicalJson(outcome.artifact) === canonicalJson(latestCheckpoint),
+        'Active review outcomes must reference the exact current selected feedback checkpoint and latest selected feedback revision; new checkpoints invalidate outdated finalization outcomes.')
+    }
+  }
   const finalEvaluations = session.evaluations.filter(item => item.questionnaire_id === 'feedback_final')
   if (!baselineResolved) {
     requireThat(canonicalJson(selectedReview.draft) === canonicalJson(projectEditableFeedbackContent(selectedOriginal))
@@ -1121,10 +1140,13 @@ function validateEvaluations(session: ResearchSession, preserveLegacyFinalHistor
         const latestEvent = matchingEvents.at(-1)
         const expectedType = evaluation.status === 'skipped' ? 'evaluation_skipped' : undefined
         requireThat(latestEvent
+          && latestEvent.timestamp === evaluation.timestamp
           && (latestEvent.type === expectedType
             || (evaluation.status === 'submitted' && latestEvent.type === 'evaluation_submitted')
             || latestEvent.type === 'evaluation_updated'),
-        'Resolved paired questionnaire must match its latest durable evaluation event.')
+        evaluation.questionnaire_id === 'feedback_baseline'
+          ? 'A resolved selected-original baseline evaluation is immutable and must match its latest durable event.'
+          : 'A final questionnaire must match its latest durable evaluation event and current selected feedback checkpoint.')
       }
     }
     for (const event of session.events.filter(item =>
@@ -1290,6 +1312,94 @@ function requirePrefix<T>(before: T[], after: T[], message: string): void {
     && before.every((value, index) => canonicalJson(value) === canonicalJson(after[index])), message)
 }
 
+function validateM8ProgressionTransition(
+  previous: ResearchSession,
+  next: ResearchSession,
+  newlyAddedEvents: ResearchEvent[],
+): void {
+  const priorFeedback = previous.feedback
+  const nextFeedback = next.feedback
+  const m8Events = newlyAddedEvents.filter(event =>
+    event.type === 'feedback_comparison_assigned'
+    || event.type === 'paired_feedback_evaluation_resolved'
+    || event.type === 'feedback_condition_selected')
+  if (priorFeedback?.format !== 'paired_document_generation') {
+    requireThat(m8Events.length === 0,
+      'M8 progression events require an established paired-feedback predecessor.')
+    return
+  }
+  requireThat(nextFeedback?.format === 'paired_document_generation',
+    'Paired feedback format and condition records are immutable.')
+  const before = priorFeedback.review
+  const after = nextFeedback.review
+  if (!before && after) {
+    requireThat(previous.schema_version === '1.3.0'
+      && previous.stage === 'feedback_review'
+      && previous.analytics?.locked_at
+      && previous.analytics.confirmed_at
+      && priorFeedback.conditions.G1.original
+      && priorFeedback.conditions['G1.1'].original
+      && compareFeedbackPair(priorFeedback.conditions.G1.original, priorFeedback.conditions['G1.1'].original).comparable,
+    'A new M8 assignment requires an established eligible comparable pair.')
+    requireThat(!after.paired_evaluation
+      && !after.selection
+      && !after.selected_review
+      && m8Events.length === 1
+      && m8Events[0].type === 'feedback_comparison_assigned'
+      && newlyAddedEvents.length === 1,
+    'An ordinary transition may establish only the durable assignment gate.')
+  }
+  if (!before || !after) return
+
+  const beforeEvaluation = before.paired_evaluation
+  const afterEvaluation = after.paired_evaluation
+  const resolutionEvents = newlyAddedEvents.filter(event => event.type === 'paired_feedback_evaluation_resolved')
+  if ((!beforeEvaluation || beforeEvaluation.status === 'draft')
+    && afterEvaluation
+    && afterEvaluation.status !== 'draft') {
+    requireThat(resolutionEvents.length === 1
+      && !before.selection
+      && !after.selection
+      && !newlyAddedEvents.some(event => event.type === 'feedback_condition_selected'),
+    'Paired evaluation resolution requires the assigned unresolved predecessor and its single resolution event.')
+  } else {
+    requireThat(resolutionEvents.length === 0,
+      'A paired evaluation resolution event requires a new durable resolution.')
+  }
+
+  if (!before.selection && after.selection) {
+    requireThat(beforeEvaluation?.status === 'submitted' || beforeEvaluation?.status === 'skipped',
+      'Selection requires a durably resolved paired evaluation in the predecessor.')
+    requireThat(!afterEvaluation || canonicalJson(afterEvaluation) === canonicalJson(beforeEvaluation),
+      'Selection cannot resolve or change the paired evaluation in the same transition.')
+    requireThat(m8Events.filter(event => event.type === 'feedback_condition_selected').length === 1
+      && newlyAddedEvents.length === 1
+      && canonicalJson(previous.evaluations) === canonicalJson(next.evaluations),
+    'Selection must be an isolated gate transition before questionnaire resolution.')
+  }
+
+  const baselineResolvedNow = next.evaluations.some(evaluation =>
+    evaluation.questionnaire_id === 'feedback_baseline'
+    && (evaluation.status === 'submitted' || evaluation.status === 'skipped')
+    && !previous.evaluations.some(prior => prior.questionnaire_id === 'feedback_baseline'
+      && canonicalJson(prior.artifact) === canonicalJson(evaluation.artifact)
+      && prior.status !== 'draft'))
+  if (baselineResolvedNow) {
+    requireThat(before.selection
+      && !before.selected_review?.baseline_reference
+      && before.paired_evaluation?.status !== 'draft'
+      && canonicalJson(priorFeedback.review?.selection) === canonicalJson(nextFeedback.review?.selection)
+      && canonicalJson(priorFeedback.review?.selected_review?.revisions)
+        === canonicalJson(nextFeedback.review?.selected_review?.revisions)
+      && !nextFeedback.review?.selected_review?.finalization
+      && !next.evaluations.some(evaluation => evaluation.questionnaire_id === 'feedback_final'),
+    'Baseline resolution requires an established selection and unresolved baseline predecessor.')
+    requireThat(!newlyAddedEvents.some(event => event.type === 'feedback_revision_recorded'
+      || event.type === 'feedback_condition_selected'),
+    'Baseline resolution cannot be coalesced with another progression gate.')
+  }
+}
+
 export function assertResearchSessionTransition(previousValue: ResearchSession, nextValue: ResearchSession): void {
   const previous = migrateResearchSession(previousValue)
   const next = migrateResearchSession(nextValue)
@@ -1345,6 +1455,8 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
   }
   const priorFeedback = previous.feedback
   const nextFeedback = next.feedback
+  const newlyAddedEvents = next.events.slice(previous.events.length)
+  validateM8ProgressionTransition(previous, next, newlyAddedEvents)
   if (priorFeedback?.format === 'paired_document_generation') {
     requireThat(nextFeedback?.format === 'paired_document_generation',
       'Paired feedback format and condition records are immutable.')
@@ -1427,6 +1539,29 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
     }
     if (priorFeedback.review?.selection) {
       const appendedEvents = next.events.slice(previous.events.length)
+      const previousCheckpoint = latestSelectedFeedbackCheckpoint(previous).artifact
+      const nextCheckpoint = latestSelectedFeedbackCheckpoint(next).artifact
+      const baselineWasResolved = priorFeedback.review?.selected_review?.baseline_reference
+        && previous.evaluations.some(evaluation =>
+          evaluation.questionnaire_id === 'feedback_baseline'
+          && (evaluation.status === 'submitted' || evaluation.status === 'skipped')
+          && canonicalJson(evaluation.artifact) === canonicalJson(priorFeedback.review?.selected_review?.baseline_reference))
+      const finalEvaluationChanges = next.evaluations.filter(evaluation =>
+        evaluation.questionnaire_id === 'feedback_final'
+        && !previous.evaluations.some(prior => prior.questionnaire_id === 'feedback_final'
+          && canonicalJson(prior.artifact) === canonicalJson(evaluation.artifact)
+          && canonicalJson(prior) === canonicalJson(evaluation)))
+      const checkpointAdvanced = canonicalJson(previousCheckpoint) !== canonicalJson(nextCheckpoint)
+      const outcomeChanged = canonicalJson(priorFeedback.review?.selected_review?.finalization)
+        !== canonicalJson(nextFeedback.review?.selected_review?.finalization)
+      if (finalEvaluationChanges.length
+        || (outcomeChanged && (!checkpointAdvanced
+          || nextFeedback.review?.selected_review?.finalization !== undefined))) {
+        requireThat(baselineWasResolved
+          && !hasUncheckpointedSelectedFeedback(previous)
+          && !checkpointAdvanced,
+        'Final research records require a resolved baseline, no uncheckpointed changes, and the exact durable current checkpoint predecessor.')
+      }
       for (const priorEvaluation of previous.evaluations) {
         const key = `${priorEvaluation.questionnaire_id}:${canonicalJson(priorEvaluation.artifact)}`
         const nextEvaluation = next.evaluations.find(item =>
@@ -1917,6 +2052,204 @@ export function pairedFeedbackComparison(session: ResearchSession) {
   return compareFeedbackPair(session.feedback.conditions.G1.original, session.feedback.conditions['G1.1'].original)
 }
 
+function randomAssignmentBit(): 0 | 1 {
+  const cryptoApi = globalThis.crypto
+  requireThat(cryptoApi?.getRandomValues, 'Secure unbiased assignment randomness is unavailable.')
+  const value = new Uint8Array(1)
+  cryptoApi.getRandomValues(value)
+  return (value[0] & 1) as 0 | 1
+}
+
+export function initializeFeedbackReview(
+  sessionValue: ResearchSession,
+  timestamp = new Date().toISOString(),
+  randomBitSource?: () => 0 | 1,
+): ResearchSession {
+  const session = parseResearchSession(sessionValue)
+  requireThat(session.schema_version === '1.3.0'
+    && session.stage === 'feedback_review'
+    && session.analytics?.confirmed_at
+    && session.analytics.locked_at
+    && session.feedback?.format === 'paired_document_generation',
+  'M8 assignment requires a modern feedback-review session with permanently locked confirmed analytics.')
+  if (session.feedback.review) return session
+  const { G1, 'G1.1': G11 } = session.feedback.conditions
+  requireThat(G1.original && G11.original
+    && G1.request.state === 'succeeded'
+    && G11.request.state === 'succeeded'
+    && compareFeedbackPair(G1.original, G11.original).comparable,
+  'M8 assignment requires two complete comparable condition originals.')
+  const bit = (randomBitSource ?? randomAssignmentBit)()
+  requireThat(bit === 0 || bit === 1, 'The assignment bit source must return exactly 0 or 1.')
+  const displayOrder = bit === 0
+    ? { A: 'G1' as const, B: 'G1.1' as const }
+    : { A: 'G1.1' as const, B: 'G1' as const }
+  const feedback = structuredClone(session.feedback)
+  feedback.review = {
+    protocol_id: 'm8_paired_feedback_review',
+    protocol_version: '1.0.0',
+    display_order: displayOrder,
+    assigned_at: timestamp,
+  }
+  return nextSession(session, {
+    feedback,
+    events: appendEvent(session, 'feedback_comparison_assigned', timestamp, {
+      display_order: displayOrder,
+    }),
+  }, timestamp)
+}
+
+export function updatePairedFeedbackEvaluationDraft(
+  sessionValue: ResearchSession,
+  draft: PairedFeedbackDraft,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const session = parseResearchSession(sessionValue)
+  const review = session.feedback?.format === 'paired_document_generation'
+    ? session.feedback.review
+    : undefined
+  requireThat(review, 'Paired feedback evaluation requires a durable assignment.')
+  requireThat(!review.paired_evaluation || review.paired_evaluation.status === 'draft',
+    'A resolved paired feedback evaluation is immutable.')
+  const nextDraft: PairedFeedbackEvaluation = {
+    status: 'draft',
+    ...(draft.release_readiness ? { release_readiness: structuredClone(draft.release_readiness) } : {}),
+    ...(draft.preference !== undefined ? { preference: draft.preference } : {}),
+    ...(draft.comments ? { comments: structuredClone(draft.comments) } : {}),
+  }
+  if (review.paired_evaluation
+    && canonicalJson(review.paired_evaluation) === canonicalJson(nextDraft)) return session
+  const feedback = structuredClone(session.feedback)
+  if (feedback?.format === 'paired_document_generation' && feedback.review) {
+    feedback.review.paired_evaluation = nextDraft
+  }
+  return nextSession(session, { feedback }, timestamp)
+}
+
+export function resolvePairedFeedbackEvaluation(
+  sessionValue: ResearchSession,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const session = parseResearchSession(sessionValue)
+  const review = session.feedback?.format === 'paired_document_generation'
+    ? session.feedback.review
+    : undefined
+  requireThat(review, 'Paired feedback evaluation requires a durable assignment.')
+  const draft = review.paired_evaluation
+  requireThat(draft?.status === 'draft'
+    && (draft.release_readiness?.A === 'ready' || draft.release_readiness?.A === 'edit' || draft.release_readiness?.A === 'reject')
+    && (draft.release_readiness?.B === 'ready' || draft.release_readiness?.B === 'edit' || draft.release_readiness?.B === 'reject')
+    && (draft.preference === 'A' || draft.preference === 'B' || draft.preference === 'tie'),
+  'Submission requires both independent readiness judgments and an explicit preference.')
+  const feedback = structuredClone(session.feedback)
+  if (feedback?.format !== 'paired_document_generation' || !feedback.review) {
+    throw new Error('Paired feedback evaluation requires a durable assignment.')
+  }
+  feedback.review.paired_evaluation = {
+    status: 'submitted',
+    release_readiness: { A: draft.release_readiness.A, B: draft.release_readiness.B },
+    preference: draft.preference,
+    ...(draft.comments ? { comments: structuredClone(draft.comments) } : {}),
+    resolved_at: timestamp,
+  }
+  return nextSession(session, {
+    feedback,
+    events: appendEvent(session, 'paired_feedback_evaluation_resolved', timestamp, { status: 'submitted' }),
+  }, timestamp)
+}
+
+export function skipPairedFeedbackEvaluation(
+  sessionValue: ResearchSession,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const session = parseResearchSession(sessionValue)
+  const review = session.feedback?.format === 'paired_document_generation'
+    ? session.feedback.review
+    : undefined
+  requireThat(review, 'Paired feedback evaluation requires a durable assignment.')
+  if (review.paired_evaluation?.status === 'skipped') return session
+  requireThat(!review.paired_evaluation || review.paired_evaluation.status === 'draft',
+    'A resolved paired feedback evaluation is immutable.')
+  const feedback = structuredClone(session.feedback)
+  if (feedback?.format !== 'paired_document_generation' || !feedback.review) {
+    throw new Error('Paired feedback evaluation requires a durable assignment.')
+  }
+  feedback.review.paired_evaluation = { status: 'skipped', skipped_at: timestamp }
+  return nextSession(session, {
+    feedback,
+    events: appendEvent(session, 'paired_feedback_evaluation_resolved', timestamp, { status: 'skipped' }),
+  }, timestamp)
+}
+
+export function discardPairedFeedbackEvaluationDraft(
+  sessionValue: ResearchSession,
+  explicitlyConfirmed: boolean,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  requireThat(explicitlyConfirmed, 'Discarding a partial paired evaluation requires explicit confirmation.')
+  const session = parseResearchSession(sessionValue)
+  const review = session.feedback?.format === 'paired_document_generation'
+    ? session.feedback.review
+    : undefined
+  requireThat(review, 'Paired feedback evaluation requires a durable assignment.')
+  requireThat(!review.paired_evaluation || review.paired_evaluation.status === 'draft',
+    'A resolved paired feedback evaluation is immutable.')
+  if (!review.paired_evaluation) return session
+  const feedback = structuredClone(session.feedback)
+  if (feedback?.format === 'paired_document_generation' && feedback.review) {
+    delete feedback.review.paired_evaluation
+  }
+  return nextSession(session, { feedback }, timestamp)
+}
+
+export function selectFeedbackCandidate(
+  sessionValue: ResearchSession,
+  label: CandidateLabel,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const session = parseResearchSession(sessionValue)
+  const review = session.feedback?.format === 'paired_document_generation'
+    ? session.feedback.review
+    : undefined
+  requireThat(review, 'Candidate selection requires a durable assignment.')
+  if (review.selection) {
+    requireThat(review.selection.label === label,
+      'A different candidate has already been selected; reselection is not permitted.')
+    return session
+  }
+  requireThat(review.paired_evaluation?.status === 'submitted'
+    || review.paired_evaluation?.status === 'skipped',
+  'Candidate selection requires explicit resolution or whole-evaluation skip.')
+  const condition = review.display_order[label]
+  const original = session.feedback?.format === 'paired_document_generation'
+    ? session.feedback.conditions[condition].original
+    : null
+  requireThat(original, 'The assigned candidate original is missing.')
+  const feedback = structuredClone(session.feedback)
+  if (feedback?.format !== 'paired_document_generation' || !feedback.review) {
+    throw new Error('Candidate selection requires a durable assignment.')
+  }
+  feedback.review.selection = {
+    label,
+    condition,
+    generation_run_id: original.provenance.run_id,
+    selected_at: timestamp,
+  }
+  feedback.review.selected_review = initializeSelectedFeedbackReview(
+    session,
+    condition,
+    original.provenance.run_id,
+  )
+  return nextSession(session, {
+    feedback,
+    events: appendEvent(session, 'feedback_condition_selected', timestamp, {
+      label,
+      condition,
+      generation_run_id: original.provenance.run_id,
+    }),
+  }, timestamp)
+}
+
 export type SelectedCheckpointTrigger = 'field_blur' | 'item_added' | 'item_removed'
   | 'evidence_changed' | 'session_switched' | 'component_reset' | 'finalization_prepared'
 
@@ -2011,6 +2344,53 @@ export function compareSelectedFeedbackComponents(session: ResearchSession): {
 export function hasUncheckpointedSelectedFeedback(session: ResearchSession): boolean {
   return canonicalJson(currentSelectedFeedbackDraft(session))
     !== canonicalJson(latestSelectedFeedbackCheckpoint(session).feedback)
+}
+
+export function recordSelectedFeedbackOutcome(
+  sessionValue: ResearchSession,
+  kind: 'assessment' | 'feedback',
+  outcome: SelectedReviewOutcome['outcome'] | null,
+  explanation?: string | null,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const session = parseResearchSession(sessionValue)
+  requireThat(!terminalStages.includes(session.stage),
+    'Terminal sessions cannot change selected feedback outcomes.')
+  const context = selectedContext(session)
+  const baseline = session.evaluations.find(item => item.questionnaire_id === 'feedback_baseline')
+  requireThat(context.selectedReview.baseline_reference
+    && baseline
+    && (baseline.status === 'submitted' || baseline.status === 'skipped')
+    && canonicalJson(baseline.artifact) === canonicalJson(context.selectedReview.baseline_reference),
+  'Review outcomes require an exactly resolved selected-original baseline.')
+  requireThat(!hasUncheckpointedSelectedFeedback(session),
+    'Review outcomes require the exact current selected feedback checkpoint to be saved first.')
+  const reference = latestSelectedFeedbackCheckpoint(session).artifact
+  const current = context.selectedReview.finalization?.[kind]
+  if (outcome === null) {
+    if (!current) return session
+    delete context.selectedReview.finalization?.[kind]
+    if (context.selectedReview.finalization
+      && !context.selectedReview.finalization.assessment
+      && !context.selectedReview.finalization.feedback) {
+      delete context.selectedReview.finalization
+    }
+  } else {
+    requireThat(outcome === 'agree' || outcome === 'time_constraint' || outcome === 'other',
+      'Review outcome is unsupported.')
+    const nextOutcome: SelectedReviewOutcome = {
+      outcome,
+      artifact: reference,
+      timestamp,
+      ...(explanation === undefined ? {} : { explanation }),
+    }
+    if (current && canonicalJson(current) === canonicalJson(nextOutcome)) return session
+    context.selectedReview.finalization = {
+      ...context.selectedReview.finalization,
+      [kind]: nextOutcome,
+    }
+  }
+  return nextSession(session, { feedback: context.feedback }, timestamp)
 }
 
 function editableSelectedContext(session: ResearchSession): ReturnType<typeof selectedContext> {
@@ -2140,6 +2520,11 @@ export function recordEvaluation(
     && session.feedback.review !== undefined
   const existingIndex = evaluations.findIndex(item => item.questionnaire_id === evaluation.questionnaire_id
     && (!modernPairedReview || canonicalJson(item.artifact) === canonicalJson(evaluation.artifact)))
+  if (!options.preserveHistory
+    && existingIndex >= 0
+    && canonicalJson(evaluations[existingIndex]) === canonicalJson(evaluation)) {
+    return parseResearchSession(session)
+  }
   requireThat(!(modernPairedReview
     && evaluation.questionnaire_id === 'feedback_baseline'
     && existingIndex >= 0
@@ -2164,6 +2549,13 @@ export function recordEvaluation(
       : undefined
     requireThat(review?.selection && review.selected_review,
       'A final evaluation requires a selected feedback checkpoint.')
+    requireThat(review.selected_review.baseline_reference
+      && evaluations.some(item => item.questionnaire_id === 'feedback_baseline'
+        && (item.status === 'submitted' || item.status === 'skipped')
+        && canonicalJson(item.artifact) === canonicalJson(review.selected_review?.baseline_reference)),
+    'A final evaluation requires an exactly resolved selected-original baseline.')
+    requireThat(!hasUncheckpointedSelectedFeedback(session),
+      'A final evaluation requires the current selected feedback checkpoint to be saved first.')
     validateSelectedFeedbackReference(evaluation.artifact, review)
     const latestRevision = review.selected_review.revisions.at(-1)?.revision ?? 0
     requireThat(evaluation.artifact.revision === latestRevision,

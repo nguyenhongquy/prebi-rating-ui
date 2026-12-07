@@ -425,6 +425,14 @@ export class G11Workspace {
     return value === undefined ? undefined : parseResearchSession(value)
   }
 
+  async readDurableSession(sessionId: string): Promise<ResearchSession | undefined> {
+    const value = await this.storage.readSession<unknown>(this.sessionKey(sessionId))
+    if (value === undefined) return undefined
+    const session = parseResearchSession(value)
+    requireThat(session.session_id === sessionId, 'Der dauerhaft gespeicherte Arbeitsstand gehört zu einer anderen Sitzung.')
+    return session
+  }
+
   async importBundle(value: unknown, sessionId: string): Promise<{ session: ResearchSession; created: boolean }> {
     const releaseOperation = this.beginWorkspaceOperation()
     try { return await this.importBundleWhileLocked(value, sessionId) }
