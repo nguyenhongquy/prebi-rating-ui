@@ -695,6 +695,44 @@ test('workspace restore validates M3 export before replacement and rolls back tr
   assert.equal((await workspace.list()).length, 0)
 })
 
+test('microsecond provenance survives API validation, persistence, reload and workspace export/restore for both conditions', async () => {
+  const workspace = await newWorkspace()
+  const session = createConfirmedSession({ lecturerId: 'L03' })
+  const api = require(process.env.PREBI_FEEDBACK_API_MODULE)
+  let paired = session
+  for (const [condition, timestamp] of [
+    ['G1', '2026-12-06T22:09:43.700653Z'],
+    ['G1.1', '2026-12-06T22:09:43.123000Z'],
+  ]) {
+    const artifact = createArtifact(session, condition)
+    artifact.provenance.generation_timestamp = timestamp
+    const result = await api.generateFeedback(condition, session.analytics.reviewed, artifact.confirmed_analytics_reference, {
+      fetcher: async () => new Response(JSON.stringify(artifact), {
+        status: 200, headers: { 'X-PReBi-Backend-Commit': artifact.provenance.backend_commit },
+      }),
+    })
+    assert.equal(result.artifact.provenance.generation_timestamp, timestamp)
+    const attempt = `timestamp-${condition}`
+    paired = contracts.beginPairedFeedbackRequest(paired, condition, attempt, now)
+    paired = contracts.finishPairedFeedbackRequest(
+      paired, condition, attempt, 'succeeded', now, result.artifact, undefined, result.generationBackendCommit,
+    )
+  }
+  await workspace.save(paired)
+  const loaded = await workspace.load(session.session_id)
+  const exported = await workspace.exportWorkspace()
+  await workspace.releaseEditing()
+  const restoredWorkspace = await newWorkspace()
+  assert.equal(await restoredWorkspace.restore(exported, true), 'restored')
+  const restored = await restoredWorkspace.load(session.session_id)
+  for (const condition of ['G1', 'G1.1']) {
+    const expected = paired.feedback.conditions[condition].original.provenance.generation_timestamp
+    assert.equal(loaded.feedback.conditions[condition].original.provenance.generation_timestamp, expected)
+    assert.equal(exported.sessions[0].feedback.conditions[condition].original.provenance.generation_timestamp, expected)
+    assert.equal(restored.feedback.conditions[condition].original.provenance.generation_timestamp, expected)
+  }
+})
+
 test('exclusive lock settles an in-flight save before handover', async () => {
   const first = new G11Workspace(storage)
   const second = new G11Workspace(storage)

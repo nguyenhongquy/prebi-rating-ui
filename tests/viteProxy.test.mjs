@@ -64,6 +64,16 @@ test('Vite proxies G1.1 and G1 paths unchanged and preserves the generic API fal
     assert.equal((await g1Response.json()).path, '/api/g1/generate')
     assert.equal(received[1].url, '/api/g1/generate')
 
+    const feedbackBody = JSON.stringify({ condition: 'G1', synthetic: true })
+    const feedbackResponse = await fetch(`${origin}/api/v2/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: feedbackBody,
+    })
+    assert.equal((await feedbackResponse.json()).path, '/api/v2/feedback')
+    assert.equal(feedbackResponse.headers.get('X-PReBi-Backend-Commit'), backendCommit)
+    assert.deepEqual(received[2], { url: '/api/v2/feedback', body: feedbackBody })
+
     const genericProxy = vite.config.server.proxy['/api']
     assert.equal(genericProxy.target, 'http://127.0.0.1:8000')
     assert.equal(genericProxy.rewrite('/api/v1/synthetic'), '/v1/synthetic')

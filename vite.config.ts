@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api/g1.1': { target: backendTarget },
         '/api/g1': { target: backendTarget },
+        '/api/v2/feedback': { target: backendTarget },
         '/api': { target: 'http://127.0.0.1:8000', rewrite: path => path.replace(/^\/api/, '') },
       },
     },

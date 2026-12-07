@@ -162,6 +162,13 @@ test('canonical validators agree on valid fixtures and executable contract mutat
   addMutation('unknown-evidence', undefined, artifact => {
     artifact.output.assessment.component_assessments[0].evidence_segment_ids = ['not-a-source-segment']
   })
+  addMutation('duplicate-evidence', undefined, artifact => {
+    artifact.output.assessment.component_assessments[0].evidence_segment_ids = ['s1', 's1']
+  })
+  addMutation('missing-intermediate-explanation', undefined, artifact => {
+    artifact.output.assessment.component_assessments[0].band = 1.5
+    artifact.output.assessment.component_assessments[0].intermediate_score_explanation = null
+  })
   addMutation('invalid-timestamp', undefined, artifact => {
     artifact.provenance.generation_timestamp = '2026-02-29T10:00:00.001Z'
   })
@@ -186,12 +193,27 @@ test('canonical validators agree on valid fixtures and executable contract mutat
     nonzeroSyntheticIdentity(pair[1]),
   )
   assert.equal(comparable.complete, true)
+  assert.equal(comparable.comparable, true)
+  assert.deepEqual(comparable.reasons, [])
   const mismatchedReference = nonzeroSyntheticIdentity(pair[1])
   mismatchedReference.confirmed_analytics_reference.confirmed_at = '2026-12-01T10:01:00.000Z'
-  assert.ok(
-    contracts.compareFeedbackPair(nonzeroSyntheticIdentity(pair[0]), mismatchedReference)
-      .reasons.includes('source_mismatch'),
-  )
+  const noncomparable = contracts.compareFeedbackPair(nonzeroSyntheticIdentity(pair[0]), mismatchedReference)
+  assert.equal(noncomparable.complete, true)
+  assert.equal(noncomparable.comparable, false)
+  assert.ok(noncomparable.reasons.includes('source_mismatch'))
+  for (const [field, value] of [
+    ['model_name', 'different-model'],
+    ['rubric_version', '9.9.9'],
+    ['pipeline_version', '9.9.9'],
+    ['backend_commit', 'b'.repeat(40)],
+  ]) {
+    const mismatch = nonzeroSyntheticIdentity(pair[1])
+    mismatch.provenance[field] = value
+    const result = contracts.compareFeedbackPair(nonzeroSyntheticIdentity(pair[0]), mismatch)
+    assert.equal(result.complete, true)
+    assert.equal(result.comparable, false)
+    assert.ok(result.reasons.includes('configuration_mismatch'), field)
+  }
 })
 
 test('Unicode code-point and whitespace boundaries stay aligned', { skip: !backendRoot }, () => {
@@ -231,4 +253,14 @@ test('Unicode code-point and whitespace boundaries stay aligned', { skip: !backe
     overLimit.request.confirmed_analytics_reference,
   ))
   assert.deepEqual(backendValid([overLimit]), [false])
+})
+
+test('F06 six-digit UTC generation timestamps have backend and frontend parity', { skip: !backendRoot }, () => {
+  const item = structuredClone(
+    canonicalCases().find(candidate => candidate.version === '1.1.0' && candidate.request.condition === 'G1'),
+  )
+  item.artifact.provenance.generation_timestamp = '2026-12-06T19:59:42.065914Z'
+  assert.deepEqual(backendValid([item]), [true])
+  assert.equal(contracts.getFeedbackArtifactValidator('1.1.0')(item.artifact), true)
+  assert.equal(frontendValid(item), true)
 })

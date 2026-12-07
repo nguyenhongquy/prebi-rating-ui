@@ -12,6 +12,7 @@ const projectRoot = fileURLToPath(new URL('../../', import.meta.url))
 const backendRoot = process.env.PREBI_G1_BACKEND_PATH
 const backendCommit = '52b9a55704a9f9219ab262f99f92012093c9d80f'
 const backendPort = 8000
+const sandboxProfile = '(version 1) (allow default) (deny network*) (allow network-bind (local ip "localhost:*")) (allow network-inbound (local ip "localhost:*")) (allow network-outbound (remote ip "localhost:*"))'
 const readFixture = path => JSON.parse(readFileSync(path, 'utf8'))
 const clone = value => structuredClone(value)
 
@@ -44,6 +45,7 @@ let proxy
 let previewServer
 let gateway
 let browser
+let page
 const originalBackendTarget = process.env.PREBI_G1_BACKEND_URL
 let backendOutput = ''
 
@@ -109,18 +111,18 @@ async function postBackend(payload) {
 try {
   await assertPortAvailable(backendPort)
 
-  const safeEnvironment = { ...process.env }
-  for (const name of [
-    'GOOGLE_API_KEY',
-    'GEMINI_API_KEY',
-    'LANGSMITH_API_KEY',
-    'LANGCHAIN_API_KEY',
-    'PREBI_G1_BACKEND_URL',
-  ]) delete safeEnvironment[name]
-  safeEnvironment.LANGSMITH_TRACING = 'false'
-  safeEnvironment.LANGCHAIN_TRACING_V2 = 'false'
+  const safeEnvironment = {
+    HOME: stateDirectory,
+    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+    LANGSMITH_TRACING: 'false',
+    LANGCHAIN_TRACING_V2: 'false',
+    LANGCHAIN_TRACING: 'false',
+    G1_ENABLE_TRACING: 'false',
+  }
 
-  backend = spawn(python, [
+  backend = spawn('/usr/bin/sandbox-exec', [
+    '-p', sandboxProfile,
+    python,
     join(projectRoot, 'tests/m7_wp7/backend_launcher.py'),
     '--expected-commit', backendCommit,
     '--port', String(backendPort),
@@ -141,11 +143,12 @@ try {
   const proxyAddress = proxy.httpServer.address()
   assert.ok(proxyAddress && typeof proxyAddress !== 'string')
   const proxyPort = proxyAddress.port
-  assert.equal(
-    proxy.config.server.proxy['/api'].rewrite('/api/v2/feedback'),
-    '/v2/feedback',
-    'The effective generic proxy rewrite must be recorded as the observed route.',
-  )
+  const expectedTarget = `http://127.0.0.1:${backendPort}`
+  for (const route of ['/api/g1.1', '/api/g1', '/api/v2/feedback', '/api']) {
+    assert.equal(proxy.config.server.proxy[route].target, expectedTarget)
+  }
+  assert.equal(proxy.config.server.proxy['/api/v2/feedback'].rewrite, undefined)
+  assert.equal(proxy.config.server.proxy['/api'].rewrite('/api/v1/synthetic'), '/v1/synthetic')
 
   previewServer = await preview({
     configFile: resolve(projectRoot, 'vite.config.ts'),
@@ -185,6 +188,8 @@ try {
   let blockedHttp = 0
   let blockedWebSockets = 0
   const pageErrors = []
+  const browserFeedbackRequests = []
+  const browserFeedbackResponses = []
   await context.route('**/*', async route => {
     if (new URL(route.request().url()).origin !== origin) {
       blockedHttp++
@@ -197,8 +202,19 @@ try {
     blockedWebSockets++
     socket.close()
   })
-  const page = await context.newPage()
+  page = await context.newPage()
   page.on('pageerror', error => pageErrors.push(error.message))
+  page.on('request', browserRequest => {
+    if (new URL(browserRequest.url()).pathname === '/api/v2/feedback') {
+      browserFeedbackRequests.push(browserRequest.postDataJSON())
+    }
+  })
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/v2/feedback'
+        && response.request().method() === 'POST' && response.status() === 200) {
+      browserFeedbackResponses.push(response.json())
+    }
+  })
   await page.goto(origin, { waitUntil: 'networkidle' })
   const proxyResult = await page.evaluate(async payload => {
     const response = await fetch('/api/v2/feedback', {
@@ -208,9 +224,26 @@ try {
       cache: 'no-store',
       redirect: 'error',
     })
-    return { status: response.status, body: await response.json() }
+    return {
+      status: response.status,
+      body: await response.json(),
+      commit: response.headers.get('X-PReBi-Backend-Commit'),
+    }
   }, request)
-  assert.equal(proxyResult.status, 404)
+  assert.equal(proxyResult.status, 200)
+  assert.equal(proxyResult.body.provenance.condition, 'G1')
+  assert.equal(proxyResult.body.provenance.backend_commit, backendCommit)
+  assert.equal(proxyResult.commit, backendCommit)
+
+  const historicalResponse = await fetch(`http://127.0.0.1:${backendPort}/api/g1/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      document_id: 'synthetic-historical-disabled',
+      segments: [{ segment_id: 's1', text: 'SYNTHETIC WP7 historical.', order: 0 }],
+    }),
+  })
+  assert.equal(historicalResponse.status, 503)
 
   const variant = clone(request.confirmed_analytics)
   variant.segments[0].process_labels[0].label = 'SW'
@@ -234,14 +267,162 @@ try {
     }
   }
   assert.equal(artifacts.filter(artifact => artifact.provenance.condition === 'G1').length, 2)
+  const methodState = readFixture(stateFile)
+  assert.equal(methodState.model_invocations, 5)
+  assert.equal(methodState.model_prompt_sha256[1], methodState.model_prompt_sha256[2])
+  assert.notEqual(methodState.model_prompt_sha256[3], methodState.model_prompt_sha256[4])
+
+  await page.goto(`${origin}/?workflow=g1.1`, { waitUntil: 'networkidle' })
+  await page.getByLabel('Arbeitsbereichscode').fill('synthetic-wp7')
+  await page.getByRole('button', { name: 'Arbeitsbereich initialisieren' }).click()
+  await page.getByText('Arbeitsbereich verwalten').click()
+  const syntheticText = 'SYNTHETIC WP7 A prepared reflection.'
+  const bundle = {
+    kind: 'prebi_reflection_bundle',
+    schema_version: '1.0.0',
+    bundle_id: '550e8400-e29b-41d4-a716-446655440000',
+    created_at: '2026-12-01T10:00:00.000Z',
+    reflections: [{
+      reflection_id: '550e8400-e29b-41d4-a716-446655440001',
+      reflection_label: 'R001',
+      prepared_text: syntheticText,
+    }],
+  }
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'synthetic-wp7-bundle.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(bundle)),
+  })
+  const analyticsButton = page.getByRole('button', { name: 'Analyse für diese Reflexion starten' })
+  await analyticsButton.waitFor()
+  await page.locator('.g11-generation input[type=checkbox]').check()
+  await analyticsButton.click()
+  await page.getByRole('button', { name: '2. Bewertung und Abschluss' }).waitFor({ timeout: 45_000 })
+  await page.getByRole('button', { name: '2. Bewertung und Abschluss' }).click()
+  await page.getByRole('button', { name: 'Analytik bestätigen', exact: true }).click()
+  await page.getByRole('button', { name: 'Bestätigen und Abschluss speichern' }).click()
+  await page.getByRole('heading', { name: 'Analytikprüfung bestätigt' }).waitFor()
+  await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
+  const generatePair = page.getByRole('button', { name: 'Beide Rückmeldungen generieren' })
+  await generatePair.waitFor()
+  const [workflowResponse] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/v2/feedback') && response.request().method() === 'POST'),
+    generatePair.click(),
+  ])
+  assert.equal(workflowResponse.status(), 200)
+  const workflowArtifact = await workflowResponse.json()
+  assert.equal(workflowArtifact.provenance.backend_commit, backendCommit)
+  assert.equal(workflowResponse.headers()['x-prebi-backend-commit'], backendCommit)
+  await page.getByText('Bereit zum Rückmeldungsvergleich.', { exact: false }).first().waitFor({ timeout: 60_000 })
+
+  async function persistedSessions(targetPage = page) {
+    return targetPage.evaluate(async () => new Promise((resolvePromise, reject) => {
+      const request = indexedDB.open('prebi-local-sessions', 1)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const transaction = request.result.transaction('sessions', 'readonly')
+        const result = transaction.objectStore('sessions').getAll()
+        result.onerror = () => reject(result.error)
+        result.onsuccess = () => {
+          request.result.close()
+          resolvePromise(result.result
+            .filter(entry => entry.key.startsWith('g1.1::session::'))
+            .map(entry => entry.value))
+        }
+      }
+    }))
+  }
+  const [persisted] = await persistedSessions()
+  assert.equal(persisted.prepared_text, syntheticText)
+  assert.equal(persisted.stage, 'feedback_review')
+  assert.ok(persisted.analytics.locked_at)
+  assert.equal(persisted.analytics.original.document_text, syntheticText)
+  assert.equal(persisted.analytics.reviewed.document_text, syntheticText)
+  assert.equal(persisted.feedback.format, 'paired_document_generation')
+  assert.deepEqual(browserFeedbackRequests.slice(-2).map(item => item.condition), ['G1', 'G1.1'])
+  for (const feedbackRequest of browserFeedbackRequests.slice(-2)) {
+    assert.deepEqual(feedbackRequest.confirmed_analytics, persisted.analytics.reviewed)
+    assert.deepEqual(feedbackRequest.confirmed_analytics_reference, {
+      type: 'analytics', revision: 0, state: 'confirmed', confirmed_at: persisted.analytics.confirmed_at,
+    })
+  }
+  const g1Original = persisted.feedback.conditions.G1.original
+  const g11Original = persisted.feedback.conditions['G1.1'].original
+  const workflowResponses = (await Promise.all(browserFeedbackResponses)).slice(-2)
+  assert.ok(g1Original && g11Original)
+  assert.notEqual(g1Original.provenance.run_id, g11Original.provenance.run_id)
+  assert.equal(g1Original.provenance.backend_commit, backendCommit)
+  assert.equal(g1Original.provenance.generation_timestamp, workflowArtifact.provenance.generation_timestamp)
+  assert.equal(g1Original.provenance.generation_timestamp, workflowResponses[0].provenance.generation_timestamp)
+  assert.equal(g11Original.provenance.generation_timestamp, workflowResponses[1].provenance.generation_timestamp)
+  assert.equal(g11Original.provenance.backend_commit, backendCommit)
+  assert.equal(persisted.feedback.conditions.G1.attempt_ids.length, 1)
+  assert.equal(persisted.feedback.conditions['G1.1'].attempt_ids.length, 1)
+  assert.equal('draft' in persisted.feedback, false)
+  assert.equal('revisions' in persisted.feedback, false)
+  await page.reload({ waitUntil: 'networkidle' })
+  const [restored] = await persistedSessions()
+  assert.deepEqual(restored.feedback.conditions.G1.original, g1Original)
+  assert.deepEqual(restored.feedback.conditions['G1.1'].original, g11Original)
+  assert.equal(browserFeedbackRequests.length, 3)
+
+  await page.getByText('Arbeitsbereich verwalten').click()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Arbeitsstand exportieren' }).click(),
+  ])
+  const downloadStream = await download.createReadStream()
+  const chunks = []
+  for await (const chunk of downloadStream) chunks.push(chunk)
+  const exportedText = Buffer.concat(chunks).toString('utf8')
+  const exported = JSON.parse(exportedText)
+  const exportedSession = exported.sessions.find(item => item.session_id === persisted.session_id)
+  assert.deepEqual(exportedSession.feedback.conditions.G1.original, g1Original)
+  assert.deepEqual(exportedSession.feedback.conditions['G1.1'].original, g11Original)
+
+  const restoreContext = await browser.newContext({ serviceWorkers: 'block' })
+  await restoreContext.route('**/*', async route => {
+    if (new URL(route.request().url()).origin !== origin) {
+      blockedHttp++
+      await route.abort()
+    } else await route.continue()
+  })
+  restoreContext.routeWebSocket('**/*', socket => {
+    blockedWebSockets++
+    socket.close()
+  })
+  const restorePage = await restoreContext.newPage()
+  restorePage.on('pageerror', error => pageErrors.push(error.message))
+  restorePage.on('dialog', dialog => dialog.accept())
+  restorePage.on('request', browserRequest => {
+    if (new URL(browserRequest.url()).pathname === '/api/v2/feedback') {
+      browserFeedbackRequests.push(browserRequest.postDataJSON())
+    }
+  })
+  await restorePage.goto(`${origin}/?workflow=g1.1`, { waitUntil: 'networkidle' })
+  await restorePage.getByLabel('Arbeitsbereichscode').fill('synthetic-wp7-restore')
+  await restorePage.getByRole('button', { name: 'Arbeitsbereich initialisieren' }).click()
+  await restorePage.getByText('Arbeitsbereich verwalten').click()
+  await restorePage.locator('input[type=file]').nth(1).setInputFiles({
+    name: 'synthetic-workspace-export.json', mimeType: 'application/json', buffer: Buffer.from(exportedText),
+  })
+  await restorePage.getByText('Arbeitsbereich wiederhergestellt.', { exact: true }).waitFor()
+  const [imported] = await persistedSessions(restorePage)
+  assert.deepEqual(imported.feedback.conditions.G1.original, g1Original)
+  assert.deepEqual(imported.feedback.conditions['G1.1'].original, g11Original)
+  assert.equal(browserFeedbackRequests.length, 3)
+  assert.equal(restoreContext.serviceWorkers().length, 0)
+  await restoreContext.close()
 
   const state = readFixture(stateFile)
-  const proxyObservation = state.http_requests.find(item => item.path === '/v2/feedback')
-  assert.deepEqual(proxyObservation, { path: '/v2/feedback', status: 404 })
-  assert.equal(state.model_invocations, 4)
-  assert.equal(state.model_prompt_sha256.length, 4)
-  assert.equal(state.model_prompt_sha256[0], state.model_prompt_sha256[1])
-  assert.notEqual(state.model_prompt_sha256[2], state.model_prompt_sha256[3])
+  const proxyObservation = state.http_requests.filter(item => item.path === '/api/v2/feedback')
+  assert.equal(proxyObservation.length, 7)
+  assert.deepEqual(proxyObservation[0], { path: '/api/v2/feedback', status: 200 })
+  assert.equal(state.model_invocations, 7)
+  assert.equal(state.analytics_model_invocations, 1)
+  assert.equal(state.model_prompt_sha256.length, 7)
+  assert.equal(state.model_prompt_sha256[1], state.model_prompt_sha256[2])
+  assert.notEqual(state.model_prompt_sha256[3], state.model_prompt_sha256[4])
   assert.equal(blockedHttp, 0)
   assert.equal(blockedWebSockets, 0)
   assert.equal(pageErrors.length, 0)
@@ -252,19 +433,27 @@ try {
     playwright: playwrightPackage.version,
     browser: browser.version(),
     proxyEndpoint: '/api/v2/feedback',
-    rewrittenBackendPath: proxyObservation.path,
-    proxiedStatus: proxyObservation.status,
+    backendPath: proxyObservation[0].path,
+    proxiedStatus: proxyObservation[0].status,
     directBackendRequests: artifacts.length,
     actualBackendCommit: artifacts[0].provenance.backend_commit,
     model: 'scripted synthetic fixture',
     modelInvocations: state.model_invocations,
-    g1PromptInvariant: state.model_prompt_sha256[0] === state.model_prompt_sha256[1],
-    g11PromptChangesForAnalyticsVariant: state.model_prompt_sha256[2] !== state.model_prompt_sha256[3],
+    analyticsModelInvocations: state.analytics_model_invocations,
+    browserWorkflowFeedbackDispatches: browserFeedbackRequests.length - 1,
+    browserWorkflowPersistedOriginals: 2,
+    browserWorkflowReloadRestored: true,
+    browserWorkspaceExportRestore: true,
+    g1PromptInvariant: state.model_prompt_sha256[1] === state.model_prompt_sha256[2],
+    g11PromptChangesForAnalyticsVariant: state.model_prompt_sha256[3] !== state.model_prompt_sha256[4],
     blockedExternalHttp: blockedHttp,
     blockedWebSockets,
     pageErrors: pageErrors.length,
-    result: 'BLOCKED: frontend proxy strips the API prefix required by FastAPI',
+    result: 'PASS: proxy preserves the backend feedback route',
   })}\n`)
+} catch (error) {
+  process.stderr.write(`Synthetic backend state: ${readFileSync(stateFile, 'utf8')}\n${backendOutput}\n`)
+  throw error
 } finally {
   if (browser) await browser.close()
   if (gateway) await closeHttp(gateway)

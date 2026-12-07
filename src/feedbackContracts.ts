@@ -113,6 +113,14 @@ export function isUtcTimestamp(value: unknown): value is string {
   return canonical === value || canonical.replace(/\.000Z$/, 'Z') === value
 }
 
+export function isGenerationUtcTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?Z$/.exec(value)
+  if (!match || match[1].startsWith('0000-')) return false
+  const milliseconds = (match[2] ?? '').padEnd(3, '0').slice(0, 3)
+  return isUtcTimestamp(`${match[1]}.${milliseconds}Z`)
+}
+
 function isConfirmedAnalyticsReference(value: unknown): value is ConfirmedAnalyticsReference {
   return isRecord(value)
     && canonicalJson(Object.keys(value).sort()) === canonicalJson(['confirmed_at', 'revision', 'state', 'type'])
@@ -178,7 +186,7 @@ function validateArtifactSemantics(value: Record<string, unknown>, context: Feed
   requireThat(artifact.document_id === context.documentId, 'Feedback document_id does not match the locked reflection.')
   requireThat(canonicalJson(reference) === canonicalJson(sourceReference), 'Feedback analytics reference does not match the locked reference.')
   requireThat(provenance.condition === context.condition, 'Feedback condition does not match the requested condition.')
-  requireThat(isUtcTimestamp(provenance.generation_timestamp), 'Feedback generation timestamp must be UTC.')
+  requireThat(isGenerationUtcTimestamp(provenance.generation_timestamp), 'Feedback generation timestamp must be UTC.')
   requireThat(context.allowSyntheticCommit || provenance.backend_commit !== '0'.repeat(40),
     'Synthetic backend commit sentinel is not valid generation evidence.')
   if (context.expectedBackendCommit !== undefined) {
@@ -286,7 +294,7 @@ export function isHistoricalFeedbackArtifact(value: unknown): boolean {
   const provenance = value.provenance
   return isRecord(provenance)
     && provenance.condition === 'G1.1'
-    && isUtcTimestamp(provenance.generation_timestamp)
+    && isGenerationUtcTimestamp(provenance.generation_timestamp)
     && typeof provenance.backend_commit === 'string'
     && /^[0-9a-f]{40}$/.test(provenance.backend_commit)
 }

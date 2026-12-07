@@ -112,6 +112,46 @@ test('paired artifact semantic validation binds condition, source, UTC timestamp
   assert.equal(timestampedReference.confirmed_at, '2026-12-01T10:00:00.123Z')
 })
 
+test('generation timestamps preserve valid UTC precision without relaxing confirmed references', () => {
+  const valid = [
+    '0001-01-01T00:00:00Z', '9999-12-31T23:59:59Z',
+    '2024-02-29T23:59:59.1Z', '2024-02-29T23:59:59.12Z',
+    '2024-02-29T23:59:59.123Z', '2024-02-29T23:59:59.1230Z',
+    '2024-02-29T23:59:59.12300Z', '2024-02-29T23:59:59.123000Z',
+    '2026-12-06T22:09:43.700653Z',
+  ]
+  const invalid = [
+    '0000-01-01T00:00:00Z', '1900-02-29T00:00:00Z',
+    '2026-02-29T00:00:00Z', '2024-04-31T00:00:00Z',
+    '2024-13-01T00:00:00Z', '2024-01-00T00:00:00Z',
+    '2024-01-01T24:00:00Z', '2024-01-01T00:60:00Z',
+    '2024-01-01T00:00:60Z', '2024-01-01T00:00:00',
+    '2024-01-01T00:00:00+00:00', '2024-01-01t00:00:00z',
+    '2024-01-01T00:00:00.1234567Z', '2024-01-01T00:00:00.Z',
+    '', null, 123,
+  ]
+  for (const timestamp of valid) assert.equal(contracts.isGenerationUtcTimestamp(timestamp), true, timestamp)
+  for (const timestamp of invalid) assert.equal(contracts.isGenerationUtcTimestamp(timestamp), false, String(timestamp))
+  assert.throws(() => contracts.validateConfirmedAnalyticsReference({
+    type: 'analytics', revision: 0, state: 'confirmed', confirmed_at: '2024-02-29T23:59:59.123000Z',
+  }), /invalid/)
+
+  const session = createConfirmedSession()
+  for (const condition of ['G1', 'G1.1']) {
+    const artifact = createArtifact(session, condition)
+    artifact.provenance.generation_timestamp = '2026-12-06T22:09:43.700653Z'
+    const validated = contracts.validateFeedbackArtifact(artifact, {
+      condition, documentId: session.reflection_id,
+      confirmedAnalyticsReference: artifact.confirmed_analytics_reference,
+      confirmedAnalytics: session.analytics.reviewed,
+    })
+    assert.equal(validated.provenance.generation_timestamp, artifact.provenance.generation_timestamp)
+  }
+  const historical = readJson(new URL('artifact.json', fixtures10))
+  historical.provenance.generation_timestamp = '2026-12-06T22:09:43.700653Z'
+  assert.equal(contracts.isHistoricalFeedbackArtifact(historical), true)
+})
+
 test('condition prompt composition and generated-output semantics fail closed', () => {
   const session = createConfirmedSession()
   const valid = createArtifact(session, 'G1')
