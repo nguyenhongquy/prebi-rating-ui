@@ -106,7 +106,7 @@ export default function G11Workbench() {
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<FeedbackStatusFilter>('all')
   const [generationTask, setGenerationTask] = useState<GenerationTask>('analytics')
   const [reviewWorkbenchOpen, setReviewWorkbenchOpen] = useState(false)
-  const reviewFlush = useRef<() => Promise<void>>(async () => {})
+  const reviewFlush = useRef<(action: () => Promise<void>) => Promise<void>>(async action => action())
   const reviewedSessionId = useRef<string | null>(null)
   const [generationPreparing, setGenerationPreparing] = useState(false)
   const generationActionOwner = useRef<symbol | null>(null)
@@ -180,7 +180,7 @@ export default function G11Workbench() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const registerReviewFlush = useCallback((callback: () => Promise<void>) => {
+  const registerReviewFlush = useCallback((callback: (action: () => Promise<void>) => Promise<void>) => {
     reviewFlush.current = callback
   }, [])
   const bundleInput = useRef<HTMLInputElement>(null)
@@ -430,10 +430,11 @@ export default function G11Workbench() {
     refreshCoordinator.current.setIntendedSelection(requestedId)
     setBusy(true)
     try {
-      await reviewFlush.current()
-      await autosaver.current.flush()
-      await workspace.current.select(requestedId)
-      await refresh()
+      await reviewFlush.current(async () => {
+        await autosaver.current.flush()
+        await workspace.current.select(requestedId)
+        await refresh()
+      })
       setError('')
     } catch (caught) {
       refreshCoordinator.current.setIntendedSelection(previousId)
@@ -497,24 +498,22 @@ export default function G11Workbench() {
       return
     }
     if (destination.kind === 'route' || destination.kind === 'import' || destination.kind === 'restore') {
-      await reviewFlush.current()
-      await autosaver.current.flush()
-      if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
-        throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
-      }
+      await reviewFlush.current(async () => {
+        await autosaver.current.flush()
+        if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
+          throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
+        }
+        if (destination.kind === 'route') window.location.assign(destination.href)
+        else if (destination.kind === 'import') bundleInput.current?.click()
+        else restoreInput.current?.click()
+      })
+      return
     }
     if (destination.kind === 'export') {
-      await reviewFlush.current()
+      await reviewFlush.current(() => exportWorkspace())
+      return
     }
-    if (destination.kind === 'route') {
-      window.location.assign(destination.href)
-    } else if (destination.kind === 'import') {
-      bundleInput.current?.click()
-    } else if (destination.kind === 'restore') {
-      restoreInput.current?.click()
-    } else if (destination.kind === 'export') {
-      await exportWorkspace()
-    } else if (destination.kind === 'emergency-export') {
+    if (destination.kind === 'emergency-export') {
       await exportWorkspace(true)
     } else if (destination.kind === 'finalize') {
       await prepareFinalization(destination.decision)
@@ -797,8 +796,7 @@ export default function G11Workbench() {
   async function selectGenerationTask(task: GenerationTask) {
     if (generationPreparing || workspace.current.generationActive) return
     try {
-      await reviewFlush.current()
-      setGenerationTask(task)
+      await reviewFlush.current(async () => { setGenerationTask(task) })
     } catch (caught) {
       setError(message(caught))
     }

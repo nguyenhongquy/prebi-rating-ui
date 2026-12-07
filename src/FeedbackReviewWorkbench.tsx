@@ -21,7 +21,7 @@ interface FeedbackReviewWorkbenchProps {
   consent: boolean
   onClose(): void
   onEmergencyExport(): void
-  onRegisterFlush(callback: () => Promise<void>): void
+  onRegisterFlush(callback: (action: () => Promise<void>) => Promise<void>): void
 }
 
 const categoryLabels: Record<FeedbackCategory, string> = {
@@ -112,6 +112,7 @@ export default function FeedbackReviewWorkbench({
   const questionnaireRef = useRef(questionnaireResponses)
   const questionnaireDirty = useRef(false)
   const questionnaireVersion = useRef(0)
+  const questionnaireArtifactRef = useRef('')
   const questionnaireTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [questionnaireKind, setQuestionnaireKind] = useState<'baseline' | 'final' | null>(null)
   const questionnaireKindRef = useRef<'baseline' | 'final' | null>(null)
@@ -138,6 +139,8 @@ export default function FeedbackReviewWorkbench({
   const pairedVersion = useRef(0)
   const pairedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flushRef = useRef<() => Promise<void>>(async () => {})
+  const navigationActive = useRef(false)
+  const [navigating, setNavigating] = useState(false)
 
   const review = session.feedback?.format === 'paired_document_generation' ? session.feedback.review : undefined
   const selectedReview = review?.selected_review
@@ -150,8 +153,8 @@ export default function FeedbackReviewWorkbench({
   const baselineResolved = isResolvedEvaluation(baselineEvaluation)
     && Boolean(selectedReview?.baseline_reference
       && canonicalJson(baselineEvaluation.artifact) === canonicalJson(selectedReview.baseline_reference))
-  const disabled = !writable || !consent || busy
-  const inputDisabled = !writable || !consent || (workflow.hasPendingRecovery && !busy)
+  const disabled = !writable || !consent || busy || navigating
+  const inputDisabled = !writable || !consent || navigating || (workflow.hasPendingRecovery && !busy)
   const isTerminal = session.stage === 'approved' || session.stage === 'feedback_rejected'
   const approvalEligibility = selectedFeedbackFinalizationEligibility(session)
   const rejectionEligibility = selectedFeedbackFinalizationEligibility(session, {
@@ -168,8 +171,10 @@ export default function FeedbackReviewWorkbench({
   }, [sessionProp, workflow])
 
   useEffect(() => {
+    if (questionnaireDirty.current) return
     const responses = getQuestionnaireEvaluation(session, baselineResolved ? 'feedback_final' : 'feedback_baseline')?.responses ?? {}
     questionnaireRef.current = responses
+    questionnaireArtifactRef.current = questionnaireArtifact
     setQuestionnaireResponses(responses)
   }, [session.session_id, baselineResolved, questionnaireArtifact])
 
@@ -220,13 +225,9 @@ export default function FeedbackReviewWorkbench({
   }, [session.session_id, session.stage, workflow])
 
   useEffect(() => {
-    questionnaireRef.current = questionnaireResponses
-  }, [questionnaireResponses])
-
-  useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (contentDirty.current || questionnaireDirty.current || pairedDirty.current
-        || pendingOperations.current > 0 || workflow.hasPendingRecovery) {
+        || pendingOperations.current > 0 || navigationActive.current || workflow.hasPendingRecovery) {
         event.preventDefault()
         event.returnValue = ''
       }
@@ -336,6 +337,11 @@ export default function FeedbackReviewWorkbench({
     const revision = kind === 'baseline' ? 0 : (current.feedback?.format === 'paired_document_generation'
       ? current.feedback.review?.selected_review?.revisions.at(-1)?.revision ?? 0 : 0)
     const artifact = feedbackReference(current, revision)
+    if (questionnaireDirty.current && kind === 'final'
+      && questionnaireArtifactRef.current !== canonicalJson(artifact)) {
+      setError('Der Fragebogenentwurf gehört zu einem anderen Prüfstand. Stellen Sie den vorherigen Stand wieder her, bevor Sie fortfahren.')
+      return false
+    }
     const previous = current.evaluations.find(item => item.questionnaire_id === (kind === 'baseline' ? 'feedback_baseline' : 'feedback_final')
       && canonicalJson(item.artifact) === canonicalJson(artifact))
     if (kind === 'final' && previous?.status === 'skipped') {
@@ -354,13 +360,13 @@ export default function FeedbackReviewWorkbench({
       timestamp: new Date().toISOString(),
       ...(eventStatus === 'skipped' ? {} : { responses: structuredClone(questionnaireRef.current) }),
     }
-    const next = await transition(revision => workflow.recordQuestionnaire(
-      current.session_id,
-      revision,
-      evaluation,
-      evaluation.timestamp,
-      eventStatus,
-    ))
+    const next = await transition(revision => {
+      if (kind === 'final'
+        && canonicalJson(latestSelectedFeedbackCheckpoint(sessionRef.current).artifact) !== canonicalJson(artifact)) {
+        throw new Error('Der Prüfstand hat sich geändert. Der Fragebogen wurde nicht gespeichert.')
+      }
+      return workflow.recordQuestionnaire(current.session_id, revision, evaluation, evaluation.timestamp, eventStatus)
+    })
     if (!next) return false
     if (version === questionnaireVersion.current) {
       questionnaireDirty.current = false
@@ -371,6 +377,9 @@ export default function FeedbackReviewWorkbench({
   }
 
   async function flushForNavigation() {
+    if (contentTimer.current) clearTimeout(contentTimer.current)
+    if (pairedTimer.current) clearTimeout(pairedTimer.current)
+    if (questionnaireTimer.current) clearTimeout(questionnaireTimer.current)
     await operationRef.current
     if (workflow.hasPendingRecovery) {
       throw new Error('Eine exakte Änderung wartet auf Wiederherstellung. Stellen Sie sie vor dem Verlassen zuerst wieder her.')
@@ -390,13 +399,27 @@ export default function FeedbackReviewWorkbench({
   }
   flushRef.current = flushForNavigation
 
+  async function withNavigation(action: () => Promise<void>) {
+    if (navigationActive.current) throw new Error('Ein Wechsel wird bereits vorbereitet.')
+    navigationActive.current = true
+    setNavigating(true)
+    try {
+      await flushRef.current()
+      await action()
+    } finally {
+      navigationActive.current = false
+      setNavigating(false)
+    }
+  }
+
   useEffect(() => {
-    const register = () => onRegisterFlush(() => flushRef.current())
+    const register = () => onRegisterFlush(action => withNavigation(action))
     register()
-    return () => onRegisterFlush(async () => {})
+    return () => onRegisterFlush(async action => action())
   }, [onRegisterFlush])
 
   function setPairedField(update: (value: typeof pairedDraft) => typeof pairedDraft) {
+    if (navigationActive.current) return
     const next = update(pairedDraftRef.current)
     pairedDraftRef.current = next
     setPairedDraft(next)
@@ -407,6 +430,7 @@ export default function FeedbackReviewWorkbench({
   }
 
   function changeContent(next: EditableFeedbackContent, checkpoint = false) {
+    if (navigationActive.current) return
     contentRef.current = next
     setContent(next)
     contentDirty.current = true
@@ -416,6 +440,15 @@ export default function FeedbackReviewWorkbench({
   }
 
   function changeQuestionnaire(kind: 'baseline' | 'final', update: (value: EvaluationResponses) => EvaluationResponses) {
+    if (navigationActive.current) return
+    if (kind === 'final') {
+      const currentArtifact = canonicalJson(latestSelectedFeedbackCheckpoint(sessionRef.current).artifact)
+      if (currentArtifact !== questionnaireArtifact || (questionnaireDirty.current && questionnaireArtifactRef.current !== currentArtifact)) {
+        setError('Der Prüfstand hat sich geändert. Bitte prüfen Sie den aktuellen Fragebogen erneut.')
+        return
+      }
+      questionnaireArtifactRef.current = currentArtifact
+    }
     const next = update(questionnaireRef.current)
     questionnaireRef.current = next
     setQuestionnaireResponses(next)
@@ -476,8 +509,9 @@ export default function FeedbackReviewWorkbench({
   async function resetComponent(component: 'assessment' | 'feedback') {
     if (!window.confirm(`${component === 'assessment' ? 'Die Bewertung' : 'Die qualitative Rückmeldung'} auf das unveränderte Original zurücksetzen?`)) return
     if (!(await persistContent(true))) return
+    const version = contentVersion.current
     const next = await transition(revision => workflow.resetSelectedComponent(session.session_id, revision, component))
-    if (next) {
+    if (next && version === contentVersion.current) {
       contentRef.current = next.feedback?.format === 'paired_document_generation'
         ? next.feedback.review?.selected_review?.draft ?? null
         : null
@@ -591,8 +625,7 @@ export default function FeedbackReviewWorkbench({
       <p role="status">{!writable ? 'Der Arbeitsbereich ist schreibgeschützt. Aktivieren Sie die Bearbeitung, bevor Sie Inhalte öffnen.' : 'Erteilen Sie die Sitzungseinwilligung, bevor Sie Rückmeldungen offenlegen.'}</p>
       <button type="button" onClick={async () => {
         try {
-          await flushForNavigation()
-          onClose()
+          await withNavigation(async () => { onClose() })
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : 'Der Entwurf konnte nicht gespeichert werden.')
         }
@@ -609,8 +642,7 @@ export default function FeedbackReviewWorkbench({
       </div>
       <button type="button" disabled={busy} onClick={async () => {
         try {
-          await flushForNavigation()
-          onClose()
+          await withNavigation(async () => { onClose() })
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : 'Der Entwurf konnte nicht gespeichert werden.')
         }
@@ -713,7 +745,7 @@ export default function FeedbackReviewWorkbench({
             ['finalization', 'Vorschau und Abschluss'],
           ] as const).map(([value, label]) => <button type="button" key={value} role="tab"
             aria-selected={tab === value} disabled={disabled} onClick={() => {
-              void flushForNavigation().then(() => setTab(value))
+              void withNavigation(async () => { setTab(value) })
                 .catch(caught => setError(caught instanceof Error ? caught.message : 'Der Entwurf konnte nicht sicher gespeichert werden.'))
             }}>{label}</button>)}
         </div>
@@ -894,19 +926,19 @@ export default function FeedbackReviewWorkbench({
             <h3>Abschließende Frage und Freigabe</h3>
             <p>Die Vorschau enthält den vollständigen annotierten Reflexionstext und alle aktuellen qualitativen Rückmeldungen mit den auflösbaren Belegstellen.</p>
             <label>{finalQuestionnaire.items[0].label}
-            <select value={questionnaireResponses.overall_quality ?? ''} disabled={inputDisabled || finalQuestionnaireLocked}
+            <select value={questionnaireResponses.overall_quality ?? ''} disabled={disabled || inputDisabled || finalQuestionnaireLocked}
                 onChange={event => changeQuestionnaire('final', value => ({ ...value, overall_quality: event.target.value ? Number(event.target.value) : null }))}>
                 <option value="">Nicht beantwortet</option>{Object.entries(finalQuestionnaire.items[0].scale!.labels).map(([value, label]) => <option key={value} value={value}>{value} – {label}</option>)}
               </select>
             </label>
             <label>{finalQuestionnaire.items[1].label}
-              <select value={questionnaireResponses.satisfaction ?? ''} disabled={inputDisabled || finalQuestionnaireLocked}
+              <select value={questionnaireResponses.satisfaction ?? ''} disabled={disabled || inputDisabled || finalQuestionnaireLocked}
                 onChange={event => changeQuestionnaire('final', value => ({ ...value, satisfaction: event.target.value ? Number(event.target.value) : null }))}>
                 <option value="">Nicht beantwortet</option>{Object.entries(finalQuestionnaire.items[1].scale!.labels).map(([value, label]) => <option key={value} value={value}>{value} – {label}</option>)}
               </select>
             </label>
             <label>{finalQuestionnaire.items[2].label}
-              <textarea maxLength={5000} value={questionnaireResponses.comment ?? ''} disabled={inputDisabled || finalQuestionnaireLocked}
+              <textarea maxLength={5000} value={questionnaireResponses.comment ?? ''} disabled={disabled || inputDisabled || finalQuestionnaireLocked}
                 onChange={event => changeQuestionnaire('final', value => ({ ...value, comment: event.target.value }))} />
             </label>
             <div className="feedback-review-actions">
