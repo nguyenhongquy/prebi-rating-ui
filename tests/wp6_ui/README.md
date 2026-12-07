@@ -1,0 +1,21 @@
+# WP6 synthetic interaction tests
+
+Run `npm run test:wp6-browser` using the existing WP7 browser tooling:
+Playwright 1.65.1 and its Chromium browser must be available under
+`docs/user-guide/node_modules`, as in `tests/m7_wp7/verify_integration.mjs`.
+The command does not install dependencies or call a backend.
+
+The test runner compiles the existing domain fixtures and starts an ephemeral,
+loopback-only Vite server. Each test opens a fresh browser context with a
+synthetic selected session. The React review workbench uses the real workflow
+coordinator and workspace with a cloned in-memory storage adapter. The adapter
+can delay or fail the next session write, exposes the attempted candidate and
+provides independent reads of stored snapshots. Tests interact through visible
+controls and assert stored state; external requests are blocked.
+
+The navigation destination and emergency export callback are test harness
+stand-ins, not the parent workbench. The storage adapter is not IndexedDB and
+does not survive a browser reload. These tests therefore do not establish
+parent session-switch behavior, download behavior, cross-tab locking, or real
+IndexedDB durability. A failing assertion is retained as a regression test, not
+an expected pass.
