@@ -6,6 +6,7 @@ import {
   initializeFeedbackReview,
   recordEvaluation,
   recordSelectedFeedbackOutcome,
+  resetSelectedFeedbackComponent,
   resolvePairedFeedbackEvaluation,
   selectFeedbackCandidate,
   skipPairedFeedbackEvaluation,
@@ -241,6 +242,9 @@ export function createFeedbackReviewWorkflow(
     },
     checkpoint(sessionId: string, revision: number, trigger?: SelectedCheckpointTrigger, timestamp?: string) {
       return apply(sessionId, revision, session => checkpointSelectedFeedback(session, trigger, timestamp))
+    },
+    resetSelectedComponent(sessionId: string, revision: number, component: 'assessment' | 'feedback', timestamp?: string) {
+      return apply(sessionId, revision, session => resetSelectedFeedbackComponent(session, component, timestamp))
     },
     prepareFinalization(sessionId: string, revision: number, timestamp?: string) {
       return apply(sessionId, revision, session => checkpointSelectedFeedback(session, 'finalization_prepared', timestamp))

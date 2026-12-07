@@ -135,6 +135,31 @@
 .analytics-inherited-review input { width: 1.1rem; min-height: 1.1rem; }
 .analytics-merge-preview { padding: .55rem; background: #f5f7f9; }
 .analytics-draft-actions { z-index: 1; }
+.feedback-review-workbench { border-left: .3rem solid #486b8b !important; }
+.feedback-review-heading, .feedback-review-actions, .feedback-review-item-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
+.feedback-review-heading h2 { margin-bottom: .25rem; }
+.feedback-review-error { padding: .65rem; border-left: .25rem solid #842029; background: #fff5f5; color: #842029; overflow-wrap: anywhere; }
+.feedback-review-progress { display: flex; flex-wrap: wrap; gap: 1rem; padding-left: 1.5rem; }
+.feedback-review-progress li[aria-current="step"] { font-weight: 700; color: #244b6b; }
+.feedback-review-candidates, .feedback-review-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .8rem; align-items: start; }
+.feedback-review-candidate, .feedback-review-editor, .feedback-review-reference-panel, .feedback-review-preview { min-width: 0; padding: .75rem; border: 1px solid #c8d1da; border-radius: .4rem; background: #fff; }
+.feedback-review-segment { margin: .6rem 0; padding: .65rem; border: 1px solid #c8d1da; border-radius: .35rem; background: #f2f4f7; scroll-margin: 1rem; }
+.feedback-review-segment > header { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; }
+.feedback-review-segment > header span { padding: .1rem .35rem; border: 1px solid #9aa8b5; border-radius: .25rem; font-size: .82rem; }
+.feedback-review-segment > p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-review-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0; }
+.feedback-review-tabs [aria-selected="true"] { border-color: #244b6b; outline: 2px solid #244b6b; font-weight: 700; }
+.feedback-review-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.feedback-review-reference-panel { position: sticky; top: 1rem; max-height: 75vh; overflow: auto; }
+.feedback-review-editor { overflow-wrap: anywhere; }
+.feedback-review-item { margin: .65rem 0; padding: .65rem; border: 1px solid #d5dbe2; border-radius: .35rem; }
+.feedback-review-choice { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: .5rem !important; }
+.feedback-review-choice input { width: 1.1rem; min-height: 1.1rem; }
+.feedback-review-references { display: inline-flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+.feedback-review-references button { min-width: 2.5rem; }
+.feedback-review-actions { justify-content: flex-start; margin: .8rem 0; }
+.feedback-review-preview { margin-top: .8rem; }
+.feedback-review-preview .feedback-review-segment { background: #f2f4f7; }
 @media (max-width: 640px) {
   .g11-workspace { padding: 1rem; }
   .g11-workspace-grid { grid-template-columns: minmax(0, 1fr); }
@@ -146,4 +171,7 @@
   .analytics-draft-actions { position: static; }
   .g11-finalization-actions { display: grid; }
   .g11-generation-actions { display: grid; }
+  .feedback-review-layout { grid-template-columns: minmax(0, 1fr); }
+  .feedback-review-reference-panel { position: static; max-height: none; }
+  .feedback-review-heading { align-items: flex-start; }
 }

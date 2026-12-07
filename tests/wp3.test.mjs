@@ -327,7 +327,7 @@ test('WP3-T15–T25: practical selection is independent and baseline disclosure 
   assert.equal(contracts.getQuestionnaireDefinition('feedback_baseline').questionnaire_version, '1.0.0')
   assert.deepEqual(disclosure.selectBaselineDisclosure(resolvedBaseline).qualitative_feedback.length >= 0, true)
   const informed = disclosure.selectInformedReviewDisclosure(resolvedBaseline)
-  assert.ok(informed.assessment)
+  assert.ok(informed.editable_content.assessment)
   assert.ok(informed.evidence_synthesis)
   assert.equal(Object.hasOwn(informed, 'condition'), false)
   assert.equal(Object.hasOwn(informed, 'generation_run_id'), false)
@@ -339,7 +339,9 @@ test('WP3-CR-R03: all disclosure selectors filter internal identity and provenan
   const assigned = contracts.initializeFeedbackReview(session, now, () => 0)
   const comparison = disclosure.selectComparisonDisclosure(assigned)
   const comparisonJson = JSON.stringify(comparison)
-  assert.deepEqual(comparison.confirmed_analytics, assigned.analytics.reviewed)
+  assert.equal(Object.hasOwn(comparison, 'confirmed_analytics'), false)
+  assert.deepEqual(comparison.reflection_segments.map(segment => segment.display_id), ['S1'])
+  assert.equal(Object.hasOwn(comparison.reflection_segments[0], 'segment_id'), false)
   assert.deepEqual(comparison.candidates.map(candidate => candidate.label), ['A', 'B'])
 
   const selected = contracts.selectFeedbackCandidate(
@@ -349,8 +351,9 @@ test('WP3-CR-R03: all disclosure selectors filter internal identity and provenan
   )
   const baseline = disclosure.selectBaselineDisclosure(selected)
   const baselineJson = JSON.stringify(baseline)
-  assert.deepEqual(Object.keys(baseline), ['qualitative_feedback'])
+  assert.deepEqual(Object.keys(baseline), ['display_label', 'reflection_segments', 'qualitative_feedback'])
   assert.deepEqual(baseline.qualitative_feedback, comparison.candidates[0].qualitative_feedback)
+  assert.deepEqual(baseline.reflection_segments, comparison.reflection_segments)
 
   const selection = selected.feedback.review.selection
   const baselineResolved = contracts.recordEvaluation(selected, {
@@ -368,9 +371,11 @@ test('WP3-CR-R03: all disclosure selectors filter internal identity and provenan
   const informed = disclosure.selectInformedReviewDisclosure(baselineResolved)
   const informedJson = JSON.stringify(informed)
   const original = baselineResolved.feedback.conditions.G1.original
-  assert.deepEqual(informed.assessment, original.output.assessment)
-  assert.deepEqual(informed.evidence_synthesis, original.output.evidence_synthesis)
-  assert.deepEqual(informed.qualitative_feedback, baseline.qualitative_feedback)
+  assert.deepEqual(informed.original_content.assessment, original.output.assessment)
+  assert.deepEqual(informed.editable_content.assessment, original.output.assessment)
+  assert.equal(informed.evidence_synthesis[0].demonstrated_depth[0].evidence_refs[0], 'S1')
+  assert.equal(informed.reference_options[0].display_id, 'S1')
+  assert.deepEqual(informed.original_content.feedback, original.output.feedback)
 
   const outputs = [comparisonJson, baselineJson, informedJson]
   for (const output of outputs) {

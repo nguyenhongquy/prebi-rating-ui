@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
 import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
@@ -26,6 +26,8 @@ import {
 } from './analyticsReviewPresentation'
 import { consumeWorkspaceTransferReceipt, localTransferReceiptStorage } from './preparationFinalization'
 import { PreparationStore } from './preparationPersistence'
+import { createFeedbackReviewWorkflow } from './feedbackReviewWorkflow'
+import FeedbackReviewWorkbench from './FeedbackReviewWorkbench'
 import './G11Workbench.css'
 
 type DraftDestination =
@@ -103,6 +105,9 @@ export default function G11Workbench() {
   const [analyticsStatusFilter, setAnalyticsStatusFilter] = useState<AnalyticsStatusFilter>('all')
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<FeedbackStatusFilter>('all')
   const [generationTask, setGenerationTask] = useState<GenerationTask>('analytics')
+  const [reviewWorkbenchOpen, setReviewWorkbenchOpen] = useState(false)
+  const reviewFlush = useRef<() => Promise<void>>(async () => {})
+  const reviewedSessionId = useRef<string | null>(null)
   const [generationPreparing, setGenerationPreparing] = useState(false)
   const generationActionOwner = useRef<symbol | null>(null)
   const [selectedEligibility, setSelectedEligibility] = useState<AnalyticsEligibility | null>(null)
@@ -119,6 +124,12 @@ export default function G11Workbench() {
   }))
   const refreshCoordinator = useRef(createWorkspaceRefreshCoordinator(workspace.current))
   const autosaver = useRef(createAutosaver(workspace.current))
+  const feedbackReviewWorkflow = useRef(createFeedbackReviewWorkflow(workspace.current, {
+    currentSessionId: () => selectedId.current,
+    currentLecturerId: () => metadataRef.current?.lecturer_id ?? null,
+    hasResearchConsent: () => consentRef.current,
+    flushPendingAutosave: () => autosaver.current.flush(),
+  }))
   const coordinator = useRef(new AnalyticsGenerationCoordinator(workspace.current, {
     hasConsent: () => consentRef.current,
     onChange: setGenerationProgress,
@@ -168,6 +179,10 @@ export default function G11Workbench() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const registerReviewFlush = useCallback((callback: () => Promise<void>) => {
+    reviewFlush.current = callback
+  }, [])
   const bundleInput = useRef<HTMLInputElement>(null)
   const restoreInput = useRef<HTMLInputElement>(null)
   const stayWithDraftButton = useRef<HTMLButtonElement>(null)
@@ -275,6 +290,17 @@ export default function G11Workbench() {
       ? 'completion'
       : 'review')
   }, [session?.session_id, session?.stage])
+
+  useEffect(() => {
+    if (!session) {
+      reviewedSessionId.current = null
+      return
+    }
+    if (reviewedSessionId.current === session.session_id) return
+    reviewedSessionId.current = session.session_id
+    setReviewWorkbenchOpen(session.feedback?.format === 'paired_document_generation'
+      && Boolean(session.feedback.review))
+  }, [session?.session_id])
 
   useEffect(() => {
     if (pendingDraftDestination) {
@@ -404,6 +430,7 @@ export default function G11Workbench() {
     refreshCoordinator.current.setIntendedSelection(requestedId)
     setBusy(true)
     try {
+      await reviewFlush.current()
       await autosaver.current.flush()
       await workspace.current.select(requestedId)
       await refresh()
@@ -470,10 +497,14 @@ export default function G11Workbench() {
       return
     }
     if (destination.kind === 'route' || destination.kind === 'import' || destination.kind === 'restore') {
+      await reviewFlush.current()
       await autosaver.current.flush()
       if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
         throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
       }
+    }
+    if (destination.kind === 'export' || destination.kind === 'emergency-export') {
+      await reviewFlush.current()
     }
     if (destination.kind === 'route') {
       window.location.assign(destination.href)
@@ -492,6 +523,10 @@ export default function G11Workbench() {
 
   function handleAppNavigation(href: string) {
     if (pendingFinalization) return false
+    if (reviewWorkbenchOpen) {
+      requestDestination({ kind: 'route', href })
+      return false
+    }
     if (!correctionDraftRef.current
       && !(evaluationDraftRef.current && hasEvaluationDraftContent(evaluationDraftRef.current))) return true
     requestDestination({ kind: 'route', href })
@@ -759,9 +794,14 @@ export default function G11Workbench() {
     }
   }
 
-  function selectGenerationTask(task: GenerationTask) {
+  async function selectGenerationTask(task: GenerationTask) {
     if (generationPreparing || workspace.current.generationActive) return
-    setGenerationTask(task)
+    try {
+      await reviewFlush.current()
+      setGenerationTask(task)
+    } catch (caught) {
+      setError(message(caught))
+    }
   }
 
   function beginGenerationAction(): symbol | null {
@@ -1366,7 +1406,7 @@ export default function G11Workbench() {
                         item.analyticsErrorCategory,
                         item.analyticsRequestState === 'interrupted' ? 'interrupted' : 'failed',
                       )}</small>}
-                      {generationTask === 'feedback' && pair?.conditions.length ? <details className="g11-feedback-technical-details">
+                      {generationTask === 'feedback' && !reviewWorkbenchOpen && pair?.conditions.length ? <details className="g11-feedback-technical-details">
                         <summary>Technische Bedingungen (G1/G1.1)</summary>
                         <ul>{pair.conditions.map(condition => <li key={condition.condition}>
                           <strong>{condition.condition}:</strong> {condition.status}
@@ -1486,10 +1526,26 @@ export default function G11Workbench() {
                     <h3>Nicht gestartet</h3>
                     <ul>{generationExclusions.map(item => <li key={item.id}>{item.reflectionId}: {item.reason}</li>)}</ul>
                   </div>}
-                </section> : <section className="g11-generation" aria-labelledby="g11-feedback-generation-title">
+                </section> : reviewWorkbenchOpen && session?.feedback?.format === 'paired_document_generation'
+                  ? <>
+                    <label className="g11-consent">
+                      <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
+                      Ich stimme der Verwendung der ausgewählten Reflexion und Rückmeldungen für die verblindete Prüfung zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+                    </label>
+                    <FeedbackReviewWorkbench
+                      key={session.session_id}
+                      session={session}
+                      workflow={feedbackReviewWorkflow.current}
+                      writable={writable}
+                      consent={consent}
+                      onClose={() => setReviewWorkbenchOpen(false)}
+                      onRegisterFlush={registerReviewFlush}
+                    />
+                  </>
+                  : <section className="g11-generation" aria-labelledby="g11-feedback-generation-title">
                   <h2 id="g11-feedback-generation-title">Rückmeldungen generieren</h2>
                   <p>Für jede Reflexion werden beide fehlenden Rückmeldungen nacheinander angefragt. Die erste berechtigte Anfrage sperrt die bestätigte Analyse dauerhaft; alle weiteren Anfragen verwenden exakt denselben gespeicherten Stand.</p>
-                  <p>Ein vollständiges Paar ist nur dann für den nachgelagerten Rückmeldungsvergleich bereit, wenn beide vergleichbaren Originale dauerhaft gespeichert sind. WP6 zeigt keine Kandidateninhalte und startet keine Bewertung oder Auswahl.</p>
+                  <p>Ein vollständiges Paar ist nur dann für den nachgelagerten Rückmeldungsvergleich bereit, wenn beide vergleichbaren Originale dauerhaft gespeichert sind. Der nachgelagerte Review-Workbench öffnet sich erst nach ausdrücklichem Start.</p>
                   <label className="g11-consent">
                     <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
                     Ich stimme der externen Verarbeitung der ausgewählten Reflexionen durch den Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
@@ -1525,7 +1581,8 @@ export default function G11Workbench() {
                         && selectedFeedbackPair?.state === 'noncomparable'
                         ? <p role="status">Das vollständige, nicht vergleichbare Paar bleibt unverändert erhalten. Eine erneute Generierung oder ein Vergleich ist gesperrt.</p>
                         : selectedFeedbackPair?.ready
-                          ? <p role="status">Bereit zum Rückmeldungsvergleich. Der Vergleich ist ein nachgelagerter Schritt und wird in WP6 nicht ausgeführt.</p>
+                          ? <button type="button" disabled={!writable || !consent || workspace.current.generationActive || saveState !== 'saved'}
+                            onClick={() => setReviewWorkbenchOpen(true)}>Vergleich und Prüfung öffnen</button>
                           : null}
                     {saveState === 'failed' && <button type="button" disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
                   </div>
@@ -1623,7 +1680,7 @@ export default function G11Workbench() {
                   <button disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport aller betroffenen Arbeitsstände</button>
                 </section>}
 
-                {session && session.analytics_request?.state === 'succeeded' && <nav className="g11-review-steps" aria-label="Schritte der Analytikprüfung">
+                {!(generationTask === 'feedback' && reviewWorkbenchOpen) && session && session.analytics_request?.state === 'succeeded' && <nav className="g11-review-steps" aria-label="Schritte der Analytikprüfung">
                   <button
                     type="button"
                     aria-current={reviewStep === 'review' ? 'step' : undefined}
@@ -1638,7 +1695,7 @@ export default function G11Workbench() {
                   >2. Bewertung und Abschluss</button>
                 </nav>}
 
-                {session && reviewStep === 'review' && session.analytics_request?.state === 'succeeded' && <AnalyticsReviewPanel
+                {!(generationTask === 'feedback' && reviewWorkbenchOpen) && session && reviewStep === 'review' && session.analytics_request?.state === 'succeeded' && <AnalyticsReviewPanel
                   session={session}
                   view={reviewView}
                   draft={correctionDraft}
@@ -1651,7 +1708,7 @@ export default function G11Workbench() {
                   onApply={applyCurrentCorrection}
                 />}
 
-                {reviewStep === 'completion' && session.stage === 'analytics_review' && session.analytics_request?.state === 'succeeded' && activeEvaluationDraft && <>
+                {!(generationTask === 'feedback' && reviewWorkbenchOpen) && reviewStep === 'completion' && session.stage === 'analytics_review' && session.analytics_request?.state === 'succeeded' && activeEvaluationDraft && <>
                   <section className="g11-evaluation" aria-labelledby="g11-evaluation-title">
                     <h2 id="g11-evaluation-title">Bewertung und Abschluss</h2>
                     <p>Die optionale Bewertung bezieht sich ausschließlich auf die ursprüngliche automatische Segmentierung und Klassifikation. Sie wird gemeinsam mit der endgültigen Entscheidung gespeichert.</p>
@@ -1717,7 +1774,7 @@ export default function G11Workbench() {
                   </section>
                 </>}
 
-                {reviewStep === 'completion' && reviewCompleted && <section className="g11-completed-review" aria-labelledby="g11-completed-review-title">
+                {!(generationTask === 'feedback' && reviewWorkbenchOpen) && reviewStep === 'completion' && reviewCompleted && <section className="g11-completed-review" aria-labelledby="g11-completed-review-title">
                   <h2 id="g11-completed-review-title" ref={completedReviewHeading} tabIndex={-1}>
                     Analytikprüfung {session.stage === 'analytics_confirmed' || session.stage === 'feedback_review' ? 'bestätigt' : 'abgelehnt'}
                   </h2>
@@ -1755,7 +1812,7 @@ export default function G11Workbench() {
                   <pre>{session.prepared_text}</pre>
                   {session.feedback?.format === 'paired_document_generation'
                     ? <div>
-                      <h3>Gepaarter Rückmeldungsdatensatz (Inhalte in WP6 nicht angezeigt)</h3>
+                      <h3>Gepaarter Rückmeldungsdatensatz (Prüfung im Review-Workbench)</h3>
                       <p>
                         {selectedFeedbackPair?.status ?? 'Der Paarstatus wird geprüft.'}
                         {selectedFeedbackPair && hasPairedFeedbackCounts(selectedFeedbackPair)

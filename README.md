@@ -105,6 +105,24 @@ The 20-session synthetic bundle is at
 This route does not change existing G1, lecturer, review, or expert-evaluation
 routes.
 
+The feedback task also provides a review workbench for eligible, durably saved
+modern candidate pairs. It uses the shared workspace and review coordinator for
+blinded A/B comparison, selected-original baseline evaluation, informed editing,
+evidence navigation, student-facing preview and terminal approval or rejection.
+The comparison hides condition identity; the informed editor is available only
+after the baseline is durably resolved. Annotation labels and uncertainty are
+shown without a final color convention; presentation conventions remain subject
+to M9-WP1 and separate human approval.
+
+Implementation entry points:
+
+- [`src/FeedbackReviewWorkbench.tsx`](./src/FeedbackReviewWorkbench.tsx): review,
+  editing, preview and terminal-decision interface.
+- [`src/feedbackReviewWorkflow.ts`](./src/feedbackReviewWorkflow.ts): guarded
+  transitions and durable disclosure coordination.
+- [`src/feedbackReviewDisclosure.ts`](./src/feedbackReviewDisclosure.ts):
+  allowlisted comparison, baseline and informed-review projections.
+
 Run `npm test` for domain/persistence tests and existing research regressions,
 and `npm run build` for type-checking and a production build. Browser checks
 were performed using the VS Code browser tools; no browser test runner was added.
