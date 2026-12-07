@@ -285,6 +285,26 @@ test('WP3-T15–T25: practical selection is independent and baseline disclosure 
   assert.throws(() => disclosure.selectInformedReviewDisclosure(savedBaselineDraft), /exactly resolved/)
   assert.equal(savedBaselineDraft.events.length, selected.events.length)
   const resolvedBaseline = baselineSelectedSession()
+  const baselineCandidate = contracts.recordEvaluation(selected, {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: {
+      type: 'feedback',
+      condition: selected.feedback.review.selection.condition,
+      generation_run_id: selected.feedback.review.selection.generation_run_id,
+      revision: 0,
+    },
+    timestamp: now,
+    responses: {},
+  }, now)
+  const coalescedDraftEdit = structuredClone(baselineCandidate)
+  coalescedDraftEdit.feedback.review.selected_review.draft.assessment.component_assessments[0].justification =
+    'Forged edit during baseline resolution.'
+  coalescedDraftEdit.revision++
+  coalescedDraftEdit.updated_at = '2026-12-02T00:00:00.000Z'
+  assert.throws(() => contracts.assertResearchSessionTransition(selected, coalescedDraftEdit),
+    /Baseline resolution requires/)
   assert.throws(() => contracts.recordEvaluation(resolvedBaseline, {
     ...resolvedBaseline.evaluations.find(item => item.questionnaire_id === 'feedback_baseline'),
     responses: { overall_quality: 5 },

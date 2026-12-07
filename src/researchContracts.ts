@@ -1389,6 +1389,8 @@ function validateM8ProgressionTransition(
       && !before.selected_review?.baseline_reference
       && before.paired_evaluation?.status !== 'draft'
       && canonicalJson(priorFeedback.review?.selection) === canonicalJson(nextFeedback.review?.selection)
+      && canonicalJson(priorFeedback.review?.selected_review?.draft)
+        === canonicalJson(nextFeedback.review?.selected_review?.draft)
       && canonicalJson(priorFeedback.review?.selected_review?.revisions)
         === canonicalJson(nextFeedback.review?.selected_review?.revisions)
       && !nextFeedback.review?.selected_review?.finalization
