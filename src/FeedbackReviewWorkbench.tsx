@@ -750,6 +750,9 @@ export default function FeedbackReviewWorkbench({
                       }
                     }} onBlur={() => void persistContent(true)} />
                 </label>
+                {item.band !== informed.original_content.assessment.component_assessments
+                  .find(original => original.dimension_id === item.dimension_id)?.band
+                  && <p role="status">Die Bewertungsstufe wurde geändert. Prüfen Sie bitte, ob Begründung, Zwischenwert-Erklärung und Belegstellen weiterhin passen.</p>}
                 <label>Begründung
                   <textarea value={item.justification} disabled={disabled}
                     onChange={event => changeContent({ ...content, assessment: { component_assessments: updateItem(content.assessment.component_assessments, index, current => ({ ...current, justification: event.target.value })) } })}
