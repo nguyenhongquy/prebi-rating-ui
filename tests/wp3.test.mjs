@@ -686,7 +686,7 @@ test('WP3-T51: historical paired migration preserves records without fabricating
   const original = structuredClone(historical)
   const migrated = contracts.migrateResearchSession(historical)
   assert.deepEqual(historical, original)
-  assert.equal(migrated.schema_version, '1.3.0')
+  assert.equal(migrated.schema_version, '1.4.0')
   assert.deepEqual(migrated.feedback.conditions, historical.feedback.conditions)
   assert.equal(migrated.feedback.review, undefined)
   assert.deepEqual(migrated.evaluations, historical.evaluations)

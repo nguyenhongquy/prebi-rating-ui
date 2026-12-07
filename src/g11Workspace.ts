@@ -29,7 +29,7 @@ export type WorkspaceMetadata = {
   selected_session_id: string | null
   last_exported_at: string | null
   last_exported_revisions: Record<string, number>
-  last_exported_schema_version: '1.0.0' | '1.1.0' | '1.2.0' | '1.3.0' | null
+  last_exported_schema_version: '1.0.0' | '1.1.0' | '1.2.0' | '1.3.0' | '1.4.0' | null
 }
 
 export type PersistenceState = 'unsaved' | 'saving' | 'saved' | 'failed'
@@ -92,7 +92,8 @@ function parseMetadata(value: unknown): WorkspaceMetadata {
     || value.last_exported_schema_version === '1.0.0'
     || value.last_exported_schema_version === '1.1.0'
     || value.last_exported_schema_version === '1.2.0'
-    || value.last_exported_schema_version === '1.3.0', 'Ungültige Exportversion.')
+    || value.last_exported_schema_version === '1.3.0'
+    || value.last_exported_schema_version === '1.4.0', 'Ungültige Exportversion.')
   return { ...structuredClone(value), last_exported_schema_version: value.last_exported_schema_version ?? null } as WorkspaceMetadata
 }
 
@@ -352,7 +353,7 @@ export class G11Workspace {
     })
     parseM3WorkspaceExport({
       kind: 'prebi_workspace_export',
-      schema_version: '1.3.0',
+      schema_version: '1.4.0',
       exported_at: new Date(0).toISOString(),
       lecturer_id: metadata.lecturer_id,
       application_version: 'migration',
@@ -360,7 +361,7 @@ export class G11Workspace {
     })
     if (entries.some((entry, index) => canonicalJson(entry.value) !== canonicalJson(sessions[index]))
       && metadata.last_exported_schema_version !== null
-      && metadata.last_exported_schema_version !== '1.3.0') metadata.last_exported_schema_version = null
+      && metadata.last_exported_schema_version !== '1.4.0') metadata.last_exported_schema_version = null
     const updates: Array<{ key: string; value: unknown }> = entries.flatMap((entry, index) =>
       canonicalJson(entry.value) === canonicalJson(sessions[index]) ? [] : [{ key: entry.key, value: sessions[index] }])
     if (canonicalJson(rawMetadata) !== canonicalJson(metadata)) updates.push({ key: METADATA_KEY, value: metadata })
@@ -469,7 +470,7 @@ export class G11Workspace {
     }
     parseM3WorkspaceExport({
       kind: 'prebi_workspace_export',
-      schema_version: '1.3.0',
+      schema_version: '1.4.0',
       exported_at: new Date(0).toISOString(),
       lecturer_id: metadata.lecturer_id,
       application_version: 'import',
@@ -487,7 +488,7 @@ export class G11Workspace {
   async save(sessionValue: ResearchSession): Promise<void> {
     this.assertWritable()
     const session = parseResearchSession(sessionValue)
-    requireThat(session.schema_version === '1.3.0', 'Historische Sitzungen müssen vor der Bearbeitung migriert werden.')
+    requireThat(session.schema_version === '1.4.0', 'Historische Sitzungen müssen vor der Bearbeitung migriert werden.')
     const locallyApplied = this.appliedSnapshots.get(session.session_id)
     requireThat(!locallyApplied || session.revision >= locallyApplied.revision, 'Ein älterer Arbeitsstand kann den neuesten angewendeten Stand nicht ersetzen.')
     requireThat(!locallyApplied || session.revision !== locallyApplied.revision || canonicalJson(session) === canonicalJson(locallyApplied),
@@ -627,7 +628,7 @@ export class G11Workspace {
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
     return {
       kind: 'prebi_workspace_export',
-      schema_version: '1.3.0',
+      schema_version: '1.4.0',
       exported_at: new Date().toISOString(),
       lecturer_id: brandId(metadata.lecturer_id),
       application_version: '0.1.0',
@@ -760,7 +761,7 @@ export function hasChangesSinceWorkspaceExport(
   exportedRevisions: Record<string, number>,
   exportedSchemaVersion: WorkspaceMetadata['last_exported_schema_version'],
 ): boolean {
-  return exportedSchemaVersion !== '1.3.0'
+  return exportedSchemaVersion !== '1.4.0'
     || sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
 }
 

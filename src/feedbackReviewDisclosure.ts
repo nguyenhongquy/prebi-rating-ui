@@ -35,7 +35,7 @@ function qualitativeFeedback(session: ResearchSession, condition: 'G1' | 'G1.1')
 
 function requireModernPairedSession(value: ResearchSession) {
   const session = parseResearchSession(value)
-  if (session.schema_version !== '1.3.0'
+  if ((session.schema_version !== '1.3.0' && session.schema_version !== '1.4.0')
     || session.feedback?.format !== 'paired_document_generation'
     || !session.analytics?.reviewed) {
     throw new Error('A modern paired feedback session is required.')

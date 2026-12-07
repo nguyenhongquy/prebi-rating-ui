@@ -284,7 +284,7 @@ function createPreBaselineReviewSession() {
 function workspaceExport(sessions) {
   return {
     kind: 'prebi_workspace_export',
-    schema_version: '1.3.0',
+    schema_version: '1.4.0',
     exported_at: now,
     lecturer_id: sessions[0].lecturer_id,
     application_version: 'synthetic-test',
@@ -893,9 +893,10 @@ test('backup status includes every session, including new and non-selected sessi
     { session_id: 'session-one', revision: 3 },
     { session_id: 'session-two', revision: 5 },
   ]
-  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.3.0'), false)
-  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 4 }, '1.3.0'), true)
-  assert.equal(hasChangesSinceWorkspaceExport([...sessions, { session_id: 'session-three', revision: 0 }], { 'session-one': 3, 'session-two': 5 }, '1.3.0'), true)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.4.0'), false)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 4 }, '1.4.0'), true)
+  assert.equal(hasChangesSinceWorkspaceExport([...sessions, { session_id: 'session-three', revision: 0 }], { 'session-one': 3, 'session-two': 5 }, '1.4.0'), true)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.3.0'), true)
 })
 
 test('synthetic autosave persists only an isolated in-memory session and preserves prepared text', async () => {
@@ -1045,7 +1046,7 @@ test('historical workspace migration is atomic, precedes recovery, and requires 
   writeFailure = null
   assert.equal(await workspace.acquireEditing(), true)
   const migrated = await workspace.load(session.session_id)
-  assert.deepEqual(migrated, { ...historical, schema_version: '1.3.0', bundle_position: null })
+  assert.deepEqual(migrated, { ...historical, schema_version: '1.4.0', bundle_position: null })
   const metadata = await workspace.metadata()
   assert.equal(metadata.last_exported_schema_version, null)
   assert.equal(hasChangesSinceWorkspaceExport([migrated], metadata.last_exported_revisions, metadata.last_exported_schema_version), true)
@@ -1054,7 +1055,7 @@ test('historical workspace migration is atomic, precedes recovery, and requires 
   const exported = await workspace.exportWorkspace()
   await workspace.recordExport(exported)
   const savedMetadata = await workspace.metadata()
-  assert.equal(savedMetadata.last_exported_schema_version, '1.3.0')
+  assert.equal(savedMetadata.last_exported_schema_version, '1.4.0')
   assert.equal(hasChangesSinceWorkspaceExport(exported.sessions, savedMetadata.last_exported_revisions, savedMetadata.last_exported_schema_version), false)
 })
 
@@ -1070,7 +1071,7 @@ test('historical restore is migrated before comparing and never invents position
   assert.equal(await workspace.restore(historical, true), 'restored')
   assert.equal((await workspace.list())[0].bundle_position, null)
   assert.equal(await workspace.restore(historical, false), 'identical')
-  assert.equal((await workspace.exportWorkspace()).schema_version, '1.3.0')
+  assert.equal((await workspace.exportWorkspace()).schema_version, '1.4.0')
 })
 
 test('terminal historical sessions migrate without weakening terminal protection', async () => {

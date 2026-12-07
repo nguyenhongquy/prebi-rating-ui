@@ -252,7 +252,7 @@ function createTerminalSession(status = 'approved', { reasons = ['PEDAGOGICAL_FI
     feedback: { outcome: 'other', artifact: reference, timestamp: pairedNow },
   }
   selectedReview.decision = status === 'approved'
-    ? { status, artifact: reference, timestamp: pairedNow }
+    ? { status, artifact: reference, timestamp: pairedNow, student_content_scope: 'annotated_reflection_and_feedback' }
     : { status, artifact: reference, timestamp: pairedNow, reasons, ...(explanation === undefined ? {} : { explanation }) }
   session.stage = status === 'approved' ? 'approved' : 'feedback_rejected'
   session.revision++
@@ -270,7 +270,7 @@ function createTerminalSession(status = 'approved', { reasons = ['PEDAGOGICAL_FI
 function createWorkspaceExport(sessions) {
   return {
     kind: 'prebi_workspace_export',
-    schema_version: '1.3.0',
+    schema_version: '1.4.0',
     exported_at: pairedNow,
     lecturer_id: sessions[0].lecturer_id,
     application_version: 'synthetic-test',
@@ -1217,12 +1217,12 @@ test('WP1 migrates historical examples without inventing research activity', () 
   const original = structuredClone(historical)
   const migrated = domain.migrateWorkspaceExport(historical)
   assert.deepEqual(historical, original)
-  assert.equal(migrated.schema_version, '1.3.0')
+  assert.equal(migrated.schema_version, '1.4.0')
   for (const [index, session] of migrated.sessions.entries()) {
     const previous = original.sessions[index]
     assert.deepEqual(session, {
       ...previous,
-      schema_version: '1.3.0',
+      schema_version: '1.4.0',
       bundle_position: null,
       analytics: previous.analytics ? { ...previous.analytics, generation_backend_commit: null } : null,
     })
@@ -1384,7 +1384,7 @@ test('M8 terminal records resolve the selected run and latest revision', () => {
     assessment: { outcome: 'agree', artifact: latest, timestamp: pairedNow },
     feedback: { outcome: 'other', artifact: latest, timestamp: pairedNow },
   }
-  review.decision = { status: 'approved', artifact: latest, timestamp: pairedNow }
+  review.decision = { status: 'approved', artifact: latest, timestamp: pairedNow, student_content_scope: 'annotated_reflection_and_feedback' }
   session.stage = 'approved'
   session.revision++
   session.updated_at = pairedNow
@@ -2125,10 +2125,10 @@ test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy
     ...domain.migrateResearchSession(session11),
     schema_version: '1.2.0',
   }
-  assert.equal(domain.migrateResearchSession(session10).schema_version, '1.3.0')
-  assert.equal(domain.migrateResearchSession(session11).schema_version, '1.3.0')
+  assert.equal(domain.migrateResearchSession(session10).schema_version, '1.4.0')
+  assert.equal(domain.migrateResearchSession(session11).schema_version, '1.4.0')
   assert.equal(domain.parseResearchSession(session12).schema_version, '1.2.0')
-  assert.equal(domain.migrateResearchSession(session12).schema_version, '1.3.0')
+  assert.equal(domain.migrateResearchSession(session12).schema_version, '1.4.0')
   const paired12 = { ...confirmPair(createConfirmedSession()), schema_version: '1.2.0' }
   assert.doesNotThrow(() => domain.parseResearchSession(paired12))
   assert.throws(() => domain.parseResearchSession({
@@ -2137,7 +2137,7 @@ test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy
   }), /Invalid research session/)
 
   const workspace11 = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export-1.1.0.json', import.meta.url), 'utf8'))
-  assert.equal(domain.migrateWorkspaceExport(workspace11).schema_version, '1.3.0')
+  assert.equal(domain.migrateWorkspaceExport(workspace11).schema_version, '1.4.0')
   const workspace12 = {
     ...domain.migrateWorkspaceExport(workspace11),
     schema_version: '1.2.0',
@@ -2146,7 +2146,7 @@ test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy
       schema_version: '1.2.0',
     })),
   }
-  assert.equal(domain.migrateWorkspaceExport(workspace12).schema_version, '1.3.0')
+  assert.equal(domain.migrateWorkspaceExport(workspace12).schema_version, '1.4.0')
 
   const historical = structuredClone(session12)
   historical.feedback.revisions = [
@@ -2165,12 +2165,12 @@ test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy
   const migratedHistorical = domain.migrateResearchSession(historical)
   assert.deepEqual(migratedHistorical.evaluations, historical.evaluations)
   assert.deepEqual(migratedHistorical.feedback.revisions, historical.feedback.revisions)
-  assert.equal(migratedHistorical.schema_version, '1.3.0')
+  assert.equal(migratedHistorical.schema_version, '1.4.0')
 
   const modern = createModernReviewSession()
   const mixedExport = {
     kind: 'prebi_workspace_export',
-    schema_version: '1.3.0',
+    schema_version: '1.4.0',
     exported_at: pairedNow,
     lecturer_id: modern.lecturer_id,
     application_version: 'test',
@@ -2180,7 +2180,7 @@ test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy
     ],
   }
   const restored = domain.migrateWorkspaceExport(mixedExport)
-  assert.equal(restored.schema_version, '1.3.0')
+  assert.equal(restored.schema_version, '1.4.0')
   assert.equal(restored.sessions.length, 2)
   assert.deepEqual(domain.parseWorkspaceExport(restored), restored)
   assert.deepEqual(domain.migrateWorkspaceExport(restored), restored)
@@ -2207,7 +2207,7 @@ test('WP1 orders bundles and positions without inferring historical positions', 
   tieA.reflection_id = '00000000-0000-4000-8000-000000000002'
   assert.deepEqual(domain.orderResearchSessions([tieB, tieA, tieA2]).map(item => item.reflection_id), [tieA2.reflection_id, tieA.reflection_id, tieB.reflection_id])
   const duplicate = { ...sessions[4], session_id: randomUUID(), reflection_id: randomUUID() }
-  assert.throws(() => domain.parseWorkspaceExport({ ...createValidExport([]), schema_version: '1.3.0', sessions: [...sessions, duplicate] }), /positions/)
+  assert.throws(() => domain.parseWorkspaceExport({ ...createValidExport([]), schema_version: '1.4.0', sessions: [...sessions, duplicate] }), /positions/)
 })
 
 test('Correction: concurrent and reused analytics attempts are rejected', () => {

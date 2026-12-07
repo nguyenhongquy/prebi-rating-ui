@@ -2,6 +2,7 @@ import {
   hasUncheckpointedSelectedFeedback,
   latestSelectedFeedbackCheckpoint,
   parseResearchSession,
+  projectSelectedAnnotatedStudentContent,
   type ResearchSession,
 } from './researchContracts'
 import { projectStudentFeedback } from './studentFeedbackProjection'
@@ -18,7 +19,7 @@ export function previewSelectedStudentContent(sessionValue: ResearchSession) {
   return {
     sessionRevision: session.revision,
     artifact: checkpoint.artifact,
-    content: projectStudentFeedback(checkpoint.feedback.feedback),
+    content: projectSelectedAnnotatedStudentContent(session),
   }
 }
 
@@ -29,5 +30,12 @@ export function resolveApprovedStudentContent(sessionValue: ResearchSession) {
     || session.feedback.review?.selected_review?.decision?.status !== 'approved') {
     throw new Error('Student content requires a valid modern approved decision.')
   }
-  return projectStudentFeedback(latestSelectedFeedbackCheckpoint(session).feedback.feedback)
+  const decision = session.feedback.review.selected_review.decision
+  if (decision.student_content_scope === 'feedback_only') {
+    return { scope: 'feedback_only' as const, sections: projectStudentFeedback(latestSelectedFeedbackCheckpoint(session).feedback.feedback) }
+  }
+  if (decision.student_content_scope === 'annotated_reflection_and_feedback') {
+    return projectSelectedAnnotatedStudentContent(session)
+  }
+  throw new Error('Student content requires a recognized approval scope.')
 }

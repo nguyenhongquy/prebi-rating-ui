@@ -96,6 +96,74 @@ function ready(session = baseline(), status = 'skipped') {
   }, now, status)
 }
 
+test('CR01 migration preserves historical approval and restore never broadens its content', async () => {
+  const session = ready()
+  const ref = domain.latestSelectedFeedbackCheckpoint(session).artifact
+  const modern = domain.commitSelectedFeedbackDecision(session, ref, { status: 'approved' }, now)
+  const historical = structuredClone(modern)
+  historical.schema_version = '1.3.0'
+  delete historical.feedback.review.selected_review.decision.student_content_scope
+  assert.doesNotThrow(() => domain.parseResearchSession(historical))
+  const migrated = domain.migrateResearchSession(historical)
+  assert.equal(migrated.schema_version, '1.4.0')
+  assert.equal(migrated.feedback.review.selected_review.decision.student_content_scope, 'feedback_only')
+  assert.deepEqual(migrated.events, historical.events)
+  assert.deepEqual(migrated.evaluations, historical.evaluations)
+  assert.equal(migrated.revision, historical.revision)
+  assert.equal(migrated.updated_at, historical.updated_at)
+  assert.deepEqual(domain.migrateResearchSession(migrated), migrated)
+  const content = finalization.resolveApprovedStudentContent(migrated)
+  assert.equal(content.scope, 'feedback_only')
+  assert.deepEqual(content.sections, projectStudentFeedback(session.feedback.review.selected_review.draft.feedback))
+  assert.equal('segments' in content, false)
+  assert.equal(JSON.stringify(content).includes('references'), false)
+
+  const { workspace, workflow } = await workspaceFor(session)
+  const historicalWorkspace = {
+    kind: 'prebi_workspace_export', schema_version: '1.3.0', exported_at: now,
+    lecturer_id: session.lecturer_id, application_version: 'synthetic', sessions: [historical],
+  }
+  assert.equal(await workspace.restore(historicalWorkspace, true), 'restored')
+  assert.deepEqual(await workflow.approvedStudentContent(session.session_id), content)
+  const exported = await workspace.exportWorkspace()
+  assert.equal(exported.schema_version, '1.4.0')
+  assert.deepEqual(exported.sessions[0], migrated)
+  const mutated = structuredClone(migrated)
+  mutated.revision++
+  assert.throws(() => domain.assertResearchSessionTransition(migrated, mutated), /read.only/i)
+})
+
+test('CR01 requires scope and rejects stale or forged expanded approval sources', () => {
+  const session = ready()
+  const preview = finalization.previewSelectedStudentContent(session)
+  assert.equal(preview.content.scope, 'annotated_reflection_and_feedback')
+  const approved = domain.commitSelectedFeedbackDecision(session, preview.artifact, { status: 'approved' }, now)
+  assert.equal(approved.feedback.review.selected_review.decision.student_content_scope, 'annotated_reflection_and_feedback')
+  assert.deepEqual(finalization.resolveApprovedStudentContent(approved), preview.content)
+  for (const scope of [undefined, 'unsupported']) {
+    const invalid = structuredClone(approved)
+    if (scope === undefined) delete invalid.feedback.review.selected_review.decision.student_content_scope
+    else invalid.feedback.review.selected_review.decision.student_content_scope = scope
+    assert.throws(() => domain.parseResearchSession(invalid))
+    assert.throws(() => finalization.resolveApprovedStudentContent(invalid))
+  }
+  const forged = structuredClone(approved)
+  forged.feedback.review.selected_review.decision.student_content_scope = 'feedback_only'
+  assert.throws(() => domain.assertResearchSessionTransition(session, forged), /New approvals/)
+  const wrongAnalytics = structuredClone(session)
+  wrongAnalytics.analytics.reviewed.document_id = crypto.randomUUID()
+  assert.throws(() => finalization.previewSelectedStudentContent(wrongAnalytics))
+  assert.throws(() => domain.commitSelectedFeedbackDecision(wrongAnalytics, preview.artifact, { status: 'approved' }, now))
+  const wrongReference = { ...preview.artifact, generation_run_id: crypto.randomUUID() }
+  assert.throws(() => domain.commitSelectedFeedbackDecision(session, wrongReference, { status: 'approved' }, now), /checkpoint/)
+  const other = ready()
+  const wrongReflection = structuredClone(session)
+  const selected = wrongReflection.feedback.review.selection.condition
+  wrongReflection.feedback.conditions[selected].original = structuredClone(other.feedback.conditions[selected].original)
+  assert.throws(() => finalization.previewSelectedStudentContent(wrongReflection))
+  assert.throws(() => domain.commitSelectedFeedbackDecision(wrongReflection, preview.artifact, { status: 'approved' }, now))
+})
+
 async function workspaceFor(session, flushPendingAutosave = async () => {}) {
   const workspace = new G11Workspace(storage)
   workspaces.add(workspace)
@@ -132,7 +200,7 @@ test('WP4 eligibility, preparation and preview enforce current prerequisites', (
   assert.equal(prepared.feedback.review.selected_review.revisions.length, 1)
   assert.equal(prepared.events.at(-1).details.trigger, 'finalization_prepared')
   assert.deepEqual(domain.checkpointSelectedFeedback(prepared, 'finalization_prepared', now), prepared)
-  assert.equal(finalization.previewSelectedStudentContent(prepared).content[0].messages[0], '  Präzise Rückmeldung  ')
+  assert.equal(finalization.previewSelectedStudentContent(prepared).content.sections[0].items[0].message, '  Präzise Rückmeldung  ')
 })
 
 test('WP4 approval and rejection preserve exact checkpoint and decision semantics', () => {
@@ -207,9 +275,9 @@ test('WP4 exact revised preview and approval preserve student text and isolate m
   session = ready(session)
   const preview = finalization.previewSelectedStudentContent(session)
   const approved = domain.commitSelectedFeedbackDecision(session, preview.artifact, { status: 'approved' }, now)
-  assert.deepEqual(finalization.resolveApprovedStudentContent(approved), [
-    { category: 'strengths', messages: ['  Unicode ✓  ', '  Unicode ✓  '] },
-    { category: 'suggestions', messages: ['Next step'] },
+  assert.deepEqual(finalization.resolveApprovedStudentContent(approved).sections, [
+    { category: 'strengths', items: [{ message: '  Unicode ✓  ', references: [] }, { message: '  Unicode ✓  ', references: [] }] },
+    { category: 'suggestions', items: [{ message: 'Next step', references: [] }] },
   ])
   assert.deepEqual(finalization.resolveApprovedStudentContent(approved), preview.content)
   assert.equal(JSON.stringify(preview.content).includes('provenance'), false)
@@ -343,7 +411,7 @@ test('WP4 failed preparation blocks preview until exact checkpoint recovery', as
   assert.equal((await workspace.readDurableSession(session.session_id)).feedback.review.selected_review.revisions.length, 0)
   failure = undefined
   assert.deepEqual(await workflow.retry(), candidate)
-  assert.equal((await workflow.previewFinalization(session.session_id)).content[0].messages[0], 'Pending edit')
+  assert.equal((await workflow.previewFinalization(session.session_id)).content.sections[0].items[0].message, 'Pending edit')
 })
 
 test('WP4-CR eligibility fails closed for absent selection, baseline, stages and independent prerequisites', () => {
@@ -470,6 +538,7 @@ test('WP4-CR terminal snapshots preserve research records and reject coalesced v
     assert.deepEqual(terminal.events.slice(0, -1), session.events)
     assert.deepEqual(terminal.feedback.review.selected_review.decision, {
       ...input, artifact: ref, timestamp,
+      ...(input.status === 'approved' ? { student_content_scope: 'annotated_reflection_and_feedback' } : {}),
     })
     assert.deepEqual(terminal.events.at(-1), {
       sequence: session.events.at(-1).sequence + 1, timestamp,
@@ -531,6 +600,7 @@ test('WP4-CR failed terminal writes block all dependents and retry the exact sto
     assert.deepEqual(await workspace.readDurableSession(session.session_id), candidate)
     assert.deepEqual(candidate.feedback.review.selected_review.decision, {
       ...decision, artifact: preview.artifact, timestamp: now,
+      ...(decision.status === 'approved' ? { student_content_scope: 'annotated_reflection_and_feedback' } : {}),
     })
     assert.equal(candidate.events.filter(event => ['feedback_approved', 'feedback_rejected'].includes(event.type)).length, 1)
     await workspace.releaseEditing()
@@ -618,7 +688,9 @@ test('WP4-CR exact approved reference and durable mismatch fail closed', async (
     const approved = domain.commitSelectedFeedbackDecision(session, preview.artifact, { status: 'approved' }, now)
     assert.deepEqual(finalization.resolveApprovedStudentContent(approved), preview.content)
     const condition = session.feedback.review.selection.condition
-    assert.deepEqual(preview.content, projectStudentFeedback(session.feedback.conditions[condition].original.output.feedback))
+    assert.deepEqual(preview.content.sections.map(section => ({
+      category: section.category, messages: section.items.map(item => item.message),
+    })), projectStudentFeedback(session.feedback.conditions[condition].original.output.feedback))
     for (const mutate of [
       artifact => { artifact.condition = artifact.condition === 'G1' ? 'G1.1' : 'G1' },
       artifact => { artifact.generation_run_id = 'wrong' },
@@ -696,7 +768,9 @@ test('WP4-CR revised approval resolves only latest selected content and rejects 
   const preview = finalization.previewSelectedStudentContent(session)
   assert.equal(preview.artifact.revision, 2)
   const terminal = domain.commitSelectedFeedbackDecision(session, preview.artifact, { status: 'approved' }, now)
-  assert.deepEqual(finalization.resolveApprovedStudentContent(terminal), [{ category: 'strengths', messages: ['  Latest ✓  '] }])
+  assert.deepEqual(finalization.resolveApprovedStudentContent(terminal).sections, [
+    { category: 'strengths', items: [{ message: '  Latest ✓  ', references: ['S1'] }] },
+  ])
   assert.deepEqual(finalization.resolveApprovedStudentContent(terminal), preview.content)
   const student = JSON.stringify(preview.content)
   for (const excluded of ['Earlier revision', 'evidence_segment_ids', 's1', 'assessment', 'condition', 'generation_run_id', 'provenance']) {
@@ -769,7 +843,10 @@ test('WP4-CR successful rejection and dropped approval require exact durable ver
     }
     assert.deepEqual(await workspace.readDurableSession(session.session_id), terminal)
     assert.equal(terminal.events.filter(event => ['feedback_approved', 'feedback_rejected'].includes(event.type)).length, 1)
-    assert.deepEqual(terminal.feedback.review.selected_review.decision, { ...decision, artifact: ref, timestamp: now })
+    assert.deepEqual(terminal.feedback.review.selected_review.decision, {
+      ...decision, artifact: ref, timestamp: now,
+      ...(decision.status === 'approved' ? { student_content_scope: 'annotated_reflection_and_feedback' } : {}),
+    })
     await workspace.releaseEditing()
     workspaces.delete(workspace)
     entries.clear()
