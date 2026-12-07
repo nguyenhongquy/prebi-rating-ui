@@ -1,6 +1,52 @@
 # M7 WP7 CORR01 — correction and verification report
 
-## CORR01-F06 continuation — current consolidated status
+## B02–B05 continuation — current consolidated status
+
+**Verification complete for the approved synthetic browser journeys; independent review and human Gate B are pending.** This section supersedes the earlier blocked status and file list below; those sections remain historical evidence. The recommendation is to proceed to independent review, not to accept or close M7. Authorities: [Gate A](https://github.com/nguyenhongquy/prebi-rating-ui/issues/34#issuecomment-7462810015), [CORR01](https://github.com/nguyenhongquy/prebi-rating-ui/issues/34#issuecomment-7463420698), [F06 extension](https://github.com/nguyenhongquy/prebi-rating-ui/issues/34#issuecomment-7475269915), and the continuation request. The human reported that independent source review confirmed F01/F06; this does not constitute Gate B.
+
+### Baselines and changed scope
+
+- FE local and remote `m5-uat-improvements`: **`432a8441d3368ca35bc50c726c6fbfa3c888be86`**, including the reviewed F01/F06 production corrections. BE local and remote `m7-feedback-generation`: **`52b9a55704a9f9219ab262f99f92012093c9d80f`**, clean and unchanged. Both worktrees were clean at continuation start; BE remained clean.
+- Continuation changes are **local and uncommitted** against the FE commit: `tests/m7_wp7/backend_launcher.py`, `tests/m7_wp7/verify_integration.mjs`, new `tests/m7_wp7/browser_journeys.mjs`, and this report. [Reviewable test-harness patch](https://github.com/nguyenhongquy/prebi-rating-ui/issues/34#issuecomment-7476925892). No new production or BE changes, dependency upgrades, API/schema/prompt/rubric/methodology changes, push, merge, deployment, release or closure.
+- Before provider-facing execution, the macOS sandbox again denied non-loopback IPv4/IPv6 TCP and UDP; the launcher repeats the check before startup, uses synthetic model factories and credential sentinel, disables tracing and historical G1 provider access, isolates HOME and limiter, and retains real clean BE provenance. Browser contexts block service workers, non-origin HTTP and WebSockets. Tests use synthetic data only. Local state controls failure scripts at the model seam; there is no production control API. The actual limiter and FastAPI services remain active.
+
+### Executed browser journeys
+
+Production `dist` runs through the actual configured Vite proxy to real FastAPI and synthetic provider seams. The integration command prints B01–B05 separately and exits nonzero if any is missing or fails. Assertions include locked source/reference, full ordered analytics, exact response/original equality, commit headers, pair configuration and distinct run identities, independent condition histories, preserved noncomparable and historical records, and absence of a premature editing trajectory.
+
+| Journey | Result and measured evidence |
+| --- | --- |
+| B01 — I01, I02, I07; P01–P05 | **PASS.** Prepared synthetic reflection, analytics, lecturer confirmation, G1 then G1.1, durable pair, reload, browser export and fresh-context restore. 2 workflow feedback dispatches, 2 feedback model invocations, 2 originals; 1 analytics dispatch/invocation. Both exact response timestamps and originals survive reload/export/restore. |
+| B02 — I03, I05, I06; R09; P02–P05 | **PASS.** Mixed synthetic workspace: 2 eligible confirmed reflections, 1 legacy historical record and 1 complete noncomparable pair. The latter two remain unchanged and ineligible; comparison/retry are blocked. The two eligible pairs execute in order with at most 1 concurrent feedback request. Cooperative pause stops after the active request; explicit resume continues. 4 feedback dispatches, 4 model invocations, 4 new originals. Reload and disabled selection verify duplicate prevention. |
+| B03 — I04; R02, R03; P03 | **PASS.** G1 invalid-output exhaustion (3 invocations) continues to successful G1.1; G1-success/G1.1 temporary-provider exhaustion (3 invocations) pauses and is explicitly resumed. In both directions only the missing condition is explicitly retried, preserving the successful original. Each direction: 3 HTTP dispatches, 5 model invocations, 2 durable originals. |
+| B04 — R07, R08; P03 | **PASS.** Fresh contexts inject one IndexedDB put failure on the synthetic pending or success snapshot. Pending failure sends 0 requests; outcome failure sends 1. Exact failed snapshots are saved on retry without redispatch; explicit resume completes each pair. Each case: 2 total feedback dispatches, 2 model invocations, 2 originals. |
+| B05 — I07, I08; R04, R11, R12; P05–P07 | **PASS.** A real backend response is deliberately lost after execution: G1 is recorded interrupted with no original and no automatic retry; withdrawing consent prevents resume. The analytics task switch is disabled while the feedback lease is active. Re-consent, explicit resume, then explicit missing-G1 retry complete the pair. 3 HTTP dispatches, 3 model invocations, 2 originals; the first uncertain invocation had already reached the backend. B01 supplies the actual fresh-context export/restore. No editing trajectory is created. |
+
+Final run totals: **24 feedback HTTP responses**, comprising 19 application-journey dispatches plus 1 proxy fixture probe and 4 direct method probes; **28 feedback-model invocations**, including six attempts in the two exhaustion cases; **16 durable originals summed across isolated journey workspaces**, plus 1 analytics model invocation. These are separate measures: an uncertain transport outcome is not evidence that the server cancelled, and one persisted original is not exactly-once provider execution. The direct probes are method/proxy evidence, not lecturer journeys. No real-provider invocation occurred.
+
+### Regressions and traceability
+
+| Command/evidence | Result |
+| --- | --- |
+| `npm test` | **396 passed, 0 failed**. |
+| `npm run build` | Passed; existing Vite chunk-size warning. |
+| `PREBI_G1_BACKEND_PATH="$(cd ../prebi-g1-backend && pwd)" node tests/m7_wp7/run_cross_repo.mjs` | **4 passed**, including F06 positive BE/FE timestamp parity. |
+| `PREBI_G1_BACKEND_PATH="$(cd ../prebi-g1-backend && pwd)" node tests/m7_wp7/verify_integration.mjs` | **B01–B05 passed**; earlier incomplete runs explicitly exited nonzero. |
+| `git diff --check` in FE and BE | Passed. BE **332 tests**, wheel and two schema checks are reused from the [prior verification](https://github.com/nguyenhongquy/prebi-rating-ui/issues/34#issuecomment-7463114942) at the identical clean BE commit, not rerun here. |
+
+Node `v26.13.1`, npm `11.20.0`, Python `3.13.14`, uv `0.13.9`, Playwright `1.65.1`, Chromium `159.0.8154.6`. FE `package-lock.json` SHA-256 `08bd85a4b4622a106f5f12885175a732c11935ae92bb41a9acaaf6f62cb51a38`; BE `uv.lock` `4d6f02e7727515811e920e3440431b7be0906f5e60615f141675da218971c600`. Canonical G1 request fixture hash `6dba873a22a9286567330b2179796a1c9e3ff1dc8905b6e0d1e6e3eb62a5257c`; G1.1 artifact fixture hash `11e6a627685181eba8bb740a64f9cbeb6bb0770d05770ddecba174035f25f626`.
+
+F01 routing and F06 timestamp correction remain unchanged and verified; F02 is covered by B01–B05; F03 isolation was reverified first; F04 contract assertions pass; F05 risks remain unresolved below. C01–C08 are covered by cross-repository and existing FE/BE checks. R01 is retained from the existing BE invalid-request tests; R02/R03 are B03, R04/R12 B05, R05/R06/R10 existing deterministic FE tests, R07/R08 B04, R09 B02 and R11 B05 plus deterministic lease tests. P01/P02 are B01/B02, P03 B02–B04, P04 B01/B02, P05 B02/B05, P06 existing editable-projection tests plus the browser no-trajectory assertions, and P07 the isolation, safe-error and consent checks. M01–M05 retain prior deterministic prompt/rubric and metamorphic evidence; synthetic output does not demonstrate pedagogical quality or superiority. Historical endpoint/schema and mixed-version migration evidence is retained from prior tests; this sandbox intentionally disables the historical provider path.
+
+D01/AC03: contract evidence passed. D02/AC04–AC05: B01–B03 cover individual, batch, guards and retry. D03/AC06: B02–B05 plus the specified deterministic and BE cases cover recovery. D04/AC07/AC11: source, provenance, immutable histories and isolation are covered as above. D05/AC08: technical methodological consistency only. D06/AC09–AC10: FE regressions/build and unchanged BE evidence pass; restore and historical checks are documented. D07/AC12 remains **deferred**: no real-provider authentication, latency, quotas, live structured-output reliability or qualitative assessment was tested; explicit human disposition is required. D08/AC02/AC14: this report and linked prior evidence form the handover. AC01 retains Gate A's accepted WP2 documentary distinction. AC13 requires human disposition of the dependency risks and inherited limitations. AC15 remains **not accepted** until independent review and formal human Gate B.
+
+The read-only F05 audit findings remain: moderate production `fast-uri@3.1.8` via AJV and high development `vite@8.3.2`; applicability, advisory links and recommended separate dependency review are detailed below. No automatic fix or upgrade was performed. M8 owns blinded randomization, independent readiness, preference/skip, practical selection and one revision trajectory; M9 owns research export and approved PDF. Carry forward the historical `feedback_final` evaluation-reference issue, unavailable M8 companion-source reconciliation, WP1 R04 legacy student-facing export for M9, and separately authorized provider operational verification.
+
+Harness contexts, servers and temporary state were cleaned up; the final run reported no unexpected external browser HTTP, WebSockets, page errors or service workers. These are scoped execution controls, not a general security assessment. Stop for independent review and Gate B.
+
+---
+
+## Historical CORR01-F06 continuation status
 
 **BLOCKED: B02–B05 remain incomplete. Independent review and Gate B remain pending; do not accept the milestone on this evidence.** The historical report below records the earlier failure; this continuation supersedes its status, test counts, file list, and conclusions about F06 and B01. Authority: [F06 extension](https://github.com/nguyenhongquy/prebi-rating-ui/issues/34#issuecomment-7475269915) and [CORR01](https://github.com/nguyenhongquy/prebi-rating-ui/issues/34#issuecomment-7463420698).
 

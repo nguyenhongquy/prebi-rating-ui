@@ -15,6 +15,7 @@ const backendPort = 8000
 const sandboxProfile = '(version 1) (allow default) (deny network*) (allow network-bind (local ip "localhost:*")) (allow network-inbound (local ip "localhost:*")) (allow network-outbound (remote ip "localhost:*"))'
 const readFixture = path => JSON.parse(readFileSync(path, 'utf8'))
 const clone = value => structuredClone(value)
+const journeyResults = Object.fromEntries(['B01', 'B02', 'B03', 'B04', 'B05'].map(id => [id, 'NOT RUN']))
 
 if (!backendRoot) throw new Error('Set PREBI_G1_BACKEND_PATH to the approved clean backend worktree.')
 const python = join(backendRoot, '.venv/bin/python')
@@ -272,6 +273,7 @@ try {
   assert.equal(methodState.model_prompt_sha256[1], methodState.model_prompt_sha256[2])
   assert.notEqual(methodState.model_prompt_sha256[3], methodState.model_prompt_sha256[4])
 
+  journeyResults.B01 = 'RUNNING'
   await page.goto(`${origin}/?workflow=g1.1`, { waitUntil: 'networkidle' })
   await page.getByLabel('Arbeitsbereichscode').fill('synthetic-wp7')
   await page.getByRole('button', { name: 'Arbeitsbereich initialisieren' }).click()
@@ -302,6 +304,13 @@ try {
   await page.getByRole('button', { name: 'Analytik bestätigen', exact: true }).click()
   await page.getByRole('button', { name: 'Bestätigen und Abschluss speichern' }).click()
   await page.getByRole('heading', { name: 'Analytikprüfung bestätigt' }).waitFor()
+  const [confirmedDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Arbeitsstand exportieren' }).click(),
+  ])
+  const confirmedChunks = []
+  for await (const chunk of await confirmedDownload.createReadStream()) confirmedChunks.push(chunk)
+  const confirmedExport = Buffer.concat(confirmedChunks).toString('utf8')
   await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
   const generatePair = page.getByRole('button', { name: 'Beide Rückmeldungen generieren' })
   await generatePair.waitFor()
@@ -427,6 +436,18 @@ try {
   assert.equal(blockedWebSockets, 0)
   assert.equal(pageErrors.length, 0)
   assert.equal(context.serviceWorkers().length, 0)
+  journeyResults.B01 = 'PASS'
+
+  const { runRemainingJourneys } = await import('./browser_journeys.mjs')
+  await runRemainingJourneys({
+    browser, origin, confirmedExport, completedExport: exportedText, stateFile, journeyResults,
+  })
+  assert.deepEqual(journeyResults, Object.fromEntries(Object.keys(journeyResults).map(id => [id, 'PASS'])),
+    'Every mandatory browser journey must pass.')
+  for (const [id, result] of Object.entries(journeyResults)) {
+    process.stdout.write(`${id}: ${result}\n`)
+  }
+  const finalState = readFixture(stateFile)
 
   process.stdout.write(`${JSON.stringify({
     frontendBuild: 'dist',
@@ -438,7 +459,9 @@ try {
     directBackendRequests: artifacts.length,
     actualBackendCommit: artifacts[0].provenance.backend_commit,
     model: 'scripted synthetic fixture',
-    modelInvocations: state.model_invocations,
+    b01AndMethodModelInvocations: state.model_invocations,
+    totalFeedbackModelInvocations: finalState.model_invocations,
+    totalFeedbackHttpResponses: finalState.http_requests.filter(item => item.path === '/api/v2/feedback').length,
     analyticsModelInvocations: state.analytics_model_invocations,
     browserWorkflowFeedbackDispatches: browserFeedbackRequests.length - 1,
     browserWorkflowPersistedOriginals: 2,
@@ -449,24 +472,40 @@ try {
     blockedExternalHttp: blockedHttp,
     blockedWebSockets,
     pageErrors: pageErrors.length,
-    result: 'PASS: proxy preserves the backend feedback route',
+    result: 'PASS: B01-B05',
   })}\n`)
 } catch (error) {
+  for (const id of Object.keys(journeyResults)) {
+    if (journeyResults[id] === 'RUNNING') journeyResults[id] = 'FAILED'
+  }
+  for (const [id, result] of Object.entries(journeyResults)) {
+    process.stderr.write(`${id}: ${result}\n`)
+  }
+  process.stderr.write(`${error.stack ?? error}\n`)
   process.stderr.write(`Synthetic backend state: ${readFileSync(stateFile, 'utf8')}\n${backendOutput}\n`)
   throw error
 } finally {
+  let forcedBackendShutdown = false
   if (browser) await browser.close()
   if (gateway) await closeHttp(gateway)
   if (proxy) await proxy.close()
   if (previewServer) await closeHttp(previewServer.httpServer)
-  if (backend && backend.exitCode === null) {
+  if (backend && backend.exitCode === null && backend.signalCode === null) {
+    const exited = new Promise(resolveExit => backend.once('exit', resolveExit))
     backend.kill('SIGTERM')
-    await Promise.race([
-      new Promise(resolveExit => backend.once('exit', resolveExit)),
-      delay(5_000).then(() => { throw new Error('Backend launcher did not stop cleanly.') }),
+    const stopped = await Promise.race([
+      exited,
+      delay(15_000).then(() => false),
     ])
+    if (stopped === false) {
+      forcedBackendShutdown = true
+      backend.kill('SIGKILL')
+      await exited
+      process.stderr.write('Synthetic backend required forced termination during cleanup.\n')
+    }
   }
   if (originalBackendTarget === undefined) delete process.env.PREBI_G1_BACKEND_URL
   else process.env.PREBI_G1_BACKEND_URL = originalBackendTarget
   rmSync(stateDirectory, { recursive: true, force: true })
+  if (forcedBackendShutdown) throw new Error('Synthetic backend required forced termination.')
 }

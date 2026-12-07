@@ -50,7 +50,14 @@ class ScriptedModel:
         state["model_prompt_sha256"].append(
             hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         )
+        failure = state.get("scripted_failures", {}).get(str(state["model_invocations"]))
         self.state_path.write_text(json.dumps(state), encoding="utf-8")
+        if failure == "temporary":
+            raise ConnectionError("Synthetic temporary provider failure.")
+        if failure == "invalid":
+            return {}
+        if failure is not None:
+            raise RuntimeError("Unknown synthetic failure script.")
         return self.output
 
 
