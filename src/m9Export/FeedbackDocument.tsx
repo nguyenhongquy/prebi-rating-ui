@@ -5,6 +5,7 @@ import {
   getFeedbackItemReferences,
   getFeedbackItemText,
   getReflectionParagraphDisplayIds,
+  getReflectionSegments,
   getRenderableSections,
 } from './feedback'
 
@@ -131,39 +132,39 @@ const categoryColors = {
   SW: { color: '#762e38', backgroundColor: '#f5dadd', borderColor: '#9b5962' },
   UA: { color: '#285d38', backgroundColor: '#deeddf', borderColor: '#62866a' },
   HA: { color: '#294c78', backgroundColor: '#dce8f6', borderColor: '#6883a4' },
-} satisfies Record<ReflectionAnnotation['category'], { color: string; backgroundColor: string; borderColor: string }>
+} satisfies Record<ReflectionAnnotation['label'], { color: string; backgroundColor: string; borderColor: string }>
 
 function getConfidenceMarker(confidence: AnnotationConfidence): string {
   if (confidence === 'uncertain') return '?'
-  if (confidence === 'mixed') return '~'
   return ''
 }
 
 function getSegmentBackground(segment: ReflectionSegment): string | undefined {
-  if (segment.scope !== 'in-scope' || segment.annotations.length !== 1) return undefined
-  const [annotation] = segment.annotations
-  return annotation.confidence === 'confirmed' ? categoryColors[annotation.category].backgroundColor : undefined
+  if (segment.scope !== 'in_scope' || segment.scope_confidence !== 'confirmed' || segment.process_labels.length !== 1) return undefined
+  const [annotation] = segment.process_labels
+  return annotation.confidence === 'confirmed' ? categoryColors[annotation.label].backgroundColor : undefined
 }
 
-function getScopeMarker(segment: ReflectionSegment): string | undefined {
-  if (segment.scope === 'out-of-scope') return '–'
-  if (segment.scope === 'uncertain') return 'U?'
-  if (segment.annotations.length === 0) return 'Ø'
-  return undefined
+function getScopeMarkers(segment: ReflectionSegment): string[] {
+  const markers: string[] = []
+  if (segment.process_labels.length === 0) markers.push('Ø')
+  if (segment.scope === 'out_of_scope') markers.push('A')
+  if (segment.scope === 'uncertain') markers.push('U?')
+  if (segment.scope_confidence === 'uncertain') markers.push('K?')
+  if (segment.boundary_uncertain) markers.push('G?')
+  return markers
 }
 
-function getAnchorId(displayId: number): string {
+function getAnchorId(displayId: string): string {
   return `reflection-segment-${displayId}`
-}
-
-function getDisplayId(displayId: number): string {
-  return String(displayId).padStart(2, '0')
 }
 
 export function FeedbackPage({ letter }: { letter: FeedbackLetter }) {
   const sections = getRenderableSections(letter.sections)
-  const paragraphDisplayIds = getReflectionParagraphDisplayIds(letter.reflection)
-  let nextDisplayId = 0
+  const paragraphIds = getReflectionParagraphDisplayIds(letter.reflection)
+  const paragraphDisplayIds = new Map(getReflectionSegments(letter.reflection).map((segment, index) => [
+    segment.display_id, paragraphIds[index],
+  ]))
 
   return (
     <Page size="A4" style={styles.page}>
@@ -194,24 +195,24 @@ export function FeedbackPage({ letter }: { letter: FeedbackLetter }) {
           <View style={styles.legend}>
             <View style={styles.legendRow}>
               <Text style={[styles.legendBadge, { color: categoryColors.SW.color, backgroundColor: categoryColors.SW.backgroundColor, borderColor: categoryColors.SW.borderColor }]}>SW</Text>
-              <Text style={styles.legendText}>Stärken</Text>
+              <Text style={styles.legendText}>Situationswahrnehmung</Text>
               <Text style={[styles.legendBadge, { color: categoryColors.UA.color, backgroundColor: categoryColors.UA.backgroundColor, borderColor: categoryColors.UA.borderColor }]}>UA</Text>
-              <Text style={styles.legendText}>Weiterentwicklung</Text>
+              <Text style={styles.legendText}>Ursachenanalyse</Text>
               <Text style={[styles.legendBadge, { color: categoryColors.HA.color, backgroundColor: categoryColors.HA.backgroundColor, borderColor: categoryColors.HA.borderColor }]}>HA</Text>
-              <Text style={styles.legendText}>nächste Schritte</Text>
+              <Text style={styles.legendText}>Handlungsalternativen</Text>
             </View>
-            <Text style={styles.legendText}>? unsicher · ~ gemischt · Ø ohne Kategorie · – außerhalb · U? Umfang unklar</Text>
+            <Text style={styles.legendText}>? Prozesskategorie unsicher · Ø Ohne Prozesskategorie · A Außerhalb des Annotationsumfangs · U? Annotationsumfang unklar</Text>
+            <Text style={styles.legendText}>K? Sicherheit der Umfangszuordnung unklar · G? Segmentgrenze unsicher · Ohne Umfangsmarker: innerhalb, Umfangszuordnung bestätigt</Text>
           </View>
 
           {letter.reflection.paragraphs.map((paragraph, paragraphIndex) => {
-            const paragraphDisplayId = nextDisplayId + 1
+            const paragraphDisplayId = paragraph.segments[0]?.display_id
             return (
               <Fragment key={`reflection-paragraph-${paragraphIndex}`}>
-                <View id={getAnchorId(paragraphDisplayId)} minPresenceAhead={18} style={styles.segmentAnchor} />
+                {paragraphDisplayId && <View id={getAnchorId(paragraphDisplayId)} minPresenceAhead={18} style={styles.segmentAnchor} />}
                 <Text style={styles.reflectionParagraph}>
                   {paragraph.segments.map(segment => {
-                    nextDisplayId += 1
-                    const displayId = nextDisplayId
+                    const displayId = segment.display_id
                     const backgroundColor = getSegmentBackground(segment)
 
                     return (
@@ -219,25 +220,32 @@ export function FeedbackPage({ letter }: { letter: FeedbackLetter }) {
                         key={getAnchorId(displayId)}
                         style={backgroundColor ? { backgroundColor } : undefined}
                       >
-                        <Text style={styles.displayId}>#{getDisplayId(displayId)}</Text>
+                        <Text style={styles.displayId}>{displayId}</Text>
                         <Text style={styles.annotationSeparator}> · </Text>
-                        {segment.annotations.map(annotation => {
-                          const colors = categoryColors[annotation.category]
-                          const marker = `${annotation.category}${getConfidenceMarker(annotation.confidence)}`
+                        {segment.process_labels.map(annotation => {
+                          const colors = categoryColors[annotation.label]
+                          const marker = `${annotation.label}${getConfidenceMarker(annotation.confidence)}`
                           return (
-                            <Text
-                              key={`${displayId}-${annotation.category}`}
-                              style={[
-                                styles.categoryBadge,
-                                { color: colors.color, backgroundColor: colors.backgroundColor, borderColor: colors.borderColor },
-                                annotation.confidence === 'uncertain' ? styles.uncertainBadge : undefined,
-                              ]}
-                            >
-                              {marker}
-                            </Text>
+                            <Fragment key={`${displayId}-${annotation.label}`}>
+                              <Text
+                                style={[
+                                  styles.categoryBadge,
+                                  { color: colors.color, backgroundColor: colors.backgroundColor, borderColor: colors.borderColor },
+                                  annotation.confidence === 'uncertain' ? styles.uncertainBadge : undefined,
+                                ]}
+                              >
+                                {marker}
+                              </Text>
+                              <Text style={styles.annotationSeparator}>{'\u00a0'}</Text>
+                            </Fragment>
                           )
                         })}
-                        {getScopeMarker(segment) && <Text style={styles.scopeBadge}>{getScopeMarker(segment)}</Text>}
+                        {getScopeMarkers(segment).map(marker => (
+                          <Fragment key={marker}>
+                            <Text style={styles.scopeBadge}>{marker}</Text>
+                            <Text style={styles.annotationSeparator}>{'\u00a0'}</Text>
+                          </Fragment>
+                        ))}
                         <Text style={styles.annotationSeparator}> · </Text>
                         {segment.text}
                       </Text>
@@ -264,10 +272,10 @@ export function FeedbackPage({ letter }: { letter: FeedbackLetter }) {
                     {references.map(reference => (
                       <Link
                         key={reference}
-                        src={`#${getAnchorId(paragraphDisplayIds[reference - 1])}`}
+                        src={`#${getAnchorId(paragraphDisplayIds.get(reference)!)}`}
                         style={styles.referenceLink}
                       >
-                        <Text style={styles.displayId}>{getDisplayId(reference)}</Text>
+                        <Text style={styles.displayId}>{reference}</Text>
                       </Link>
                     ))}
                   </View>

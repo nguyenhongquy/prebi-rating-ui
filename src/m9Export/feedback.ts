@@ -1,18 +1,21 @@
 export const reflectionCategories = ['SW', 'UA', 'HA'] as const
 
 export type ReflectionCategory = (typeof reflectionCategories)[number]
-export type AnnotationConfidence = 'confirmed' | 'uncertain' | 'mixed'
-export type AnnotationScope = 'in-scope' | 'out-of-scope' | 'uncertain'
+export type AnnotationConfidence = 'confirmed' | 'uncertain'
+export type AnnotationScope = 'in_scope' | 'out_of_scope' | 'uncertain'
 
 export type ReflectionAnnotation = {
-  category: ReflectionCategory
+  label: ReflectionCategory
   confidence: AnnotationConfidence
 }
 
 export type ReflectionSegment = {
+  display_id: string
   text: string
-  annotations: ReflectionAnnotation[]
   scope: AnnotationScope
+  scope_confidence: AnnotationConfidence
+  boundary_uncertain: boolean
+  process_labels: ReflectionAnnotation[]
 }
 
 export type ReflectionParagraph = {
@@ -25,7 +28,7 @@ export type AnnotatedReflection = {
 
 export type FeedbackItem = string | {
   text: string
-  references?: number[]
+  references?: string[]
 }
 
 export type FeedbackSection = {
@@ -47,7 +50,7 @@ export function getFeedbackItemText(item: FeedbackItem): string {
   return typeof item === 'string' ? item : item.text
 }
 
-export function getFeedbackItemReferences(item: FeedbackItem): number[] {
+export function getFeedbackItemReferences(item: FeedbackItem): string[] {
   return typeof item === 'string' ? [] : item.references ?? []
 }
 
@@ -55,11 +58,9 @@ export function getReflectionSegments(reflection: AnnotatedReflection | undefine
   return reflection?.paragraphs.flatMap(paragraph => paragraph.segments) ?? []
 }
 
-export function getReflectionParagraphDisplayIds(reflection: AnnotatedReflection | undefined): number[] {
-  let nextDisplayId = 0
+export function getReflectionParagraphDisplayIds(reflection: AnnotatedReflection | undefined): string[] {
   return reflection?.paragraphs.flatMap(paragraph => {
-    const paragraphDisplayId = nextDisplayId + 1
-    nextDisplayId += paragraph.segments.length
+    const paragraphDisplayId = paragraph.segments[0]?.display_id
     return paragraph.segments.map(() => paragraphDisplayId)
   }) ?? []
 }
@@ -69,13 +70,34 @@ export function getRenderableSections(sections: FeedbackSection[]): FeedbackSect
 }
 
 export function validateFeedbackReferences(letter: FeedbackLetter): void {
-  const segmentCount = getReflectionSegments(letter.reflection).length
+  const segments = getReflectionSegments(letter.reflection)
+  segments.forEach((segment, index) => {
+    if (segment.display_id !== `S${index + 1}` || typeof segment.text !== 'string'
+      || !['in_scope', 'out_of_scope', 'uncertain'].includes(segment.scope)
+      || !['confirmed', 'uncertain'].includes(segment.scope_confidence)
+      || typeof segment.boundary_uncertain !== 'boolean'
+      || !Array.isArray(segment.process_labels) || segment.process_labels.length > 3) {
+      throw new Error('Invalid reflection segment.')
+    }
+    const labels = new Set<string>()
+    segment.process_labels.forEach(annotation => {
+      if (!reflectionCategories.includes(annotation.label)
+        || !['confirmed', 'uncertain'].includes(annotation.confidence)
+        || labels.has(annotation.label)) {
+        throw new Error('Invalid or duplicate reflection process label.')
+      }
+      labels.add(annotation.label)
+    })
+  })
+  const displayIds = new Set(segments.map(segment => segment.display_id))
   letter.sections.forEach(section => {
     section.paragraphs.forEach(item => {
+      const seen = new Set<string>()
       getFeedbackItemReferences(item).forEach(reference => {
-        if (!Number.isInteger(reference) || reference < 1 || reference > segmentCount) {
-          throw new RangeError(`Reflection reference ${reference} is outside the available display IDs.`)
+        if (!displayIds.has(reference) || seen.has(reference)) {
+          throw new RangeError('Reflection references must be unique available display IDs.')
         }
+        seen.add(reference)
       })
     })
   })

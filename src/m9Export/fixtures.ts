@@ -1,6 +1,7 @@
 import type { FeedbackLetter } from './feedback'
 
 const longReflectionText = 'Diese längere synthetische Passage prüft den Textfluss eines einzelnen markierten Segments über Zeilen und Seiten hinweg. Der Wortlaut bleibt unverändert; die Segmentkennung verweist weiterhin auf den Beginn der Passage. '.repeat(80)
+const syntheticInternalMetadata = { provenance: 'INTERNAL_SENTINEL_NOT_FOR_STUDENTS' }
 
 export const feedbackFixtures = {
   short: {
@@ -94,66 +95,99 @@ export const feedbackFixtures = {
         {
           segments: [
             {
+              ...syntheticInternalMetadata,
+              display_id: 'S1',
               text: 'Zu Beginn habe ich die Aufgabe gemeinsam mit der Lerngruppe besprochen.',
-              annotations: [{ category: 'SW', confidence: 'confirmed' }],
-              scope: 'in-scope',
+              process_labels: [{ label: 'SW', confidence: 'confirmed' }],
+              scope: 'in_scope',
+              scope_confidence: 'confirmed',
+              boundary_uncertain: false,
             },
             {
+              display_id: 'S2',
               text: ' Einige Lernende fragten nach einem Beispiel, andere begannen direkt mit der Bearbeitung.',
-              annotations: [
-                { category: 'SW', confidence: 'confirmed' },
-                { category: 'UA', confidence: 'confirmed' },
+              process_labels: [
+                { label: 'SW', confidence: 'confirmed' },
+                { label: 'UA', confidence: 'confirmed' },
               ],
-              scope: 'in-scope',
+              scope: 'in_scope',
+              scope_confidence: 'confirmed',
+              boundary_uncertain: false,
             },
           ],
         },
         {
           segments: [
             {
+              display_id: 'S3',
               text: longReflectionText,
-              annotations: [
-                { category: 'SW', confidence: 'confirmed' },
-                { category: 'UA', confidence: 'uncertain' },
+              process_labels: [
+                { label: 'SW', confidence: 'confirmed' },
+                { label: 'UA', confidence: 'uncertain' },
               ],
-              scope: 'in-scope',
+              scope: 'in_scope',
+              scope_confidence: 'confirmed',
+              boundary_uncertain: false,
             },
           ],
         },
         {
           segments: [
             {
+              display_id: 'S4',
               text: 'Im weiteren Verlauf änderte ich die Reihenfolge der Aufgaben. ',
-              annotations: [
-                { category: 'SW', confidence: 'mixed' },
-                { category: 'UA', confidence: 'confirmed' },
-                { category: 'HA', confidence: 'uncertain' },
+              process_labels: [
+                { label: 'SW', confidence: 'confirmed' },
+                { label: 'UA', confidence: 'confirmed' },
+                { label: 'HA', confidence: 'uncertain' },
               ],
-              scope: 'in-scope',
+              scope: 'in_scope',
+              scope_confidence: 'confirmed',
+              boundary_uncertain: false,
             },
             {
+              display_id: 'S5',
               text: 'Rückblickend ist für mich noch offen, welche Beobachtung diese Entscheidung am besten beschreibt.',
-              annotations: [],
-              scope: 'in-scope',
+              process_labels: [],
+              scope: 'in_scope',
+              scope_confidence: 'confirmed',
+              boundary_uncertain: false,
             },
           ],
         },
         {
           segments: [
             {
-              text: 'Ein weiterer Abschnitt liegt außerhalb der hier betrachteten Kategorien.',
-              annotations: [],
-              scope: 'out-of-scope',
+              display_id: 'S6',
+              text: 'Ein weiterer Abschnitt liegt außerhalb des Annotationsumfangs. ',
+              process_labels: [{ label: 'SW', confidence: 'confirmed' }],
+              scope: 'out_of_scope',
+              scope_confidence: 'confirmed',
+              boundary_uncertain: false,
             },
             {
-              text: 'Bei der folgenden Beobachtung ist der Zuordnungsumfang noch unklar.',
-              annotations: [],
+              display_id: 'S7',
+              text: 'Bei der folgenden Beobachtung ist der Zuordnungsumfang noch unklar. ',
+              process_labels: [],
               scope: 'uncertain',
+              scope_confidence: 'uncertain',
+              boundary_uncertain: false,
             },
             {
+              display_id: 'S8',
               text: 'Zum Ende der Stunde hielt ich meine nächste Frage schriftlich fest.',
-              annotations: [{ category: 'HA', confidence: 'confirmed' }],
-              scope: 'in-scope',
+              process_labels: [{ label: 'HA', confidence: 'confirmed' }],
+              scope: 'in_scope',
+              scope_confidence: 'uncertain',
+              boundary_uncertain: true,
+            },
+            {
+              display_id: 'S9',
+              text: '  Umlaute ä, ö, ü und e\u0301.\r\nNeue Zeile mit „Zitat“ – Ende.  ',
+              process_labels: [{ label: 'UA', confidence: 'confirmed' }],
+              scope: 'in_scope',
+              scope_confidence: 'confirmed',
+              boundary_uncertain: true,
             },
           ],
         },
@@ -165,7 +199,7 @@ export const feedbackFixtures = {
         paragraphs: [
           {
             text: 'Sie halten sowohl den Einstieg als auch unterschiedliche Reaktionen fest und zeigen damit mehrere Perspektiven auf die Situation.',
-            references: [1, 2, 4],
+            references: ['S3', 'S1', 'S2', 'S4'],
           },
         ],
       },
@@ -174,7 +208,7 @@ export const feedbackFixtures = {
         paragraphs: [
           {
             text: 'Bei der längeren Passage können Sie Beobachtung und Deutung noch deutlicher voneinander trennen.',
-            references: [3],
+            references: ['S3'],
           },
           'Diese qualitative Rückmeldung hat absichtlich keinen Reflexionsverweis.',
         ],
@@ -184,7 +218,7 @@ export const feedbackFixtures = {
         paragraphs: [
           {
             text: 'Halten Sie für die nächste Stunde eine konkrete Beobachtungsfrage fest und prüfen Sie, welche Hinweise Ihre Einschätzung stützen.',
-            references: [7, 8],
+            references: ['S6', 'S7', 'S8', 'S9'],
           },
         ],
       },
