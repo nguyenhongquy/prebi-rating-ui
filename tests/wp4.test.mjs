@@ -18,16 +18,27 @@ let drop = false
 let held = false
 let lastWrite
 let afterWrite
+let afterRead
+let sessionWrites = 0
 let replaceFailure
 const storage = {
-  async readSession(key) { return structuredClone(entries.get(key)) },
+  async readSession(key) {
+    const value = structuredClone(entries.get(key))
+    afterRead?.(key)
+    return value
+  },
   async writeSession(key, value) {
-    if (key.startsWith('g1.1::session::')) lastWrite = structuredClone(value)
+    if (key.startsWith('g1.1::session::')) {
+      lastWrite = structuredClone(value)
+      sessionWrites++
+    }
     if (failure) throw failure
     if (!drop) entries.set(key, structuredClone(value))
     drop = false
     afterWrite?.()
     afterWrite = undefined
+    afterRead = undefined
+    sessionWrites = 0
   },
   async writeSessionsAtomically(replacements) {
     if (failure) throw failure
@@ -310,8 +321,11 @@ test('WP4 context change after terminal write retains exact durable candidate fo
   const candidate = structuredClone(lastWrite)
   assert.deepEqual(await workspace.readDurableSession(session.session_id), candidate)
   assert.equal(workflow.hasPendingRecovery, true)
+  const writesBeforeRetry = sessionWrites
   setCurrent(session.session_id)
   assert.deepEqual(await workflow.retry(), candidate)
+  assert.equal(sessionWrites, writesBeforeRetry)
+  assert.deepEqual(await workspace.readDurableSession(session.session_id), candidate)
   assert.equal(candidate.events.filter(event => event.type === 'feedback_approved').length, 1)
   assert.deepEqual(await workflow.approvedStudentContent(session.session_id), preview.content)
 })
@@ -760,4 +774,187 @@ test('WP4-CR successful rejection and dropped approval require exact durable ver
     workspaces.delete(workspace)
     entries.clear()
   }
+})
+
+test('WP4-CR2 terminal entry cannot coalesce a checkpoint, outcome or questionnaire resolution', () => {
+  const previous = ready()
+  const draft = domain.currentSelectedFeedbackDraft(previous)
+  draft.feedback.strengths[0].message = 'A different checkpoint'
+  const checkpoint = domain.checkpointSelectedFeedback(
+    domain.updateSelectedFeedbackDraft(previous, draft, now), 'finalization_prepared', now,
+  )
+  const revised = ready(checkpoint)
+  const newOutcome = domain.recordSelectedFeedbackOutcome(previous, 'assessment', 'other', 'Changed outcome', now)
+  for (const source of [revised, newOutcome]) {
+    const ref = domain.latestSelectedFeedbackCheckpoint(source).artifact
+    const forged = domain.commitSelectedFeedbackDecision(source, ref, { status: 'approved' }, now)
+    forged.revision = previous.revision + 1
+    assert.doesNotThrow(() => domain.parseResearchSession(forged))
+    assert.throws(() => domain.assertResearchSessionTransition(previous, forged), /isolated decision/)
+  }
+
+  let draftFinal = baseline()
+  draftFinal = domain.recordSelectedFeedbackOutcome(draftFinal, 'assessment', 'agree', undefined, now)
+  draftFinal = domain.recordSelectedFeedbackOutcome(draftFinal, 'feedback', 'agree', undefined, now)
+  const ref = domain.latestSelectedFeedbackCheckpoint(draftFinal).artifact
+  const evaluation = {
+    questionnaire_id: 'feedback_final', questionnaire_version: '1.0.0', status: 'draft', artifact: ref, timestamp: now,
+  }
+  draftFinal = domain.recordEvaluation(draftFinal, evaluation, now, 'draft')
+  const resolved = domain.recordEvaluation(draftFinal, { ...evaluation, status: 'skipped' }, now, 'skipped')
+  const forged = domain.commitSelectedFeedbackDecision(resolved, ref, { status: 'approved' }, now)
+  forged.revision = draftFinal.revision + 1
+  assert.doesNotThrow(() => domain.parseResearchSession(forged))
+  assert.throws(() => domain.assertResearchSessionTransition(draftFinal, forged))
+})
+
+test('WP4-CR2 terminal entry cannot simultaneously change selection, analytics or an original', () => {
+  const pair = confirmPair(createConfirmedSession())
+  const assigned = domain.skipPairedFeedbackEvaluation(domain.initializeFeedbackReview(pair, now, () => 0), now)
+  function selected(label) {
+    let session = domain.selectFeedbackCandidate(assigned, label, now)
+    const artifact = domain.latestSelectedFeedbackCheckpoint(session).artifact
+    session = domain.recordEvaluation(session, {
+      questionnaire_id: 'feedback_baseline', questionnaire_version: '1.0.0',
+      status: 'skipped', artifact, timestamp: now,
+    }, now, 'skipped')
+    return ready(session)
+  }
+  const previous = selected('A')
+  const alternative = selected('B')
+  const differentSelection = domain.commitSelectedFeedbackDecision(alternative,
+    domain.latestSelectedFeedbackCheckpoint(alternative).artifact, { status: 'approved' }, now)
+  differentSelection.revision = previous.revision + 1
+  assert.doesNotThrow(() => domain.parseResearchSession(differentSelection))
+  assert.throws(() => domain.assertResearchSessionTransition(previous, differentSelection), /append-only|selection|isolated/i)
+
+  const ref = domain.latestSelectedFeedbackCheckpoint(previous).artifact
+  const terminal = domain.commitSelectedFeedbackDecision(previous, ref, { status: 'approved' }, now)
+  const changedAnalytics = structuredClone(terminal)
+  changedAnalytics.analytics.reviewed.segments[0].scope_explanation = 'Changed confirmed analytics'
+  assert.doesNotThrow(() => domain.parseResearchSession(changedAnalytics))
+  assert.throws(() => domain.assertResearchSessionTransition(previous, changedAnalytics), /analytics|isolated/i)
+
+  const changedOriginal = structuredClone(terminal)
+  const unselected = ref.condition === 'G1' ? 'G1.1' : 'G1'
+  changedOriginal.feedback.conditions[unselected].original.output.feedback.strengths[0].message += ' changed'
+  assert.doesNotThrow(() => domain.parseResearchSession(changedOriginal))
+  assert.throws(() => domain.assertResearchSessionTransition(previous, changedOriginal), /original|isolated/i)
+})
+
+test('WP4-CR2 approved and rejected sessions reject all terminal mutation paths', () => {
+  const session = ready()
+  const ref = domain.latestSelectedFeedbackCheckpoint(session).artifact
+  for (const input of [{ status: 'approved' }, { status: 'rejected', reasons: ['CONTENT_ERROR'] }]) {
+    const terminal = domain.commitSelectedFeedbackDecision(session, ref, input, now)
+    const otherLabel = terminal.feedback.review.selection.label === 'A' ? 'B' : 'A'
+    const draft = domain.currentSelectedFeedbackDraft(terminal)
+    draft.feedback.strengths[0].message = 'Cannot mutate terminal content'
+    const evaluation = terminal.evaluations.find(item => item.questionnaire_id === 'feedback_final')
+    for (const action of [
+      () => domain.updateSelectedFeedbackDraft(terminal, draft, now),
+      () => domain.resetSelectedFeedbackComponent(terminal, 'assessment', now),
+      () => domain.resetSelectedFeedbackComponent(terminal, 'feedback', now),
+      () => domain.checkpointSelectedFeedback(terminal, 'field_blur', now),
+      () => domain.selectFeedbackCandidate(terminal, otherLabel, now),
+      () => domain.updatePairedFeedbackEvaluationDraft(terminal, { preference: 'A' }, now),
+      () => domain.recordEvaluation(terminal, evaluation, now),
+      () => domain.recordSelectedFeedbackOutcome(terminal, 'assessment', 'other', 'Changed', now),
+      () => domain.commitSelectedFeedbackDecision(terminal, ref, input, now),
+    ]) assert.throws(action)
+    const forged = structuredClone(terminal)
+    forged.revision++
+    forged.updated_at = '2026-12-03T10:00:00.000Z'
+    assert.doesNotThrow(() => domain.parseResearchSession(forged))
+    assert.throws(() => domain.assertResearchSessionTransition(terminal, forged), /read-only/)
+  }
+})
+
+test('WP4-CR2 historical terminal export restores durably without modern approval provenance', async () => {
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session.json', import.meta.url), 'utf8'))
+  assert.equal(historical.stage, 'approved')
+  const exported = {
+    kind: 'prebi_workspace_export', schema_version: historical.schema_version, exported_at: now,
+    lecturer_id: historical.lecturer_id, application_version: 'test', sessions: [historical],
+  }
+  const migrated = domain.migrateWorkspaceExport(exported).sessions[0]
+  const workspace = new G11Workspace(storage)
+  workspaces.add(workspace)
+  assert.equal(await workspace.acquireEditing(), true)
+  await workspace.initialize(historical.lecturer_id)
+  assert.equal(await workspace.restore(exported, false), 'restored')
+  assert.deepEqual(await workspace.readDurableSession(historical.session_id), migrated)
+  assert.deepEqual(migrated.events, historical.events)
+  assert.deepEqual(migrated.evaluations, historical.evaluations)
+  assert.deepEqual(migrated.feedback, { ...historical.feedback, format: 'legacy' })
+  assert.throws(() => finalization.resolveApprovedStudentContent(migrated))
+  const reexported = await workspace.exportWorkspace()
+  assert.deepEqual(reexported.sessions[0], migrated)
+})
+
+test('WP4-CR2 interrupted atomic restore does not grant eligibility before durable replacement', async () => {
+  const session = ready()
+  const ref = domain.latestSelectedFeedbackCheckpoint(session).artifact
+  const candidate = domain.commitSelectedFeedbackDecision(session, ref, { status: 'approved' }, now)
+  const source = await workspaceFor(candidate)
+  const exported = await source.workspace.exportWorkspace()
+  await source.workspace.releaseEditing()
+  workspaces.delete(source.workspace)
+  entries.clear()
+
+  let unblock
+  let started
+  let attempts = 0
+  const entered = new Promise(resolve => { started = resolve })
+  const interrupted = new Promise(resolve => { unblock = resolve })
+  const targetStorage = {
+    ...storage,
+    async replaceSessions(prefix, replacements) {
+      if (++attempts === 1) {
+        const staged = structuredClone(replacements)
+        assert.ok(staged.some(entry => entry.key === `g1.1::session::${session.session_id}`))
+        started()
+        await interrupted
+        throw new Error('synthetic atomic transaction abort')
+      }
+      return storage.replaceSessions(prefix, replacements)
+    },
+  }
+  const target = new G11Workspace(targetStorage)
+  workspaces.add(target)
+  assert.equal(await target.acquireEditing(), true)
+  await target.initialize(session.lecturer_id)
+  const workflow = createFeedbackReviewWorkflow(target, {
+    currentSessionId: () => session.session_id, currentLecturerId: () => session.lecturer_id,
+    hasResearchConsent: () => true, flushPendingAutosave: async () => {},
+  })
+  const restoring = target.restore(exported, false)
+  await entered
+  assert.equal(await target.readDurableSession(session.session_id), undefined)
+  await assert.rejects(workflow.approvedStudentContent(session.session_id))
+  unblock()
+  await assert.rejects(restoring, /transaction abort/)
+  assert.equal(await target.readDurableSession(session.session_id), undefined)
+  await assert.rejects(workflow.approvedStudentContent(session.session_id))
+  assert.equal(await target.restore(exported, false), 'restored')
+  assert.deepEqual(await target.readDurableSession(session.session_id), candidate)
+  assert.deepEqual(await workflow.approvedStudentContent(session.session_id), finalization.resolveApprovedStudentContent(candidate))
+})
+
+test('WP4-CR2 saved-state durable mismatch blocks approved disclosure', async () => {
+  const session = ready()
+  const ref = domain.latestSelectedFeedbackCheckpoint(session).artifact
+  const approved = domain.commitSelectedFeedbackDecision(session, ref, { status: 'approved' }, now)
+  const rejected = domain.commitSelectedFeedbackDecision(session, ref, { status: 'rejected', reasons: ['CONTENT_ERROR'] }, now)
+  const { workspace, workflow } = await workspaceFor(approved)
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
+  const key = `g1.1::session::${session.session_id}`
+  afterRead = readKey => {
+    if (readKey !== key) return
+    afterRead = undefined
+    entries.set(key, structuredClone(rejected))
+  }
+  await assert.rejects(workflow.approvedStudentContent(session.session_id), /overlay|predecessor/i)
+  assert.equal(workspace.persistenceState(session.session_id), 'saved')
+  assert.deepEqual(await workspace.readDurableSession(session.session_id), rejected)
 })
