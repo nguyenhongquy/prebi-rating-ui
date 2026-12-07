@@ -230,8 +230,8 @@ export interface SelectedFeedbackReview {
   revisions: SelectedFeedbackRevision[]
   baseline_reference?: SelectedFeedbackRef
   finalization?: {
-    assessment: SelectedReviewOutcome
-    feedback: SelectedReviewOutcome
+    assessment?: SelectedReviewOutcome
+    feedback?: SelectedReviewOutcome
   }
   decision?: SelectedFeedbackDecision
 }
@@ -752,6 +752,8 @@ function validateModernPairedReview(session: ResearchSession, feedback: PairedFe
 
   const baseline = session.evaluations.filter(item => item.questionnaire_id === 'feedback_baseline')
   requireThat(baseline.length <= 1, 'Selected-original baseline can be recorded only once.')
+  const baselineResolved = baseline.length === 1
+    && (baseline[0].status === 'submitted' || baseline[0].status === 'skipped')
   if (selectedReview.baseline_reference) {
     validateSelectedFeedbackReference(selectedReview.baseline_reference, review)
     requireThat(selectedReview.baseline_reference.revision === 0
@@ -763,17 +765,34 @@ function validateModernPairedReview(session: ResearchSession, feedback: PairedFe
       && canonicalJson(baseline[0].artifact) === canonicalJson(selectedReview.baseline_reference),
     'Resolved baseline must match its selected-original reference.')
   } else {
-    requireThat(!baseline.some(item => item.status === 'submitted' || item.status === 'skipped'),
+    requireThat(!baselineResolved,
       'Resolved baseline requires an immutable selected-original reference.')
   }
 
+  if (selectedReview.finalization?.assessment) {
+    validateSelectedFeedbackReference(selectedReview.finalization.assessment.artifact, review)
+  }
+  if (selectedReview.finalization?.feedback) {
+    validateSelectedFeedbackReference(selectedReview.finalization.feedback.artifact, review)
+  }
+  const finalEvaluations = session.evaluations.filter(item => item.questionnaire_id === 'feedback_final')
+  if (!baselineResolved) {
+    requireThat(canonicalJson(selectedReview.draft) === canonicalJson(projectEditableFeedbackContent(selectedOriginal))
+      && selectedReview.revisions.length === 0
+      && finalEvaluations.length === 0
+      && selectedReview.finalization === undefined
+      && selectedReview.decision === undefined,
+    'Selected review cannot change or finalize before the baseline is resolved.')
+  }
   if (selectedReview.finalization) {
+    requireThat(baselineResolved, 'Review outcomes require a resolved selected-original baseline.')
     for (const outcome of [selectedReview.finalization.assessment, selectedReview.finalization.feedback]) {
-      validateSelectedFeedbackReference(outcome.artifact, review)
+      if (outcome) validateSelectedFeedbackReference(outcome.artifact, review)
     }
   }
   const decision = selectedReview.decision
   if (decision) {
+    requireThat(baselineResolved, 'A terminal decision requires a resolved selected-original baseline.')
     validateSelectedFeedbackReference(decision.artifact, review)
     const latestRevision = selectedReview.revisions.at(-1)?.revision ?? 0
     const latestContent = selectedReview.revisions.at(-1)?.feedback
@@ -785,7 +804,8 @@ function validateModernPairedReview(session: ResearchSession, feedback: PairedFe
     requireThat(session.stage === (decision.status === 'approved' ? 'approved' : 'feedback_rejected'),
       'Terminal decision and session stage must agree.')
     const latestRef = selectedRefFor(selection, latestRevision)
-    requireThat(selectedReview.finalization
+    requireThat(selectedReview.finalization?.assessment
+      && selectedReview.finalization.feedback
       && canonicalJson(selectedReview.finalization.assessment.artifact) === canonicalJson(latestRef)
       && canonicalJson(selectedReview.finalization.feedback.artifact) === canonicalJson(latestRef),
     'Terminal decision requires both review outcomes bound to the latest selected revision.')
@@ -794,9 +814,44 @@ function validateModernPairedReview(session: ResearchSession, feedback: PairedFe
       && isSelectedFeedbackRef(item.artifact)
       && canonicalJson(item.artifact) === canonicalJson(latestRef)),
     'Terminal decision requires a resolved final evaluation for the latest selected revision.')
+    if (decision.status === 'approved') {
+      const feedbackItems = Object.values(selectedReview.draft.feedback).flat()
+      requireThat(feedbackItems.some(item => item.message.trim().length > 0)
+        && feedbackItems.every(item => item.message.trim().length > 0),
+      'Approval requires at least one nonblank feedback message and no blank retained messages.')
+    } else {
+      requireThat(decision.reasons.length > 0
+        && new Set(decision.reasons).size === decision.reasons.length
+        && decision.reasons.every(reason => ['CONTENT_ERROR', 'REFLECTION_REFERENCE', 'PEDAGOGICAL_FIT', 'TOO_GENERAL', 'REVISION_EFFORT', 'OTHER'].includes(reason)),
+      'Rejection requires unique supported reason codes.')
+      requireThat(decision.reasons.length !== 1 || decision.reasons[0] !== 'OTHER'
+        || !!decision.explanation?.trim(),
+      'A sole OTHER rejection reason requires a nonblank explanation.')
+    }
+    const terminalEvents = session.events.filter(event =>
+      event.type === 'feedback_approved' || event.type === 'feedback_rejected')
+    const expectedEventType = decision.status === 'approved' ? 'feedback_approved' : 'feedback_rejected'
+    requireThat(terminalEvents.length === 1 && terminalEvents[0].type === expectedEventType,
+      'A modern terminal decision requires exactly one matching decision event.')
+    const terminalEvent = terminalEvents[0]
+    const details = terminalEvent.details
+    requireThat(isRecord(details)
+      && terminalEvent.timestamp === decision.timestamp
+      && details.feedback_revision === decision.artifact.revision
+      && details.condition === decision.artifact.condition
+      && details.generation_run_id === decision.artifact.generation_run_id
+      && canonicalJson(details.artifact) === canonicalJson(decision.artifact),
+    'Terminal decision event must bind the exact selected feedback reference and timestamp.')
+    if (decision.status === 'rejected') {
+      requireThat(canonicalJson(details.reason_codes) === canonicalJson(decision.reasons),
+        'Rejection decision event must preserve the exact reason codes.')
+    }
   } else {
     requireThat(!['approved', 'feedback_rejected'].includes(session.stage),
       'Modern terminal sessions require an exact selected feedback decision.')
+    requireThat(!session.events.some(event =>
+      event.type === 'feedback_approved' || event.type === 'feedback_rejected'),
+    'Modern decision events require their exact selected feedback decision.')
   }
 }
 
@@ -979,13 +1034,14 @@ function validateFeedbackRevisions(feedback: FeedbackContainer): void {
 }
 
 function validateEvaluations(session: ResearchSession, preserveLegacyFinalHistory = false): void {
+  const pairedFeedback = session.feedback?.format === 'paired_document_generation'
   const modernReview = session.feedback?.format === 'paired_document_generation'
     ? session.feedback.review
     : undefined
   const modernEvaluationReferences = new Set<string>()
   for (const evaluation of session.evaluations) {
     requireThat(questionnaireVersionValid(evaluation.questionnaire_id, evaluation.questionnaire_version), 'Unsupported questionnaire identity or version.')
-    if (modernReview && (evaluation.questionnaire_id === 'feedback_baseline' || evaluation.questionnaire_id === 'feedback_final')) {
+    if (pairedFeedback && (evaluation.questionnaire_id === 'feedback_baseline' || evaluation.questionnaire_id === 'feedback_final')) {
       const identity = `${evaluation.questionnaire_id}:${canonicalJson(evaluation.artifact)}`
       requireThat(!modernEvaluationReferences.has(identity),
         'Modern paired evaluations cannot duplicate a questionnaire and selected-revision reference.')
@@ -1012,7 +1068,8 @@ function validateEvaluations(session: ResearchSession, preserveLegacyFinalHistor
       requireThat(responses?.overall_quality == null && responses?.satisfaction == null, 'analytics_review has no overall/satisfaction items.')
     } else if (evaluation.questionnaire_id === 'feedback_baseline') {
       requireThat(evaluation.artifact.type === 'feedback', 'feedback_baseline must evaluate feedback.')
-      if (modernReview) {
+      if (pairedFeedback) {
+        requireThat(modernReview?.selection, 'Paired feedback questionnaires require an explicit candidate selection.')
         validateSelectedFeedbackReference(evaluation.artifact, modernReview)
         requireThat(evaluation.artifact.revision === 0, 'feedback_baseline must evaluate selected feedback revision 0.')
         requireThat(evaluation.status === 'skipped' ? evaluation.responses == null : true,
@@ -1027,7 +1084,8 @@ function validateEvaluations(session: ResearchSession, preserveLegacyFinalHistor
         'feedback_baseline uses only overall_quality and comment.')
     } else if (evaluation.questionnaire_id === 'feedback_final') {
       requireThat(evaluation.artifact.type === 'feedback', 'feedback_final must evaluate feedback.')
-      if (modernReview) {
+      if (pairedFeedback) {
+        requireThat(modernReview?.selection, 'Paired feedback questionnaires require an explicit candidate selection.')
         validateSelectedFeedbackReference(evaluation.artifact, modernReview)
         requireThat(evaluation.status !== 'skipped' || evaluation.responses == null,
           'Skipped feedback_final must not carry questionnaire responses.')
@@ -1045,6 +1103,41 @@ function validateEvaluations(session: ResearchSession, preserveLegacyFinalHistor
     }
     requireThat(!responses?.comment || (evaluation.questionnaire_version === '1.1.0'
       ? Array.from(responses.comment).length : responses.comment.length) <= 5000, 'Evaluation comment exceeds 5000 characters.')
+  }
+  if (pairedFeedback && modernReview?.selection) {
+    for (const evaluation of session.evaluations.filter(item =>
+      item.questionnaire_id === 'feedback_baseline' || item.questionnaire_id === 'feedback_final')) {
+      const matchingEvents = session.events.filter(event => isRecord(event.details)
+        && event.details.questionnaire_id === evaluation.questionnaire_id
+        && event.details.questionnaire_version === evaluation.questionnaire_version
+        && canonicalJson(event.details.artifact) === canonicalJson(evaluation.artifact)
+        && ['evaluation_submitted', 'evaluation_updated', 'evaluation_skipped'].includes(event.type))
+      if (evaluation.status === 'draft') {
+        requireThat(matchingEvents.length === 0, 'Draft questionnaire persistence cannot emit a resolution event.')
+      } else {
+        requireThat(evaluation.questionnaire_id !== 'feedback_baseline'
+          || !matchingEvents.some(event => event.type === 'evaluation_updated'),
+        'A resolved selected-original baseline cannot have an update event.')
+        const latestEvent = matchingEvents.at(-1)
+        const expectedType = evaluation.status === 'skipped' ? 'evaluation_skipped' : undefined
+        requireThat(latestEvent
+          && (latestEvent.type === expectedType
+            || (evaluation.status === 'submitted' && latestEvent.type === 'evaluation_submitted')
+            || latestEvent.type === 'evaluation_updated'),
+        'Resolved paired questionnaire must match its latest durable evaluation event.')
+      }
+    }
+    for (const event of session.events.filter(item =>
+      ['evaluation_submitted', 'evaluation_updated', 'evaluation_skipped'].includes(item.type)
+      && isRecord(item.details)
+      && (item.details.questionnaire_id === 'feedback_baseline' || item.details.questionnaire_id === 'feedback_final'))) {
+      requireThat(session.evaluations.some(evaluation =>
+        evaluation.questionnaire_id === event.details?.questionnaire_id
+        && evaluation.questionnaire_version === event.details?.questionnaire_version
+        && canonicalJson(evaluation.artifact) === canonicalJson(event.details?.artifact)
+        && evaluation.status !== 'draft'),
+      'Modern questionnaire resolution events cannot be orphaned or point to drafts.')
+    }
   }
 }
 
@@ -1210,6 +1303,9 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
   requireThat(next.revision >= previous.revision
     && (next.revision !== previous.revision || canonicalJson(next) === canonicalJson(previous)),
   'A changed research session must have a higher revision.')
+  if (terminalStages.includes(previous.stage)) {
+    requireThat(canonicalJson(next) === canonicalJson(previous), 'Terminal sessions are read-only.')
+  }
   requirePrefix(previous.events, next.events, 'Research events are append-only.')
   requirePrefix(previous.analytics_attempt_ids ?? [], next.analytics_attempt_ids ?? [], 'Analytics attempt history is append-only.')
   if (previous.feedback_attempt_ids) {
@@ -1303,12 +1399,31 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
         const key = `${priorEvaluation.questionnaire_id}:${canonicalJson(priorEvaluation.artifact)}`
         const nextEvaluation = next.evaluations.find(item =>
           `${item.questionnaire_id}:${canonicalJson(item.artifact)}` === key)
-        const updateEvent = appendedEvents.some(event => event.type === 'evaluation_updated'
+        requireThat(nextEvaluation, 'Modern paired evaluation history cannot be removed or reassigned.')
+        if (canonicalJson(nextEvaluation) === canonicalJson(priorEvaluation)) continue
+        if (priorEvaluation.questionnaire_id === 'feedback_baseline'
+          && (priorEvaluation.status === 'submitted' || priorEvaluation.status === 'skipped')) {
+          throw new Error('A resolved selected-original baseline evaluation is immutable.')
+        }
+        const eventType = priorEvaluation.status === 'draft'
+          ? nextEvaluation.status === 'submitted' ? 'evaluation_submitted'
+            : nextEvaluation.status === 'skipped' ? 'evaluation_skipped' : undefined
+          : 'evaluation_updated'
+        if (priorEvaluation.questionnaire_id === 'feedback_final'
+          && priorEvaluation.status !== 'draft') {
+          const previousLatestRevision = priorFeedback.review.selected_review?.revisions.at(-1)?.revision ?? 0
+          const nextLatestRevision = nextFeedback.review?.selected_review?.revisions.at(-1)?.revision ?? 0
+          requireThat(isSelectedFeedbackRef(priorEvaluation.artifact)
+            && priorEvaluation.artifact.revision === previousLatestRevision
+            && nextLatestRevision === previousLatestRevision,
+          'Only the current selected feedback evaluation can be updated.')
+        }
+        const matchingEvent = eventType && appendedEvents.some(event => event.type === eventType
           && isRecord(event.details)
           && event.details.questionnaire_id === priorEvaluation.questionnaire_id
           && canonicalJson(event.details.artifact) === canonicalJson(priorEvaluation.artifact))
-        requireThat(nextEvaluation && (canonicalJson(nextEvaluation) === canonicalJson(priorEvaluation) || updateEvent),
-          'Modern paired evaluation history must be retained except for an explicit same-reference update.')
+        requireThat(matchingEvent,
+          'Modern paired evaluation changes require the matching resolution or same-reference update event.')
       }
     }
   } else if (priorFeedback) {
@@ -1777,12 +1892,19 @@ export function recordEvaluation(
   session: ResearchSession,
   evaluation: Evaluation,
   timestamp = new Date().toISOString(),
-  status: 'submitted' | 'updated' | 'skipped' = 'submitted',
+  status: 'draft' | 'submitted' | 'updated' | 'skipped' = evaluation.status === 'draft'
+    ? 'draft'
+    : evaluation.status === 'skipped' ? 'skipped' : 'submitted',
   options: { preserveHistory?: boolean } = {},
 ): ResearchSession {
   requireThat(!terminalStages.includes(session.stage), 'Terminal sessions are read-only; evaluations cannot be changed.')
   requireThat(evaluation.questionnaire_id !== 'analytics_review' || session.stage === 'analytics_review',
     'Analytics review evaluations cannot be changed after review completion.')
+  requireThat((status === 'draft' && evaluation.status === 'draft')
+    || (status === 'submitted' && evaluation.status === 'submitted')
+    || (status === 'skipped' && evaluation.status === 'skipped')
+    || (status === 'updated' && evaluation.status !== 'draft'),
+  'Evaluation status and resolution event must agree.')
   const evaluations = structuredClone(session.evaluations)
   const modernPairedReview = session.feedback?.format === 'paired_document_generation'
     && session.feedback.review !== undefined
@@ -1793,29 +1915,65 @@ export function recordEvaluation(
     && existingIndex >= 0
     && (evaluations[existingIndex].status === 'submitted' || evaluations[existingIndex].status === 'skipped')),
   'A resolved selected-original baseline evaluation is immutable.')
-  requireThat(!modernPairedReview || existingIndex < 0 || options.preserveHistory || status === 'updated',
-    'Updating a modern paired evaluation requires an explicit same-reference update.')
+  if (modernPairedReview && existingIndex >= 0 && !options.preserveHistory) {
+    const previousEvaluation = evaluations[existingIndex]
+    requireThat(previousEvaluation.status === 'draft'
+      ? status !== 'updated'
+      : status === 'updated',
+    'Modern paired evaluation changes must use draft persistence, resolution, or an explicit same-reference update.')
+    requireThat(previousEvaluation.status === 'draft' || evaluation.status !== 'draft',
+      'A resolved modern paired evaluation cannot return to draft.')
+  }
   requireThat(!modernPairedReview || status !== 'updated' || existingIndex >= 0,
     'A modern paired evaluation update requires an existing same-reference record.')
   requireThat(!modernPairedReview || !options.preserveHistory || existingIndex < 0,
     'Modern paired evaluation history cannot duplicate the same questionnaire reference.')
+  if (modernPairedReview && status === 'updated' && evaluation.questionnaire_id === 'feedback_final') {
+    const selection = session.feedback?.format === 'paired_document_generation'
+      ? session.feedback.review?.selection
+      : undefined
+    const latestRevision = session.feedback?.format === 'paired_document_generation'
+      ? session.feedback.review?.selected_review?.revisions.at(-1)?.revision ?? 0
+      : -1
+    requireThat(selection
+      && isSelectedFeedbackRef(evaluation.artifact)
+      && evaluation.artifact.condition === selection.condition
+      && evaluation.artifact.generation_run_id === selection.generation_run_id
+      && evaluation.artifact.revision === latestRevision,
+    'Only the current selected feedback evaluation can be updated.')
+  }
+  let feedback = session.feedback
+  if (modernPairedReview && evaluation.questionnaire_id === 'feedback_baseline'
+    && (evaluation.status === 'submitted' || evaluation.status === 'skipped')) {
+    requireThat(isSelectedFeedbackRef(evaluation.artifact) && evaluation.artifact.revision === 0,
+      'A resolved baseline must reference the selected original.')
+    feedback = structuredClone(session.feedback)
+    if (feedback?.format === 'paired_document_generation' && feedback.review?.selected_review) {
+      feedback.review.selected_review.baseline_reference = structuredClone(evaluation.artifact)
+    }
+  }
   if (existingIndex >= 0 && !options.preserveHistory) evaluations[existingIndex] = structuredClone(evaluation)
   else evaluations.push(structuredClone(evaluation))
-  const eventType: ResearchEventType = status === 'updated'
-    ? 'evaluation_updated'
-    : status === 'skipped'
-      ? 'evaluation_skipped'
-      : 'evaluation_submitted'
+  const eventType: ResearchEventType | undefined = status === 'draft'
+    ? undefined
+    : status === 'updated'
+      ? 'evaluation_updated'
+      : status === 'skipped'
+        ? 'evaluation_skipped'
+        : 'evaluation_submitted'
   const next = {
     ...session,
+    feedback,
     evaluations,
     updated_at: timestamp,
     revision: session.revision + 1,
-    events: appendEvent(session, eventType, timestamp, {
-      questionnaire_id: evaluation.questionnaire_id,
-      questionnaire_version: evaluation.questionnaire_version,
-      artifact: structuredClone(evaluation.artifact),
-    }),
+    events: eventType
+      ? appendEvent(session, eventType, timestamp, {
+        questionnaire_id: evaluation.questionnaire_id,
+        questionnaire_version: evaluation.questionnaire_version,
+        artifact: structuredClone(evaluation.artifact),
+      })
+      : session.events,
   }
   return parseResearchSession(next)
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import test, { afterEach } from 'node:test'
-import { createArtifact, createConfirmedSession, now } from './feedbackTestUtils.mjs'
+import { confirmPair, createArtifact, createConfirmedSession, now } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
 const modulePath = process.env.PREBI_G11_WORKSPACE_MODULE
@@ -76,6 +76,7 @@ require.cache[compiledLocalModule] = {
 }
 const { G11Workspace, createAutosaver, createLatestRequestGuard, createWorkspaceRefreshCoordinator, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
+const feedbackContracts = require(process.env.PREBI_FEEDBACK_CONTRACTS_MODULE)
 const { createFeedbackPairPresentation } = require(process.env.PREBI_FEEDBACK_GENERATION_PRESENTATION_MODULE)
 const { completeAnalyticsReview, createAnalyticsReviewEvaluation } = require(process.env.PREBI_ANALYTICS_REVIEW_COMPLETION_MODULE)
 const { applyAnalyticsReviewDraft, applyCorrectionDraftToWorkspace, createClassificationDraft } = require(process.env.PREBI_ANALYTICS_REVIEW_DRAFT_MODULE)
@@ -209,6 +210,74 @@ function partialFeedbackPair(session) {
   )
 }
 
+function createModernReviewSession() {
+  const session = confirmPair(createConfirmedSession())
+  const displayOrder = { A: 'G1', B: 'G1.1' }
+  const review = {
+    protocol_id: 'm8_paired_feedback_review',
+    protocol_version: '1.0.0',
+    display_order: displayOrder,
+    assigned_at: now,
+  }
+  session.feedback.review = review
+  const appendEvent = (type, details) => session.events.push({
+    sequence: session.events.at(-1).sequence + 1,
+    timestamp: now,
+    type,
+    details,
+  })
+  appendEvent('feedback_comparison_assigned', { display_order: displayOrder })
+  review.paired_evaluation = { status: 'skipped', skipped_at: now }
+  appendEvent('paired_feedback_evaluation_resolved', { status: 'skipped' })
+  const original = session.feedback.conditions.G1.original
+  review.selection = {
+    label: 'A',
+    condition: 'G1',
+    generation_run_id: original.provenance.run_id,
+    selected_at: now,
+  }
+  appendEvent('feedback_condition_selected', {
+    label: 'A',
+    condition: 'G1',
+    generation_run_id: original.provenance.run_id,
+  })
+  const reference = {
+    type: 'feedback',
+    condition: 'G1',
+    generation_run_id: original.provenance.run_id,
+    revision: 0,
+  }
+  review.selected_review = {
+    draft: feedbackContracts.projectEditableFeedbackContent(original),
+    revisions: [],
+    baseline_reference: reference,
+  }
+  session.evaluations.push({
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'skipped',
+    artifact: reference,
+    timestamp: now,
+  })
+  appendEvent('evaluation_skipped', {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    artifact: reference,
+  })
+  return contracts.parseResearchSession(session)
+}
+
+function workspaceExport(sessions) {
+  return {
+    kind: 'prebi_workspace_export',
+    schema_version: '1.3.0',
+    exported_at: now,
+    lecturer_id: sessions[0].lecturer_id,
+    application_version: 'synthetic-test',
+    sessions,
+  }
+}
+
 test('persists 20 independent M3 sessions and duplicate bundle imports preserve them', async () => {
   const workspace = await newWorkspace()
   const testBundle = contracts.parseReflectionBundle(JSON.parse(readFileSync(new URL('../public/examples/synthetic-20-reflection-bundle.json', import.meta.url), 'utf8')))
@@ -273,6 +342,28 @@ test('autosave flush preserves the latest M3 session snapshot', async () => {
   const exported = await workspace.exportWorkspace()
   assert.equal(exported.kind, 'prebi_workspace_export')
   assert.equal(parseWorkspaceExport(exported).sessions[0].revision, 2)
+})
+
+test('CR-R24: workspace save enforces baseline immutability and restore rejects pre-baseline edits', async () => {
+  const workspace = await newWorkspace()
+  const session = createModernReviewSession()
+  await workspace.save(session)
+
+  const changedBaseline = structuredClone(session)
+  changedBaseline.evaluations.find(item => item.questionnaire_id === 'feedback_baseline').timestamp = '2026-12-01T10:00:01.000Z'
+  changedBaseline.revision++
+  changedBaseline.updated_at = '2026-12-01T10:00:01.000Z'
+  await assert.rejects(workspace.save(changedBaseline), /baseline evaluation is immutable/)
+
+  const invalidRestore = structuredClone(session)
+  delete invalidRestore.feedback.review.selected_review.baseline_reference
+  invalidRestore.evaluations = []
+  invalidRestore.events = invalidRestore.events.filter(event => event.type !== 'evaluation_skipped')
+  invalidRestore.events.forEach((event, index) => { event.sequence = index + 1 })
+  invalidRestore.feedback.review.selected_review.draft.feedback = {
+    strengths: [{ message: 'Not allowed before baseline.' }],
+  }
+  await assert.rejects(workspace.restore(workspaceExport([invalidRestore]), true), /before the baseline is resolved/)
 })
 
 test('WP5 applied corrections autosave, reload, and export without persisting the transient draft', async () => {

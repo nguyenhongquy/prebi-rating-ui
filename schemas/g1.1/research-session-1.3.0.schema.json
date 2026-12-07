@@ -1383,7 +1383,6 @@
         "finalization": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["assessment", "feedback"],
           "properties": {
             "assessment": { "$ref": "#/$defs/selectedOutcome" },
             "feedback": { "$ref": "#/$defs/selectedOutcome" }

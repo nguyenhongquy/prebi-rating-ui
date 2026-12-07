@@ -177,6 +177,80 @@ function createModernReviewSession() {
   return domain.parseResearchSession(session)
 }
 
+function createSelectedPreBaselineSession() {
+  const session = createModernReviewSession()
+  const selectedReview = session.feedback.review.selected_review
+  delete selectedReview.baseline_reference
+  selectedReview.revisions = []
+  selectedReview.draft = feedbackContracts.projectEditableFeedbackContent(
+    session.feedback.conditions.G1.original,
+  )
+  session.evaluations = session.evaluations.filter(item => item.questionnaire_id !== 'feedback_baseline')
+  session.events = session.events.filter(event => event.type !== 'evaluation_skipped')
+  session.events.forEach((event, index) => { event.sequence = index + 1 })
+  return domain.parseResearchSession(session)
+}
+
+function selectedReference(session, revision) {
+  const selection = session.feedback.review.selection
+  return {
+    type: 'feedback',
+    condition: selection.condition,
+    generation_run_id: selection.generation_run_id,
+    revision,
+  }
+}
+
+function createTerminalSession(status = 'approved', { reasons = ['PEDAGOGICAL_FIT'], explanation } = {}) {
+  let session = createModernReviewSession()
+  const reference = selectedReference(session, 2)
+  session = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'skipped',
+    artifact: reference,
+    timestamp: pairedNow,
+  }, pairedNow, 'skipped')
+  const selectedReview = session.feedback.review.selected_review
+  if (status === 'approved') {
+    selectedReview.draft.feedback = {
+      strengths: [{ message: 'Synthetic approval feedback.', evidence_segment_ids: [] }],
+    }
+  } else {
+    selectedReview.draft.feedback = { strengths: [{ message: '' }] }
+  }
+  selectedReview.revisions.at(-1).feedback = structuredClone(selectedReview.draft)
+  selectedReview.finalization = {
+    assessment: { outcome: 'agree', artifact: reference, timestamp: pairedNow },
+    feedback: { outcome: 'other', artifact: reference, timestamp: pairedNow },
+  }
+  selectedReview.decision = status === 'approved'
+    ? { status, artifact: reference, timestamp: pairedNow }
+    : { status, artifact: reference, timestamp: pairedNow, reasons, ...(explanation === undefined ? {} : { explanation }) }
+  session.stage = status === 'approved' ? 'approved' : 'feedback_rejected'
+  session.revision++
+  session.updated_at = pairedNow
+  appendResearchEvent(session, status === 'approved' ? 'feedback_approved' : 'feedback_rejected', {
+    feedback_revision: reference.revision,
+    condition: reference.condition,
+    generation_run_id: reference.generation_run_id,
+    artifact: reference,
+    ...(status === 'rejected' ? { reason_codes: reasons } : {}),
+  })
+  return domain.parseResearchSession(session)
+}
+
+function createWorkspaceExport(sessions) {
+  return {
+    kind: 'prebi_workspace_export',
+    schema_version: '1.3.0',
+    exported_at: pairedNow,
+    lecturer_id: sessions[0].lecturer_id,
+    application_version: 'synthetic-test',
+    sessions,
+  }
+}
+
 // ============================================================================
 // ReflectionBundle Tests
 // ============================================================================
@@ -1197,12 +1271,20 @@ test('M8 v1.3 preserves feedback-final evaluations by exact selected revision', 
   )
   assert.doesNotThrow(() => domain.parseResearchSession(session))
 
-  const updatedR1 = domain.recordEvaluation(session, { ...r1, responses: { overall_quality: 5 } }, pairedNow, 'updated')
-  assert.deepEqual(
-    updatedR1.evaluations.filter(item => item.questionnaire_id === 'feedback_final').map(item => [item.artifact.revision, item.responses?.overall_quality]),
-    [[1, 5], [2, undefined]],
+  assert.throws(
+    () => domain.recordEvaluation(session, { ...r1, responses: { overall_quality: 5 } }, pairedNow, 'updated'),
+    /current selected feedback evaluation/,
   )
-  assert.doesNotThrow(() => domain.assertResearchSessionTransition(session, updatedR1))
+  const updatedR2 = domain.recordEvaluation(session, {
+    ...r2,
+    status: 'submitted',
+    responses: { overall_quality: 5 },
+  }, pairedNow, 'updated')
+  assert.deepEqual(
+    updatedR2.evaluations.filter(item => item.questionnaire_id === 'feedback_final').map(item => [item.artifact.revision, item.status, item.responses?.overall_quality]),
+    [[1, 'submitted', 4], [2, 'submitted', 5]],
+  )
+  assert.doesNotThrow(() => domain.assertResearchSessionTransition(session, updatedR2))
 
   const dangling = structuredClone(session)
   dangling.evaluations.push({ ...r2, artifact: reference(3) })
@@ -1278,11 +1360,374 @@ test('M8 terminal records resolve the selected run and latest revision', () => {
   session.stage = 'approved'
   session.revision++
   session.updated_at = pairedNow
+  appendResearchEvent(session, 'feedback_approved', {
+    feedback_revision: latest.revision,
+    condition: latest.condition,
+    generation_run_id: latest.generation_run_id,
+    artifact: latest,
+  })
   assert.doesNotThrow(() => domain.parseResearchSession(session))
 
   const staleDecision = structuredClone(session)
   staleDecision.feedback.review.selected_review.decision.artifact.revision = 1
   assert.throws(() => domain.parseResearchSession(staleDecision), /latest selected feedback revision/)
+})
+
+test('CR-R01: selected original projection is valid before baseline resolution', () => {
+  const session = createSelectedPreBaselineSession()
+  assert.deepEqual(
+    session.feedback.review.selected_review.draft,
+    feedbackContracts.projectEditableFeedbackContent(session.feedback.conditions.G1.original),
+  )
+})
+
+test('CR-R02: pre-baseline edits, checkpoints, finalization and final evaluations are rejected', () => {
+  const alteredDraft = createSelectedPreBaselineSession()
+  alteredDraft.feedback.review.selected_review.draft.feedback = { strengths: [{ message: 'Changed before baseline.' }] }
+  assert.throws(() => domain.parseResearchSession(alteredDraft), /before the baseline is resolved/)
+
+  const checkpoint = createSelectedPreBaselineSession()
+  checkpoint.feedback.review.selected_review.revisions.push({
+    revision: 1,
+    timestamp: pairedNow,
+    trigger: 'field_blur',
+    feedback: structuredClone(checkpoint.feedback.review.selected_review.draft),
+  })
+  assert.throws(() => domain.parseResearchSession(checkpoint), /before the baseline is resolved/)
+
+  const finalized = createSelectedPreBaselineSession()
+  finalized.feedback.review.selected_review.finalization = {
+    assessment: { outcome: 'agree', artifact: selectedReference(finalized, 0), timestamp: pairedNow },
+  }
+  assert.throws(() => domain.parseResearchSession(finalized), /before the baseline is resolved|resolved selected-original baseline/)
+
+  const finalQuestionnaire = createSelectedPreBaselineSession()
+  finalQuestionnaire.evaluations.push({
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: selectedReference(finalQuestionnaire, 0),
+    timestamp: pairedNow,
+  })
+  assert.throws(() => domain.parseResearchSession(finalQuestionnaire), /before the baseline is resolved/)
+})
+
+test('CR-R03: selected-original baseline drafts persist and restore without resolution activity', () => {
+  const session = createSelectedPreBaselineSession()
+  const draft = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: selectedReference(session, 0),
+    timestamp: pairedNow,
+    responses: { overall_quality: 3 },
+  }, pairedNow)
+  assert.equal(draft.events.length, session.events.length)
+  assert.equal(draft.feedback.review.selected_review.baseline_reference, undefined)
+  const restored = domain.migrateWorkspaceExport(createWorkspaceExport([draft])).sessions[0]
+  assert.deepEqual(restored.evaluations, draft.evaluations)
+  assert.deepEqual(restored.events, draft.events)
+})
+
+test('CR-R04: a resolved baseline evaluation cannot change through transitions or update events', () => {
+  const previous = createModernReviewSession()
+  const changed = structuredClone(previous)
+  changed.evaluations.find(item => item.questionnaire_id === 'feedback_baseline').timestamp = '2026-12-01T10:00:01.000Z'
+  changed.revision++
+  changed.updated_at = '2026-12-01T10:00:01.000Z'
+  assert.throws(() => domain.assertResearchSessionTransition(previous, changed), /baseline evaluation is immutable/)
+  assert.throws(() => domain.recordEvaluation(previous, {
+    ...previous.evaluations.find(item => item.questionnaire_id === 'feedback_baseline'),
+    status: 'submitted',
+    responses: { overall_quality: 4 },
+  }, pairedNow, 'updated'), /baseline evaluation is immutable/)
+})
+
+test('CR-R05: earlier final evaluations remain valid after later checkpoints', () => {
+  const session = createModernReviewSession()
+  const historical = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: selectedReference(session, 1),
+    timestamp: pairedNow,
+    responses: { overall_quality: 4 },
+  }, pairedNow)
+  assert.doesNotThrow(() => domain.parseResearchSession(historical))
+})
+
+test('CR-R06: same-reference updates are allowed for the current selected revision', () => {
+  const session = createModernReviewSession()
+  const current = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: selectedReference(session, 2),
+    timestamp: pairedNow,
+    responses: { overall_quality: 4 },
+  }, pairedNow)
+  const updated = domain.recordEvaluation(current, {
+    ...current.evaluations.at(-1),
+    timestamp: '2026-12-01T10:00:01.000Z',
+    responses: { overall_quality: 5 },
+  }, '2026-12-01T10:00:01.000Z', 'updated')
+  assert.equal(updated.evaluations.at(-1).responses.overall_quality, 5)
+  assert.equal(updated.events.at(-1).type, 'evaluation_updated')
+  assert.doesNotThrow(() => domain.assertResearchSessionTransition(current, updated))
+})
+
+test('CR-R07: historical final evaluation updates and removals are rejected', () => {
+  let previous = createModernReviewSession()
+  previous = domain.recordEvaluation(previous, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: selectedReference(previous, 1),
+    timestamp: pairedNow,
+    responses: { overall_quality: 4 },
+  }, pairedNow)
+  const changed = structuredClone(previous)
+  changed.evaluations[1].responses.overall_quality = 5
+  changed.revision++
+  changed.updated_at = '2026-12-01T10:00:01.000Z'
+  appendResearchEvent(changed, 'evaluation_updated', {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    artifact: selectedReference(changed, 1),
+  }, changed.updated_at)
+  assert.throws(() => domain.assertResearchSessionTransition(previous, changed), /current selected feedback evaluation/)
+
+  const removed = structuredClone(previous)
+  removed.evaluations = removed.evaluations.filter(item => item.questionnaire_id !== 'feedback_final')
+  removed.revision++
+  removed.updated_at = '2026-12-01T10:00:02.000Z'
+  assert.throws(() => domain.assertResearchSessionTransition(previous, removed), /orphaned|cannot be removed or reassigned/)
+})
+
+test('CR-R08: approval rejects empty or blank qualitative feedback', () => {
+  const session = createTerminalSession('approved')
+  session.feedback.review.selected_review.draft.feedback = { strengths: [{ message: '  ' }] }
+  session.feedback.review.selected_review.revisions.at(-1).feedback = structuredClone(
+    session.feedback.review.selected_review.draft,
+  )
+  assert.throws(() => domain.parseResearchSession(session), /at least one nonblank feedback message/)
+})
+
+test('CR-R09: rejection permits structurally valid incomplete feedback with supported reasons', () => {
+  const session = createTerminalSession('rejected', { reasons: ['PEDAGOGICAL_FIT'] })
+  assert.deepEqual(session.feedback.review.selected_review.draft.feedback.strengths[0].message, '')
+  assert.doesNotThrow(() => domain.parseResearchSession(session))
+})
+
+test('CR-R10: terminal decisions without a resolved baseline are rejected', () => {
+  const session = createTerminalSession()
+  const selectedReview = session.feedback.review.selected_review
+  delete selectedReview.baseline_reference
+  session.evaluations = session.evaluations.filter(item => item.questionnaire_id !== 'feedback_baseline')
+  session.events = session.events.filter(event => !(event.type === 'evaluation_skipped'
+    && event.details?.questionnaire_id === 'feedback_baseline'))
+  session.events.forEach((event, index) => { event.sequence = index + 1 })
+  assert.throws(() => domain.parseResearchSession(session), /before the baseline is resolved|requires a resolved selected-original baseline/)
+})
+
+test('CR-R11: independent finalization outcomes survive export and restore', () => {
+  for (const outcome of ['assessment', 'feedback']) {
+    const session = createModernReviewSession()
+    const reference = selectedReference(session, 2)
+    session.feedback.review.selected_review.finalization = {
+      [outcome]: { outcome: 'agree', artifact: reference, timestamp: pairedNow },
+    }
+    const parsed = domain.parseResearchSession(session)
+    const restored = domain.migrateWorkspaceExport(createWorkspaceExport([parsed])).sessions[0]
+    assert.deepEqual(restored.feedback.review.selected_review.finalization, parsed.feedback.review.selected_review.finalization)
+  }
+})
+
+test('CR-R12: terminal decisions reject missing or outdated finalization outcomes', () => {
+  const missing = createTerminalSession()
+  delete missing.feedback.review.selected_review.finalization.assessment
+  assert.throws(() => domain.parseResearchSession(missing), /both review outcomes/)
+
+  const outdated = createTerminalSession()
+  outdated.feedback.review.selected_review.finalization.assessment.artifact.revision = 1
+  assert.throws(() => domain.parseResearchSession(outdated), /does not resolve|latest selected feedback revision|both review outcomes/)
+})
+
+test('CR-R13: a sole OTHER rejection reason requires a nonblank explanation', () => {
+  assert.throws(() => createTerminalSession('rejected', { reasons: ['OTHER'] }), /sole OTHER rejection reason/)
+})
+
+test('CR-R14: OTHER with another supported reason does not require an explanation', () => {
+  const session = createTerminalSession('rejected', { reasons: ['OTHER', 'PEDAGOGICAL_FIT'] })
+  assert.equal(session.feedback.review.selected_review.decision.explanation, undefined)
+})
+
+test('CR-R15: paired questionnaires cannot be recorded before explicit selection', () => {
+  for (const questionnaire_id of ['feedback_baseline', 'feedback_final']) {
+    const session = confirmPair(createConfirmedSession())
+    session.evaluations.push({
+      questionnaire_id,
+      questionnaire_version: '1.0.0',
+      status: 'skipped',
+      artifact: { type: 'feedback', revision: questionnaire_id === 'feedback_baseline' ? 0 : 1 },
+      timestamp: pairedNow,
+    })
+    appendResearchEvent(session, 'evaluation_skipped', {
+      questionnaire_id,
+      questionnaire_version: '1.0.0',
+      artifact: structuredClone(session.evaluations.at(-1).artifact),
+    })
+    assert.throws(() => domain.parseResearchSession(session), /explicit candidate selection/)
+  }
+})
+
+test('CR-R16: historical artifact-shaped references cannot replace modern selected references', () => {
+  const session = createModernReviewSession()
+  session.evaluations[0].artifact = { type: 'feedback', revision: 0 }
+  assert.throws(() => domain.parseResearchSession(session), /Selected feedback reference is invalid|Resolved baseline must match/)
+})
+
+test('CR-R17: draft questionnaires transition to submitted or skipped with matching events', () => {
+  for (const status of ['submitted', 'skipped']) {
+    let session = createSelectedPreBaselineSession()
+    const draft = {
+      questionnaire_id: 'feedback_baseline',
+      questionnaire_version: '1.0.0',
+      status: 'draft',
+      artifact: selectedReference(session, 0),
+      timestamp: pairedNow,
+      ...(status === 'submitted' ? { responses: { overall_quality: 4 } } : {}),
+    }
+    session = domain.recordEvaluation(session, draft, pairedNow)
+    const resolved = domain.recordEvaluation(session, {
+      ...draft,
+      status,
+      timestamp: '2026-12-01T10:00:01.000Z',
+    }, '2026-12-01T10:00:01.000Z', status)
+    assert.equal(resolved.feedback.review.selected_review.baseline_reference.revision, 0)
+    assert.equal(resolved.events.at(-1).type, status === 'submitted' ? 'evaluation_submitted' : 'evaluation_skipped')
+    assert.doesNotThrow(() => domain.assertResearchSessionTransition(session, resolved))
+  }
+  for (const status of ['submitted', 'skipped']) {
+    let session = createModernReviewSession()
+    const draft = {
+      questionnaire_id: 'feedback_final',
+      questionnaire_version: '1.0.0',
+      status: 'draft',
+      artifact: selectedReference(session, 2),
+      timestamp: pairedNow,
+      ...(status === 'submitted' ? { responses: { overall_quality: 4 } } : {}),
+    }
+    session = domain.recordEvaluation(session, draft, pairedNow)
+    const resolved = domain.recordEvaluation(session, {
+      ...draft,
+      status,
+      timestamp: '2026-12-01T10:00:01.000Z',
+    }, '2026-12-01T10:00:01.000Z', status)
+    assert.equal(resolved.evaluations.at(-1).status, status)
+    assert.equal(resolved.events.at(-1).type, status === 'submitted' ? 'evaluation_submitted' : 'evaluation_skipped')
+    assert.doesNotThrow(() => domain.assertResearchSessionTransition(session, resolved))
+  }
+})
+
+test('CR-R18: draft evaluation persistence emits no false resolution event', () => {
+  const session = createModernReviewSession()
+  const draft = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: selectedReference(session, 2),
+    timestamp: pairedNow,
+  }, pairedNow)
+  assert.equal(draft.events.length, session.events.length)
+  assert.equal(draft.events.some(event => ['evaluation_submitted', 'evaluation_updated', 'evaluation_skipped'].includes(event.type)
+    && event.details?.questionnaire_id === 'feedback_final'), false)
+  assert.deepEqual(domain.migrateWorkspaceExport(createWorkspaceExport([draft])).sessions[0].evaluations, draft.evaluations)
+})
+
+test('CR-R19: terminal sessions reject higher-revision direct mutations', () => {
+  const previous = createTerminalSession()
+  const changed = structuredClone(previous)
+  changed.feedback.review.selected_review.finalization.assessment.outcome = 'other'
+  changed.revision++
+  changed.updated_at = '2026-12-01T10:00:01.000Z'
+  assert.throws(() => domain.assertResearchSessionTransition(previous, changed), /Terminal sessions are read-only/)
+})
+
+test('CR-R20: terminal events must be present, exact, and unique', () => {
+  const missing = createTerminalSession()
+  missing.events = missing.events.filter(event => event.type !== 'feedback_approved')
+  assert.throws(() => domain.parseResearchSession(missing), /exactly one matching decision event/)
+
+  const contradictory = createTerminalSession()
+  const decisionEvent = contradictory.events.find(event => event.type === 'feedback_approved')
+  decisionEvent.type = 'feedback_rejected'
+  assert.throws(() => domain.parseResearchSession(contradictory), /exactly one matching decision event/)
+
+  const mismatchedReference = createTerminalSession()
+  mismatchedReference.events.at(-1).details.generation_run_id = 'different-run'
+  assert.throws(() => domain.parseResearchSession(mismatchedReference), /exact selected feedback reference/)
+
+  const duplicate = createTerminalSession()
+  appendResearchEvent(duplicate, 'feedback_approved', structuredClone(
+    duplicate.events.find(event => event.type === 'feedback_approved').details,
+  ))
+  assert.throws(() => domain.parseResearchSession(duplicate), /exactly one matching decision event/)
+
+  const orphaned = createModernReviewSession()
+  appendResearchEvent(orphaned, 'feedback_approved', {
+    feedback_revision: 2,
+    condition: 'G1',
+    generation_run_id: orphaned.feedback.review.selection.generation_run_id,
+    artifact: selectedReference(orphaned, 2),
+  })
+  assert.throws(() => domain.parseResearchSession(orphaned), /decision events require their exact selected feedback decision/)
+})
+
+test('CR-R21: exact terminal decision events parse and round-trip', () => {
+  const session = createTerminalSession()
+  const restored = domain.parseWorkspaceExport(createWorkspaceExport([session])).sessions[0]
+  assert.deepEqual(restored.feedback.review.selected_review.decision, session.feedback.review.selected_review.decision)
+  assert.deepEqual(restored.events.at(-1), session.events.at(-1))
+})
+
+test('CR-R22: historical migration is lossless, idempotent and adds no M8 activity', () => {
+  const historical = createValidSession()
+  historical.events.push({ sequence: 2, timestamp: now, type: 'analytics_rejected', details: null })
+  const migrated = domain.migrateResearchSession(historical)
+  assert.deepEqual(migrated.events, historical.events)
+  assert.deepEqual(migrated.evaluations, historical.evaluations)
+  assert.deepEqual(domain.migrateResearchSession(migrated), migrated)
+  assert.equal(migrated.events.some(event => [
+    'feedback_comparison_assigned',
+    'paired_feedback_evaluation_resolved',
+    'feedback_condition_selected',
+    'feedback_approved',
+    'feedback_rejected',
+  ].includes(event.type)), false)
+})
+
+test('CR-R23: M7 originals, comparability, attempt histories and manual validation remain intact', () => {
+  const session = createModernReviewSession()
+  const pair = session.feedback.conditions
+  assert.equal(feedbackContracts.compareFeedbackPair(pair.G1.original, pair['G1.1'].original).comparable, true)
+  const changedOriginal = structuredClone(session)
+  changedOriginal.feedback.conditions.G1.original.provenance.run_id = 'changed-run'
+  changedOriginal.revision++
+  changedOriginal.updated_at = '2026-12-01T10:00:01.000Z'
+  assert.throws(() => domain.assertResearchSessionTransition(session, changedOriginal))
+
+  const changedHistory = structuredClone(session)
+  changedHistory.feedback.conditions.G1.attempt_ids[0] = 'rewritten-attempt'
+  changedHistory.revision++
+  changedHistory.updated_at = '2026-12-01T10:00:01.000Z'
+  assert.throws(() => domain.assertResearchSessionTransition(session, changedHistory))
+
+  const permissiveManual = structuredClone(session)
+  permissiveManual.feedback.review.selected_review.draft.assessment.component_assessments[0].band = 1.5
+  permissiveManual.feedback.review.selected_review.draft.assessment.component_assessments[0].justification = ''
+  permissiveManual.feedback.review.selected_review.draft.feedback.strengths[0].message = ''
+  assert.doesNotThrow(() => domain.parseResearchSession(permissiveManual))
 })
 
 test('M8 preserves permissive manual assessment and incomplete feedback in v1.3', () => {
