@@ -12,3 +12,5 @@ The WP2 domain in `src/researchContracts.ts` resolves selected originals, R0 pro
 The pure `projectStudentFeedback` helper in `src/studentFeedbackProjection.ts` emits only ordered qualitative category identifiers and exact message strings. It does not establish approval or export eligibility; future renderers must render those strings safely as text.
 
 WP4 finalization uses the existing review coordinator to persist a prepared checkpoint and commit one terminal decision from an exact durable predecessor. `previewSelectedStudentContent` and `resolveApprovedStudentContent` are structural selectors, not evidence of persistence. Use the coordinator's `previewFinalization` and `approvedStudentContent` methods when durable state and current authorization are required; emergency exports alone are not approval receipts.
+
+The approved-content selector resolves the latest selected checkpoint only after modern terminal validation has bound the approved decision to that exact checkpoint (WP4-N01); it must not be used as a fallback for an invalid decision reference.
