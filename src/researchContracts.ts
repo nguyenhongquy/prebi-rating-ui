@@ -1918,7 +1918,7 @@ export function pairedFeedbackComparison(session: ResearchSession) {
 }
 
 export type SelectedCheckpointTrigger = 'field_blur' | 'item_added' | 'item_removed'
-  | 'evidence_changed' | 'session_switched' | 'component_reset'
+  | 'evidence_changed' | 'session_switched' | 'component_reset' | 'finalization_prepared'
 
 function selectedOriginalFor(
   session: ResearchSession,
@@ -2041,7 +2041,7 @@ function checkpointSelectedContent(
   timestamp: string,
 ): ResearchSession {
   const context = editableSelectedContext(sessionValue)
-  requireThat(['field_blur', 'item_added', 'item_removed', 'evidence_changed', 'session_switched', 'component_reset'].includes(trigger),
+  requireThat(['field_blur', 'item_added', 'item_removed', 'evidence_changed', 'session_switched', 'component_reset', 'finalization_prepared'].includes(trigger),
     'Selected checkpoint trigger is unsupported.')
   requireThat(isRecord(context.session.analytics?.reviewed), 'Confirmed analytics are required.')
   const draft = validateEditableFeedbackContent(content, context.original, context.session.analytics.reviewed)

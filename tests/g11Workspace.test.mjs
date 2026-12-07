@@ -487,6 +487,30 @@ test('WP2-T22–T24: draft and checkpoint survive persistence failure, exact ret
   assert.deepEqual(contracts.checkpointSelectedFeedback(await restored.load(checkpoint.session_id), 'field_blur', now), checkpoint)
 })
 
+test('WP2-T28: finalization-prepared checkpoint passes transition, persistence and restore', async () => {
+  const workspace = await newWorkspace('synthetic-lecturer')
+  const initial = createModernReviewSession()
+  await workspace.save(initial)
+  const draft = contracts.currentSelectedFeedbackDraft(initial)
+  draft.assessment.component_assessments[0].justification = 'Finalization checkpoint'
+  const edited = contracts.updateSelectedFeedbackDraft(initial, draft, now)
+  const checkpoint = contracts.checkpointSelectedFeedback(edited, 'finalization_prepared', now)
+  assert.doesNotThrow(() => contracts.assertResearchSessionTransition(initial, checkpoint))
+  await workspace.save(checkpoint)
+  assert.deepEqual(await workspace.load(checkpoint.session_id), checkpoint)
+  const exported = await workspace.exportWorkspace()
+  await workspace.releaseEditing()
+  entries.clear()
+  const restored = new G11Workspace(storage)
+  workspaces.add(restored)
+  assert.equal(await restored.acquireEditing(), true)
+  await restored.initialize('synthetic-lecturer')
+  assert.equal(await restored.restore(exported, false), 'restored')
+  const restoredCheckpoint = await restored.load(checkpoint.session_id)
+  assert.deepEqual(restoredCheckpoint, checkpoint)
+  assert.deepEqual(contracts.checkpointSelectedFeedback(restoredCheckpoint, 'finalization_prepared', now), checkpoint)
+})
+
 test('WP2-T19–T20: applied, saved, queued and emergency boundaries reject invalid checkpoints', async () => {
   const workspace = await newWorkspace('synthetic-lecturer')
   const initial = createModernReviewSession()

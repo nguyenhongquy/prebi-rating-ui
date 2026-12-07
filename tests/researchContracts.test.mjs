@@ -1692,6 +1692,34 @@ test('WP2-T07–T09: meaningful checkpoints, no-ops and return to R0', () => {
   assert.deepEqual(r2.feedback.review.selected_review.revisions[1].feedback, domain.selectedFeedbackOriginalProjection(initial))
 })
 
+test('WP2-T26–T27: finalization-prepared checkpoint captures changes and suppresses repeated no-ops', () => {
+  const initial = wp2Session()
+  const reference = selectedReference(initial, 0)
+  initial.feedback.review.selected_review.finalization = {
+    assessment: { outcome: 'agree', artifact: reference, timestamp: pairedNow },
+    feedback: { outcome: 'agree', artifact: reference, timestamp: pairedNow },
+  }
+  const edited = wp2Edit(initial, 'Finalization checkpoint')
+  const checkpoint = domain.checkpointSelectedFeedback(edited, 'finalization_prepared', pairedNow)
+  assert.equal(checkpoint.revision, edited.revision + 1)
+  assert.equal(checkpoint.feedback.review.selected_review.revisions.length, 1)
+  assert.deepEqual(checkpoint.feedback.review.selected_review.revisions[0], {
+    revision: 1,
+    timestamp: pairedNow,
+    trigger: 'finalization_prepared',
+    feedback: edited.feedback.review.selected_review.draft,
+  })
+  assert.equal(checkpoint.events.length, edited.events.length + 1)
+  assert.deepEqual(checkpoint.events.at(-1), {
+    sequence: edited.events.at(-1).sequence + 1,
+    timestamp: pairedNow,
+    type: 'feedback_revision_recorded',
+    details: { feedback_revision: 1, trigger: 'finalization_prepared' },
+  })
+  assert.equal(checkpoint.feedback.review.selected_review.finalization, undefined)
+  assert.deepEqual(domain.checkpointSelectedFeedback(checkpoint, 'finalization_prepared', pairedNow), checkpoint)
+})
+
 test('WP2-T10–T13: component resets preserve pending edits and suppress redundant checkpoints', () => {
   const initial = wp2Session()
   const draft = domain.currentSelectedFeedbackDraft(initial)
