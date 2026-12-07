@@ -1,6 +1,7 @@
 import { canonicalJson } from './ratingValidation'
 import {
   checkpointSelectedFeedback,
+  commitSelectedFeedbackDecision,
   discardPairedFeedbackEvaluationDraft,
   initializeFeedbackReview,
   recordEvaluation,
@@ -14,6 +15,8 @@ import {
   type PairedFeedbackDraft,
   type ResearchSession,
   type SelectedCheckpointTrigger,
+  type SelectedFeedbackRef,
+  type RejectionReasonCode,
 } from './researchContracts'
 import {
   selectBaselineDisclosure,
@@ -21,6 +24,7 @@ import {
   selectInformedReviewDisclosure,
 } from './feedbackReviewDisclosure'
 import type { G11Workspace } from './g11Workspace'
+import { previewSelectedStudentContent, resolveApprovedStudentContent } from './feedbackFinalization'
 
 type WorkflowWorkspace = Pick<G11Workspace,
   | 'beginReviewCompletionOperation'
@@ -237,6 +241,24 @@ export function createFeedbackReviewWorkflow(
     },
     checkpoint(sessionId: string, revision: number, trigger?: SelectedCheckpointTrigger, timestamp?: string) {
       return apply(sessionId, revision, session => checkpointSelectedFeedback(session, trigger, timestamp))
+    },
+    prepareFinalization(sessionId: string, revision: number, timestamp?: string) {
+      return apply(sessionId, revision, session => checkpointSelectedFeedback(session, 'finalization_prepared', timestamp))
+    },
+    commitDecision(
+      sessionId: string,
+      revision: number,
+      artifact: SelectedFeedbackRef,
+      decision: { status: 'approved' } | { status: 'rejected'; reasons: RejectionReasonCode[]; explanation?: string | null },
+      timestamp?: string,
+    ) {
+      return apply(sessionId, revision, session => commitSelectedFeedbackDecision(session, artifact, decision, timestamp))
+    },
+    previewFinalization(sessionId: string) {
+      return durableDisclosure(sessionId, previewSelectedStudentContent)
+    },
+    approvedStudentContent(sessionId: string) {
+      return durableDisclosure(sessionId, resolveApprovedStudentContent)
     },
     comparisonDisclosure(sessionId: string) {
       return durableDisclosure(sessionId, selectComparisonDisclosure)

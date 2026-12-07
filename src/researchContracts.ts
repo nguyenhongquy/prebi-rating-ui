@@ -1459,6 +1459,32 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
   const nextFeedback = next.feedback
   const newlyAddedEvents = next.events.slice(previous.events.length)
   validateM8ProgressionTransition(previous, next, newlyAddedEvents)
+  if (priorFeedback?.format === 'paired_document_generation'
+    && priorFeedback.review?.selected_review
+    && nextFeedback?.format === 'paired_document_generation'
+    && nextFeedback.review?.selected_review?.decision
+    && !priorFeedback.review.selected_review.decision) {
+    const decision = nextFeedback.review.selected_review.decision
+    const eligibility = selectedFeedbackFinalizationEligibility(previous)
+    requireThat(previous.stage === 'feedback_review'
+      && eligibility.common.length === 0
+      && (decision.status !== 'approved' || eligibility.approval.length === 0),
+    'Terminal commitment requires an eligible exact predecessor.')
+    const normalized = structuredClone(next)
+    if (normalized.feedback?.format !== 'paired_document_generation' || !normalized.feedback.review?.selected_review) {
+      throw new Error('Terminal commitment requires selected review data.')
+    }
+    delete normalized.feedback.review.selected_review.decision
+    normalized.stage = previous.stage
+    normalized.revision = previous.revision
+    normalized.updated_at = previous.updated_at
+    normalized.events = structuredClone(previous.events)
+    requireThat(next.revision === previous.revision + 1
+      && next.updated_at === decision.timestamp
+      && newlyAddedEvents.length === 1
+      && canonicalJson(normalized) === canonicalJson(previous),
+    'Terminal commitment must be an isolated decision with one event and revision.')
+  }
   if (priorFeedback?.format === 'paired_document_generation') {
     requireThat(nextFeedback?.format === 'paired_document_generation',
       'Paired feedback format and condition records are immutable.')
@@ -2346,6 +2372,103 @@ export function compareSelectedFeedbackComponents(session: ResearchSession): {
 export function hasUncheckpointedSelectedFeedback(session: ResearchSession): boolean {
   return canonicalJson(currentSelectedFeedbackDraft(session))
     !== canonicalJson(latestSelectedFeedbackCheckpoint(session).feedback)
+}
+
+export type FinalizationPrerequisite =
+  | 'modern_review_required' | 'baseline_required' | 'checkpoint_required'
+  | 'assessment_outcome_required' | 'feedback_outcome_required' | 'final_questionnaire_required'
+  | 'nonblank_feedback_required' | 'rejection_reasons_required' | 'rejection_explanation_required'
+
+export function selectedFeedbackFinalizationEligibility(
+  sessionValue: ResearchSession,
+  rejectionInput?: { reasons: RejectionReasonCode[]; explanation?: string | null },
+): {
+  common: FinalizationPrerequisite[]
+  approval: FinalizationPrerequisite[]
+  rejection: FinalizationPrerequisite[]
+} {
+  const session = parseResearchSession(sessionValue)
+  const common: FinalizationPrerequisite[] = []
+  const approval: FinalizationPrerequisite[] = []
+  const rejection: FinalizationPrerequisite[] = []
+  if (!rejectionInput) {
+    rejection.push('rejection_reasons_required')
+  } else {
+    const reasons = rejectionInput.reasons
+    if (!Array.isArray(reasons) || !reasons.length
+      || new Set(reasons).size !== reasons.length
+      || !reasons.every(reason => ['CONTENT_ERROR', 'REFLECTION_REFERENCE', 'PEDAGOGICAL_FIT', 'TOO_GENERAL', 'REVISION_EFFORT', 'OTHER'].includes(reason))) {
+      rejection.push('rejection_reasons_required')
+    } else if (reasons.length === 1 && reasons[0] === 'OTHER' && !rejectionInput.explanation?.trim()) {
+      rejection.push('rejection_explanation_required')
+    }
+  }
+  const feedback = session.feedback
+  const review = feedback?.format === 'paired_document_generation' ? feedback.review : undefined
+  if (session.stage !== 'feedback_review' || !review?.selection || !review.selected_review) {
+    return { common: ['modern_review_required'], approval, rejection }
+  }
+  const selected = review.selected_review
+  const checkpoint = latestSelectedFeedbackCheckpoint(session)
+  if (!selected.baseline_reference
+    || !session.evaluations.some(item => item.questionnaire_id === 'feedback_baseline'
+      && (item.status === 'submitted' || item.status === 'skipped')
+      && canonicalJson(item.artifact) === canonicalJson(selected.baseline_reference))) {
+    common.push('baseline_required')
+  }
+  if (hasUncheckpointedSelectedFeedback(session)) common.push('checkpoint_required')
+  if (!selected.finalization?.assessment
+    || canonicalJson(selected.finalization.assessment.artifact) !== canonicalJson(checkpoint.artifact)) {
+    common.push('assessment_outcome_required')
+  }
+  if (!selected.finalization?.feedback
+    || canonicalJson(selected.finalization.feedback.artifact) !== canonicalJson(checkpoint.artifact)) {
+    common.push('feedback_outcome_required')
+  }
+  if (!session.evaluations.some(item => item.questionnaire_id === 'feedback_final'
+    && (item.status === 'submitted' || item.status === 'skipped')
+    && canonicalJson(item.artifact) === canonicalJson(checkpoint.artifact))) {
+    common.push('final_questionnaire_required')
+  }
+  const items = Object.values(checkpoint.feedback.feedback).flat()
+  if (!items.length || items.some(item => !item.message.trim())) approval.push('nonblank_feedback_required')
+  return { common, approval, rejection }
+}
+
+export function commitSelectedFeedbackDecision(
+  sessionValue: ResearchSession,
+  expectedArtifact: SelectedFeedbackRef,
+  input: { status: 'approved' } | { status: 'rejected'; reasons: RejectionReasonCode[]; explanation?: string | null },
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const session = parseResearchSession(sessionValue)
+  const eligibility = selectedFeedbackFinalizationEligibility(session, input.status === 'rejected' ? input : undefined)
+  requireThat(eligibility.common.length === 0
+    && (input.status !== 'approved' || eligibility.approval.length === 0)
+    && (input.status !== 'rejected' || eligibility.rejection.length === 0),
+  'Terminal commitment requires an eligible exact predecessor.')
+  const checkpoint = latestSelectedFeedbackCheckpoint(session)
+  requireThat(canonicalJson(checkpoint.artifact) === canonicalJson(expectedArtifact),
+    'Terminal confirmation does not match the current selected checkpoint.')
+  const context = selectedContext(session)
+  const decision: SelectedFeedbackDecision = input.status === 'approved'
+    ? { status: 'approved', artifact: checkpoint.artifact, timestamp }
+    : { status: 'rejected', artifact: checkpoint.artifact, timestamp,
+      reasons: structuredClone(input.reasons),
+      ...(input.explanation === undefined ? {} : { explanation: input.explanation }) }
+  context.selectedReview.decision = decision
+  const details = {
+    feedback_revision: checkpoint.artifact.revision,
+    condition: checkpoint.artifact.condition,
+    generation_run_id: checkpoint.artifact.generation_run_id,
+    artifact: checkpoint.artifact,
+    ...(decision.status === 'rejected' ? { reason_codes: decision.reasons } : {}),
+  }
+  return nextSession(session, {
+    stage: decision.status === 'approved' ? 'approved' : 'feedback_rejected',
+    feedback: context.feedback,
+    events: appendEvent(session, decision.status === 'approved' ? 'feedback_approved' : 'feedback_rejected', timestamp, details),
+  }, timestamp)
 }
 
 export function recordSelectedFeedbackOutcome(
