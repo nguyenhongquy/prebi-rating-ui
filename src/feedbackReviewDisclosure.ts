@@ -144,5 +144,6 @@ export function selectInformedReviewDisclosure(value: ResearchSession) {
     editable_content: structuredClone(draft),
     reference_options: referenceOptions(session),
     evidence_synthesis: displaySynthesis(session, original.output.evidence_synthesis),
+    unselected_original: selectComparisonDisclosure(session).candidates.find(candidate => candidate.label !== review.selection!.label)!,
   }
 }

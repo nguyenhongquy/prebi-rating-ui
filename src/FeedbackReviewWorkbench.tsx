@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EditableFeedbackContent } from './feedbackContracts'
-import { selectedFeedbackFinalizationEligibility, type ResearchSession, type Evaluation, type RejectionReasonCode } from './researchContracts'
+import { latestSelectedFeedbackCheckpoint, selectedFeedbackFinalizationEligibility, type ResearchSession, type Evaluation, type RejectionReasonCode } from './researchContracts'
 import type { createFeedbackReviewWorkflow } from './feedbackReviewWorkflow'
 import type { AnnotatedStudentSegment, ScopedStudentContent } from './studentFeedbackProjection'
 import { canonicalJson } from './ratingValidation'
+import baselineQuestionnaire from '../questionnaires/g1.1/feedback-baseline-1.0.0.json'
+import finalQuestionnaire from '../questionnaires/g1.1/feedback-final-1.0.0.json'
 
 type ReviewWorkflow = ReturnType<typeof createFeedbackReviewWorkflow>
 type ReviewDisclosure = Awaited<ReturnType<ReviewWorkflow['informedReviewDisclosure']>>
@@ -18,6 +20,7 @@ interface FeedbackReviewWorkbenchProps {
   writable: boolean
   consent: boolean
   onClose(): void
+  onEmergencyExport(): void
   onRegisterFlush(callback: () => Promise<void>): void
 }
 
@@ -36,13 +39,30 @@ const reasonOptions: Array<{ code: RejectionReasonCode; label: string }> = [
   { code: 'REVISION_EFFORT', label: 'Zu hoher Überarbeitungsaufwand' },
   { code: 'OTHER', label: 'Sonstiges' },
 ]
+const prerequisiteLabels = {
+  modern_review_required: 'Öffnen Sie eine geeignete Rückmeldungsprüfung.',
+  baseline_required: 'Schließen Sie die Ausgangsbewertung ab.',
+  checkpoint_required: 'Speichern Sie die aktuelle Fassung als Prüfstand.',
+  assessment_outcome_required: 'Wählen Sie ein Ergebnis für die Bewertung.',
+  feedback_outcome_required: 'Wählen Sie ein Ergebnis für die qualitative Rückmeldung.',
+  final_questionnaire_required: 'Reichen Sie den Abschlussfragebogen ein oder überspringen Sie ihn ausdrücklich.',
+  nonblank_feedback_required: 'Für die Freigabe müssen alle Rückmeldungseinträge ausgefüllt sein.',
+  rejection_reasons_required: 'Wählen Sie mindestens einen Ablehnungsgrund.',
+  rejection_explanation_required: 'Begründen Sie die Auswahl „Sonstiges“.',
+} as const
 
 function isResolvedEvaluation(value: Evaluation | undefined): value is Evaluation {
   return Boolean(value && (value.status === 'submitted' || value.status === 'skipped'))
 }
 
-function getQuestionnaireResponses(session: ResearchSession, questionnaireId: 'feedback_baseline' | 'feedback_final') {
-  return session.evaluations.find(item => item.questionnaire_id === questionnaireId)?.responses ?? {}
+function getQuestionnaireEvaluation(session: ResearchSession, questionnaireId: 'feedback_baseline' | 'feedback_final') {
+  const review = session.feedback?.format === 'paired_document_generation' ? session.feedback.review : undefined
+  if (!review?.selection || !review.selected_review) return undefined
+  const artifact = questionnaireId === 'feedback_baseline'
+    ? feedbackReference(session, 0)
+    : latestSelectedFeedbackCheckpoint(session).artifact
+  return session.evaluations.find(item => item.questionnaire_id === questionnaireId
+    && canonicalJson(item.artifact) === canonicalJson(artifact))
 }
 
 function feedbackReference(session: ResearchSession, revision: number): Evaluation['artifact'] {
@@ -68,28 +88,33 @@ export default function FeedbackReviewWorkbench({
   writable,
   consent,
   onClose,
+  onEmergencyExport,
   onRegisterFlush,
 }: FeedbackReviewWorkbenchProps) {
   const [session, setSession] = useState(sessionProp)
   const sessionRef = useRef(sessionProp)
-  sessionRef.current = session
   const revisionRef = useRef(sessionProp.revision)
-  const operationRef = useRef<Promise<ResearchSession | undefined> | null>(null)
+  const operationRef = useRef<Promise<void>>(Promise.resolve())
+  const pendingOperations = useRef(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [disclosureEpoch, setDisclosureEpoch] = useState(0)
   const [comparison, setComparison] = useState<ComparisonDisclosure | null>(null)
   const [baseline, setBaseline] = useState<BaselineDisclosure | null>(null)
   const [informed, setInformed] = useState<ReviewDisclosure | null>(null)
   const [content, setContent] = useState<EditableFeedbackContent | null>(null)
   const contentRef = useRef<EditableFeedbackContent | null>(null)
   const contentDirty = useRef(false)
+  const contentVersion = useRef(0)
   const contentTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [contentMode, setContentMode] = useState<'current' | 'original'>('current')
   const [questionnaireResponses, setQuestionnaireResponses] = useState<EvaluationResponses>({})
   const questionnaireRef = useRef(questionnaireResponses)
   const questionnaireDirty = useRef(false)
+  const questionnaireVersion = useRef(0)
   const questionnaireTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [questionnaireKind, setQuestionnaireKind] = useState<'baseline' | 'final' | null>(null)
+  const questionnaireKindRef = useRef<'baseline' | 'final' | null>(null)
   const [tab, setTab] = useState<'feedback' | 'assessment' | 'synthesis' | 'finalization'>('feedback')
   const [preview, setPreview] = useState<Awaited<ReturnType<ReviewWorkflow['previewFinalization']>> | null>(null)
   const [approvedContent, setApprovedContent] = useState<ScopedStudentContent | null>(null)
@@ -110,18 +135,23 @@ export default function FeedbackReviewWorkbench({
   })
   const pairedDraftRef = useRef(pairedDraft)
   const pairedDirty = useRef(false)
+  const pairedVersion = useRef(0)
   const pairedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flushRef = useRef<() => Promise<void>>(async () => {})
 
   const review = session.feedback?.format === 'paired_document_generation' ? session.feedback.review : undefined
   const selectedReview = review?.selected_review
-  const baselineEvaluation = session.evaluations.find(item => item.questionnaire_id === 'feedback_baseline')
-  const finalEvaluation = session.evaluations.find(item => item.questionnaire_id === 'feedback_final')
+  const baselineEvaluation = getQuestionnaireEvaluation(session, 'feedback_baseline')
+  const finalEvaluation = getQuestionnaireEvaluation(session, 'feedback_final')
+  const questionnaireArtifact = review?.selection && selectedReview
+    ? canonicalJson(latestSelectedFeedbackCheckpoint(session).artifact)
+    : ''
   const finalQuestionnaireLocked = finalEvaluation?.status === 'skipped'
   const baselineResolved = isResolvedEvaluation(baselineEvaluation)
     && Boolean(selectedReview?.baseline_reference
       && canonicalJson(baselineEvaluation.artifact) === canonicalJson(selectedReview.baseline_reference))
   const disabled = !writable || !consent || busy
+  const inputDisabled = !writable || !consent || (workflow.hasPendingRecovery && !busy)
   const isTerminal = session.stage === 'approved' || session.stage === 'feedback_rejected'
   const approvalEligibility = selectedFeedbackFinalizationEligibility(session)
   const rejectionEligibility = selectedFeedbackFinalizationEligibility(session, {
@@ -130,24 +160,20 @@ export default function FeedbackReviewWorkbench({
   })
 
   useEffect(() => {
+    if (pendingOperations.current || workflow.hasPendingRecovery) return
     if (sessionProp.revision < revisionRef.current) return
     setSession(sessionProp)
     sessionRef.current = sessionProp
     revisionRef.current = sessionProp.revision
-  }, [sessionProp])
+  }, [sessionProp, workflow])
 
   useEffect(() => {
-    const responses = baselineResolved
-      ? getQuestionnaireResponses(sessionProp, 'feedback_final')
-      : getQuestionnaireResponses(sessionProp, 'feedback_baseline')
+    const responses = getQuestionnaireEvaluation(session, baselineResolved ? 'feedback_final' : 'feedback_baseline')?.responses ?? {}
     questionnaireRef.current = responses
     setQuestionnaireResponses(responses)
-  }, [sessionProp.session_id, baselineResolved])
+  }, [session.session_id, baselineResolved, questionnaireArtifact])
 
   useEffect(() => {
-    if (contentTimer.current) clearTimeout(contentTimer.current)
-    if (questionnaireTimer.current) clearTimeout(questionnaireTimer.current)
-    if (pairedTimer.current) clearTimeout(pairedTimer.current)
     setComparison(null)
     setBaseline(null)
     setInformed(null)
@@ -162,12 +188,16 @@ export default function FeedbackReviewWorkbench({
           const value = await workflow.informedReviewDisclosure(session.session_id)
           if (!active) return
           setInformed(value)
-          contentRef.current = value.editable_content
-          setContent(value.editable_content)
+          if (!contentDirty.current) {
+            contentRef.current = value.editable_content
+            setContent(value.editable_content)
+          }
         } else if (review.selection) {
-          setBaseline(await workflow.baselineDisclosure(session.session_id))
+          const value = await workflow.baselineDisclosure(session.session_id)
+          if (active) setBaseline(value)
         } else {
-          setComparison(await workflow.comparisonDisclosure(session.session_id))
+          const value = await workflow.comparisonDisclosure(session.session_id)
+          if (active) setComparison(value)
         }
         if (active) setError('')
       } catch (caught) {
@@ -176,7 +206,7 @@ export default function FeedbackReviewWorkbench({
     }
     void load()
     return () => { active = false }
-  }, [session.session_id, session.revision, workflow, review?.selection?.label, baselineResolved, consent, writable])
+  }, [session.session_id, workflow, Boolean(review), review?.selection?.label, baselineResolved, consent, writable, disclosureEpoch])
 
   useEffect(() => {
     if (session.stage !== 'approved') return
@@ -195,43 +225,45 @@ export default function FeedbackReviewWorkbench({
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (contentDirty.current || questionnaireDirty.current || pairedDirty.current) {
+      if (contentDirty.current || questionnaireDirty.current || pairedDirty.current
+        || pendingOperations.current > 0 || workflow.hasPendingRecovery) {
         event.preventDefault()
         event.returnValue = ''
       }
     }
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
-  }, [])
+  }, [workflow])
 
   async function transition(
     action: (revision: number) => Promise<ResearchSession>,
   ): Promise<ResearchSession | undefined> {
-    if (operationRef.current) {
-      await operationRef.current
-    }
+    pendingOperations.current++
     setBusy(true)
-    setError('')
-    const operation = (async () => {
-      const next = await action(revisionRef.current)
-      revisionRef.current = next.revision
-      sessionRef.current = next
-      setSession(next)
-      return next
-    })()
-    operationRef.current = operation
+    const operation = operationRef.current.then(async () => {
+      setError('')
+      try {
+        const next = await action(revisionRef.current)
+        revisionRef.current = next.revision
+        sessionRef.current = next
+        setSession(next)
+        return next
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'Die Änderung konnte nicht gespeichert werden.')
+        return undefined
+      }
+    })
+    operationRef.current = operation.then(() => {})
     try {
       return await operation
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Die Änderung konnte nicht gespeichert werden.')
-      return undefined
     } finally {
-      operationRef.current = null
-      setBusy(false)
+      pendingOperations.current--
+      if (!pendingOperations.current) setBusy(false)
     }
   }
 
   async function retryExactCandidate() {
+    await operationRef.current
     setBusy(true)
     setError('')
     try {
@@ -240,6 +272,7 @@ export default function FeedbackReviewWorkbench({
         revisionRef.current = recovered.revision
         sessionRef.current = recovered
         setSession(recovered)
+        setDisclosureEpoch(value => value + 1)
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Die exakte Änderung konnte nicht wiederhergestellt werden.')
@@ -253,10 +286,13 @@ export default function FeedbackReviewWorkbench({
     if (!pairedDirty.current && review.paired_evaluation?.status === 'draft') return true
     if (!pairedDirty.current && review.paired_evaluation?.status !== 'draft') return true
     if (pairedTimer.current) clearTimeout(pairedTimer.current)
+    const version = pairedVersion.current
+    const draft = structuredClone(pairedDraftRef.current)
     const next = await transition(revision =>
-      workflow.updatePairedDraft(session.session_id, revision, pairedDraftRef.current))
+      workflow.updatePairedDraft(session.session_id, revision, draft))
     if (!next) return false
-    pairedDirty.current = false
+    if (version === pairedVersion.current) pairedDirty.current = false
+    if (pairedDirty.current) return persistPairedDraft()
     return true
   }
 
@@ -269,10 +305,13 @@ export default function FeedbackReviewWorkbench({
       return true
     }
     if (contentTimer.current) clearTimeout(contentTimer.current)
+    const version = contentVersion.current
+    const draft = structuredClone(contentRef.current)
     const next = await transition(revision =>
-      workflow.updateSelectedDraft(session.session_id, revision, contentRef.current!))
+      workflow.updateSelectedDraft(session.session_id, revision, draft))
     if (!next) return false
-    contentDirty.current = false
+    if (version === contentVersion.current) contentDirty.current = false
+    if (contentDirty.current) return persistContent(checkpoint)
     if (checkpoint) {
       const saved = await transition(revision => workflow.checkpoint(session.session_id, revision, 'field_blur'))
       if (!saved) return false
@@ -280,8 +319,19 @@ export default function FeedbackReviewWorkbench({
     return true
   }
 
-  async function persistQuestionnaire(kind: 'baseline' | 'final', status: 'draft' | 'submitted' | 'skipped') {
-    if (kind === 'final' && !(await persistContent(true))) return false
+  async function persistQuestionnaire(kind: 'baseline' | 'final', status: 'draft' | 'submitted' | 'skipped', synchronizeContent = true) {
+    if (kind === 'final' && synchronizeContent) {
+      const previousArtifact = canonicalJson(latestSelectedFeedbackCheckpoint(sessionRef.current).artifact)
+      if (questionnaireDirty.current && !(await persistQuestionnaire(kind, 'draft', false))) return false
+      if (!(await persistContent(true))) return false
+      if (previousArtifact !== canonicalJson(latestSelectedFeedbackCheckpoint(sessionRef.current).artifact)) {
+        const responses = getQuestionnaireEvaluation(sessionRef.current, 'feedback_final')?.responses ?? {}
+        questionnaireRef.current = responses
+        setQuestionnaireResponses(responses)
+        setError('Die Fassung wurde geändert. Prüfen Sie den Abschlussfragebogen für den neuen Prüfstand erneut.')
+        return false
+      }
+    }
     const current = sessionRef.current
     const revision = kind === 'baseline' ? 0 : (current.feedback?.format === 'paired_document_generation'
       ? current.feedback.review?.selected_review?.revisions.at(-1)?.revision ?? 0 : 0)
@@ -295,6 +345,7 @@ export default function FeedbackReviewWorkbench({
     const eventStatus = kind === 'final' && previous?.status === 'submitted' && status !== 'skipped'
       ? 'updated' as const
       : status
+    const version = questionnaireVersion.current
     const evaluation: Evaluation = {
       questionnaire_id: kind === 'baseline' ? 'feedback_baseline' : 'feedback_final',
       questionnaire_version: '1.0.0',
@@ -311,22 +362,29 @@ export default function FeedbackReviewWorkbench({
       eventStatus,
     ))
     if (!next) return false
-    questionnaireDirty.current = false
-    setQuestionnaireKind(null)
+    if (version === questionnaireVersion.current) {
+      questionnaireDirty.current = false
+      questionnaireKindRef.current = null
+      setQuestionnaireKind(null)
+    }
     return true
   }
 
   async function flushForNavigation() {
+    await operationRef.current
     if (workflow.hasPendingRecovery) {
       throw new Error('Eine exakte Änderung wartet auf Wiederherstellung. Stellen Sie sie vor dem Verlassen zuerst wieder her.')
     }
     if (pairedDirty.current && !(await persistPairedDraft())) throw new Error('Der Vergleichsentwurf konnte nicht sicher gespeichert werden.')
     if (questionnaireTimer.current) clearTimeout(questionnaireTimer.current)
-    if (questionnaireDirty.current && questionnaireKind) {
-      const saved = await persistQuestionnaire(questionnaireKind, 'draft')
+    while (questionnaireDirty.current && questionnaireKindRef.current) {
+      const saved = await persistQuestionnaire(questionnaireKindRef.current, 'draft', false)
       if (!saved) throw new Error('Der Fragebogenentwurf konnte nicht sicher gespeichert werden.')
     }
-    if (contentDirty.current && !(await persistContent(true))) {
+    const current = sessionRef.current
+    const currentReview = current.feedback?.format === 'paired_document_generation'
+      ? current.feedback.review?.selected_review : undefined
+    if (current.stage === 'feedback_review' && currentReview?.baseline_reference && !(await persistContent(true))) {
       throw new Error('Die Rückmeldung konnte vor dem Verlassen nicht sicher gespeichert werden.')
     }
   }
@@ -343,6 +401,7 @@ export default function FeedbackReviewWorkbench({
     pairedDraftRef.current = next
     setPairedDraft(next)
     pairedDirty.current = true
+    pairedVersion.current++
     if (pairedTimer.current) clearTimeout(pairedTimer.current)
     pairedTimer.current = setTimeout(() => { void persistPairedDraft() }, 500)
   }
@@ -351,6 +410,7 @@ export default function FeedbackReviewWorkbench({
     contentRef.current = next
     setContent(next)
     contentDirty.current = true
+    contentVersion.current++
     if (contentTimer.current) clearTimeout(contentTimer.current)
     contentTimer.current = setTimeout(() => { void persistContent(checkpoint) }, 500)
   }
@@ -359,8 +419,10 @@ export default function FeedbackReviewWorkbench({
     const next = update(questionnaireRef.current)
     questionnaireRef.current = next
     setQuestionnaireResponses(next)
+    questionnaireKindRef.current = kind
     setQuestionnaireKind(kind)
     questionnaireDirty.current = true
+    questionnaireVersion.current++
     if (questionnaireTimer.current) clearTimeout(questionnaireTimer.current)
     questionnaireTimer.current = setTimeout(() => {
       if (questionnaireDirty.current) void persistQuestionnaire(kind, 'draft')
@@ -487,10 +549,8 @@ export default function FeedbackReviewWorkbench({
     }
   }
 
-  const baselineQuestion = getQuestionnaireResponses(session, 'feedback_baseline')
-
-  const renderSegments = (segments: AnnotatedStudentSegment[]) => <div className="feedback-review-segments" aria-label="Annotierte Reflexion">
-    {segments.map(segment => <article id={`feedback-review-${segment.display_id}`} key={segment.display_id} className="feedback-review-segment">
+  const renderSegments = (segments: AnnotatedStudentSegment[], context: 'lecturer' | 'preview' = 'lecturer') => <div className="feedback-review-segments" aria-label="Annotierte Reflexion">
+    {segments.map(segment => <article id={`feedback-review-${context}-${segment.display_id}`} tabIndex={-1} key={segment.display_id} className="feedback-review-segment">
       <header>
         <strong>{segment.display_id}</strong>
         <span>{segment.scope === 'in_scope' ? 'Im Fokus' : segment.scope === 'out_of_scope' ? 'Außerhalb des Fokus' : 'Fokus ungewiss'}</span>
@@ -502,21 +562,25 @@ export default function FeedbackReviewWorkbench({
     </article>)}
   </div>
 
-  const renderReferences = (references: string[]) => references.length > 0
+  const renderReferences = (references: string[], context: 'lecturer' | 'preview' = 'lecturer') => references.length > 0
     ? <span className="feedback-review-references">Belege:{' '}
       {references.map(reference => <button
         type="button"
         key={reference}
-        onClick={() => document.getElementById(`feedback-review-${reference}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+        onClick={() => {
+          const target = document.getElementById(`feedback-review-${context}-${reference}`)
+          target?.focus({ preventScroll: true })
+          target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        }}
       >{reference}</button>)}
     </span>
     : <span>Keine Quellenverweise</span>
 
-  const renderSection = (section: { category: string; items: Array<{ message: string; references: string[] }> }) => <section key={section.category}>
+  const renderSection = (section: { category: string; items: Array<{ message: string; references: string[] }> }, context: 'lecturer' | 'preview' = 'lecturer') => <section key={section.category}>
     <h4>{categoryLabels[section.category as FeedbackCategory] ?? section.category}</h4>
     {section.items.length
       ? <ul>{section.items.map((item, index) => <li key={`${section.category}-${index}`}>
-        <p>{item.message}</p>{renderReferences(item.references)}
+        <p>{item.message}</p>{renderReferences(item.references, context)}
       </li>)}</ul>
       : <p>Keine Einträge.</p>}
   </section>
@@ -525,7 +589,15 @@ export default function FeedbackReviewWorkbench({
     return <section className="feedback-review-workbench" aria-labelledby="feedback-review-title">
       <h2 id="feedback-review-title">Rückmeldungen prüfen</h2>
       <p role="status">{!writable ? 'Der Arbeitsbereich ist schreibgeschützt. Aktivieren Sie die Bearbeitung, bevor Sie Inhalte öffnen.' : 'Erteilen Sie die Sitzungseinwilligung, bevor Sie Rückmeldungen offenlegen.'}</p>
-      <button type="button" onClick={onClose}>Zurück zur Generierung</button>
+      <button type="button" onClick={async () => {
+        try {
+          await flushForNavigation()
+          onClose()
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : 'Der Entwurf konnte nicht gespeichert werden.')
+        }
+      }}>Zurück zur Generierung</button>
+      {error && <p role="alert">{error}</p>}
     </section>
   }
 
@@ -549,6 +621,10 @@ export default function FeedbackReviewWorkbench({
       {workflow.hasPendingRecovery && <button type="button" disabled={busy} onClick={() => void retryExactCandidate()}>
         Exakte nicht gespeicherte Änderung wiederherstellen
       </button>}
+      {workflow.hasPendingRecovery && <>
+        <p>Der Notexport enthält den letzten wiederherstellbaren Arbeitsstand; noch nicht gespeicherte Eingaben bleiben in dieser Ansicht.</p>
+        <button type="button" disabled={busy} onClick={onEmergencyExport}>Notexport herunterladen</button>
+      </>}
     </div>}
     {busy && <p role="status" aria-live="polite">Änderung wird dauerhaft gespeichert …</p>}
     {!review && <div className="feedback-review-step">
@@ -563,13 +639,14 @@ export default function FeedbackReviewWorkbench({
         <li aria-current={review.paired_evaluation?.status ? 'step' : undefined}>Verblindeter Vergleich</li>
         <li>Ursprüngliche Rückmeldung</li><li>Informierte Prüfung</li><li>Freigabe</li>
       </ol>
+      {comparison && <aside className="feedback-review-reference-panel"><h4>Reflexion</h4>{renderSegments(comparison.reflection_segments)}</aside>}
       {review.paired_evaluation?.status === 'submitted' || review.paired_evaluation?.status === 'skipped'
         ? <section>
           <h3>Vergleichsbewertung abgeschlossen</h3>
           <p>Keine Kandidatenpräferenz wird vorausgewählt. Wählen Sie ausdrücklich genau eine Rückmeldung für die anschließende Prüfung.</p>
           {comparison?.candidates.map(candidate => <article className="feedback-review-candidate" key={candidate.label}>
             <h4>Kandidat {candidate.label}</h4>
-            {candidate.qualitative_feedback.map(renderSection)}
+            {candidate.qualitative_feedback.map(section => renderSection(section))}
             <button type="button" disabled={disabled} onClick={() => void chooseCandidate(candidate.label)}>Kandidat {candidate.label} auswählen</button>
           </article>)}
           {!comparison && <p role="status">Die verblindeten Kandidaten werden aus dem dauerhaft gespeicherten Stand geladen.</p>}
@@ -578,15 +655,14 @@ export default function FeedbackReviewWorkbench({
           <h3>Verblindeter Vergleich</h3>
           <p>Bewerten Sie beide Rückmeldungen unabhängig voneinander. Die Zuordnung und technische Herkunft bleiben verborgen.</p>
           {comparison ? <>
-            <h4>Reflexion</h4>{renderSegments(comparison.reflection_segments)}
             <div className="feedback-review-candidates">
               {comparison.candidates.map(candidate => <article className="feedback-review-candidate" key={candidate.label}>
                 <h4>Kandidat {candidate.label}</h4>
-                {candidate.qualitative_feedback.map(renderSection)}
+                {candidate.qualitative_feedback.map(section => renderSection(section))}
                 <label>Freigabebereitschaft
                   <select
                     value={pairedDraft.release_readiness[candidate.label] ?? ''}
-                    disabled={disabled}
+                    disabled={inputDisabled}
                     onChange={event => setPairedField(value => ({
                       ...value,
                       release_readiness: { ...value.release_readiness, [candidate.label]: event.target.value as 'ready' | 'edit' | 'reject' },
@@ -597,7 +673,7 @@ export default function FeedbackReviewWorkbench({
                   </select>
                 </label>
                 <label>Kommentar zu Kandidat {candidate.label}
-                  <textarea maxLength={5000} value={pairedDraft.comments[candidate.label] ?? ''} disabled={disabled}
+                  <textarea maxLength={5000} value={pairedDraft.comments[candidate.label] ?? ''} disabled={inputDisabled}
                     onChange={event => setPairedField(value => ({ ...value, comments: { ...value.comments, [candidate.label]: event.target.value } }))} />
                 </label>
               </article>)}
@@ -606,13 +682,13 @@ export default function FeedbackReviewWorkbench({
               <legend>Welche Rückmeldung bevorzugen Sie?</legend>
               {(['A', 'B', 'tie'] as const).map(value => <label className="feedback-review-choice" key={value}>
                 <input type="radio" name="feedback-preference" value={value}
-                  checked={pairedDraft.preference === value} disabled={disabled}
+                  checked={pairedDraft.preference === value} disabled={inputDisabled}
                   onChange={() => setPairedField(previous => ({ ...previous, preference: value }))} />
                 {value === 'tie' ? 'Keine Präferenz / gleichwertig' : `Kandidat ${value}`}
               </label>)}
             </fieldset>
             <label>Allgemeiner Kommentar
-              <textarea maxLength={5000} value={pairedDraft.comments.general ?? ''} disabled={disabled}
+              <textarea maxLength={5000} value={pairedDraft.comments.general ?? ''} disabled={inputDisabled}
                 onChange={event => setPairedField(value => ({ ...value, comments: { ...value.comments, general: event.target.value } }))} />
             </label>
             <div className="feedback-review-actions">
@@ -636,7 +712,10 @@ export default function FeedbackReviewWorkbench({
             ['synthesis', 'Evidenzsynthese'],
             ['finalization', 'Vorschau und Abschluss'],
           ] as const).map(([value, label]) => <button type="button" key={value} role="tab"
-            aria-selected={tab === value} onClick={() => setTab(value)}>{label}</button>)}
+            aria-selected={tab === value} disabled={disabled} onClick={() => {
+              void flushForNavigation().then(() => setTab(value))
+                .catch(caught => setError(caught instanceof Error ? caught.message : 'Der Entwurf konnte nicht sicher gespeichert werden.'))
+            }}>{label}</button>)}
         </div>
         <div className="feedback-review-layout">
         <aside className="feedback-review-reference-panel">
@@ -664,7 +743,7 @@ export default function FeedbackReviewWorkbench({
                   <h4>{categoryLabels[category]}</h4>
                   {items.map((item, index) => <div className="feedback-review-item" key={`${category}-${index}`}>
                     <label>{categoryLabels[category]} {index + 1}
-                      <textarea value={item.message} disabled={disabled}
+                      <textarea value={item.message} disabled={inputDisabled}
                         onChange={event => changeContent({
                           ...content,
                           feedback: { ...content.feedback, [category]: updateItem(items, index, current => ({ ...current, message: event.target.value })) },
@@ -716,6 +795,7 @@ export default function FeedbackReviewWorkbench({
                           }} />
                         {option.display_id}
                       </label>)}
+                      {renderReferences(informed.reference_options.filter(option => item.evidence_segment_ids?.includes(option.reference_id)).map(option => option.display_id))}
                     </fieldset>
                   </div>)}
                   <button type="button" disabled={disabled} onClick={() => changeContent({
@@ -725,11 +805,17 @@ export default function FeedbackReviewWorkbench({
                 </section>
               })}
               <button type="button" disabled={disabled} onClick={() => setContentMode('original')}>Original und aktuelle Fassung vergleichen</button>
-              <button type="button" disabled={disabled} onClick={() => void resetComponent('feedback')}>Qualitative Rückmeldung auf Original zurücksetzen</button>
+              {canonicalJson(content.feedback) !== canonicalJson(informed.original_content.feedback)
+                && <button type="button" disabled={disabled} onClick={() => void resetComponent('feedback')}>Qualitative Rückmeldung auf Original zurücksetzen</button>}
+              <details><summary>Nicht ausgewähltes Original ansehen</summary>
+                <p>Kandidat {informed.unselected_original.label} (schreibgeschützt)</p>
+                {informed.unselected_original.qualitative_feedback.map(section => renderSection(section))}
+              </details>
             </>}
           </>}
           {tab === 'assessment' && content && <>
             <h3>Assessment</h3>
+            <p>Für diesen Arbeitsbereich liegt kein überprüfbarer Bewertungsleitfaden mit Rubrikankern vor.</p>
             {contentMode === 'original' ? <>
               <p>Unverändertes Original (schreibgeschützt)</p>
               {informed.original_content.assessment.component_assessments.map(item => <article key={item.dimension_id}>
@@ -742,7 +828,7 @@ export default function FeedbackReviewWorkbench({
               {content.assessment.component_assessments.map((item, index) => <fieldset key={item.dimension_id}>
                 <legend>{dimensionLabels[item.dimension_id]}</legend>
                 <label>Band (0 bis 3 in halben Schritten)
-                  <input type="number" min={0} max={3} step={0.5} value={item.band} disabled={disabled}
+                  <input type="number" min={0} max={3} step={0.5} value={item.band} disabled={inputDisabled}
                     onChange={event => {
                       const band = Number(event.target.value)
                       if (Number.isFinite(band) && band >= 0 && band <= 3 && Number.isInteger(band * 2)) {
@@ -754,12 +840,12 @@ export default function FeedbackReviewWorkbench({
                   .find(original => original.dimension_id === item.dimension_id)?.band
                   && <p role="status">Die Bewertungsstufe wurde geändert. Prüfen Sie bitte, ob Begründung, Zwischenwert-Erklärung und Belegstellen weiterhin passen.</p>}
                 <label>Begründung
-                  <textarea value={item.justification} disabled={disabled}
+                  <textarea value={item.justification} disabled={inputDisabled}
                     onChange={event => changeContent({ ...content, assessment: { component_assessments: updateItem(content.assessment.component_assessments, index, current => ({ ...current, justification: event.target.value })) } })}
                     onBlur={() => void persistContent(true)} />
                 </label>
                 <label>Erklärung des Zwischenwerts
-                  <textarea value={item.intermediate_score_explanation ?? ''} disabled={disabled}
+                  <textarea value={item.intermediate_score_explanation ?? ''} disabled={inputDisabled}
                     onChange={event => changeContent({ ...content, assessment: { component_assessments: updateItem(content.assessment.component_assessments, index, current => ({ ...current, intermediate_score_explanation: event.target.value })) } })}
                     onBlur={() => void persistContent(true)} />
                 </label>
@@ -774,10 +860,12 @@ export default function FeedbackReviewWorkbench({
                       }} />
                     {option.display_id}
                   </label>)}
+                  {renderReferences(informed.reference_options.filter(option => item.evidence_segment_ids.includes(option.reference_id)).map(option => option.display_id))}
                 </fieldset>
               </fieldset>)}
               <button type="button" disabled={disabled} onClick={() => setContentMode('original')}>Original und aktuelle Fassung vergleichen</button>
-              <button type="button" disabled={disabled} onClick={() => void resetComponent('assessment')}>Assessment auf Original zurücksetzen</button>
+              {canonicalJson(content.assessment) !== canonicalJson(informed.original_content.assessment)
+                && <button type="button" disabled={disabled} onClick={() => void resetComponent('assessment')}>Assessment auf Original zurücksetzen</button>}
             </>}
           </>}
           {tab === 'synthesis' && <section>
@@ -805,20 +893,20 @@ export default function FeedbackReviewWorkbench({
           {tab === 'finalization' && content && <section>
             <h3>Abschließende Frage und Freigabe</h3>
             <p>Die Vorschau enthält den vollständigen annotierten Reflexionstext und alle aktuellen qualitativen Rückmeldungen mit den auflösbaren Belegstellen.</p>
-            <label>Gesamtqualität der aktuellen Rückmeldung (optional)
-            <select value={questionnaireResponses.overall_quality ?? ''} disabled={disabled || finalQuestionnaireLocked}
+            <label>{finalQuestionnaire.items[0].label}
+            <select value={questionnaireResponses.overall_quality ?? ''} disabled={inputDisabled || finalQuestionnaireLocked}
                 onChange={event => changeQuestionnaire('final', value => ({ ...value, overall_quality: event.target.value ? Number(event.target.value) : null }))}>
-                <option value="">Nicht beantwortet</option>{[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
+                <option value="">Nicht beantwortet</option>{Object.entries(finalQuestionnaire.items[0].scale!.labels).map(([value, label]) => <option key={value} value={value}>{value} – {label}</option>)}
               </select>
             </label>
-            <label>Zufriedenheit mit der abschließenden Rückmeldung (optional)
-              <select value={questionnaireResponses.satisfaction ?? ''} disabled={disabled || finalQuestionnaireLocked}
+            <label>{finalQuestionnaire.items[1].label}
+              <select value={questionnaireResponses.satisfaction ?? ''} disabled={inputDisabled || finalQuestionnaireLocked}
                 onChange={event => changeQuestionnaire('final', value => ({ ...value, satisfaction: event.target.value ? Number(event.target.value) : null }))}>
-                <option value="">Nicht beantwortet</option>{[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
+                <option value="">Nicht beantwortet</option>{Object.entries(finalQuestionnaire.items[1].scale!.labels).map(([value, label]) => <option key={value} value={value}>{value} – {label}</option>)}
               </select>
             </label>
-            <label>Optionaler Kommentar
-              <textarea maxLength={5000} value={questionnaireResponses.comment ?? ''} disabled={disabled || finalQuestionnaireLocked}
+            <label>{finalQuestionnaire.items[2].label}
+              <textarea maxLength={5000} value={questionnaireResponses.comment ?? ''} disabled={inputDisabled || finalQuestionnaireLocked}
                 onChange={event => changeQuestionnaire('final', value => ({ ...value, comment: event.target.value }))} />
             </label>
             <div className="feedback-review-actions">
@@ -835,7 +923,7 @@ export default function FeedbackReviewWorkbench({
                 {(['agree', 'time_constraint', 'other'] as const).map(value => <label className="feedback-review-choice" key={value}>
                   <input type="radio" name={`outcome-${kind}`} checked={existing?.outcome === value} disabled={disabled}
                     onChange={() => void saveOutcome(kind, value, existing?.explanation)} />
-                  {value === 'agree' ? 'Einverstanden' : value === 'time_constraint' ? 'Zeitliche Einschränkung' : 'Sonstiger Grund'}
+                  {value === 'agree' ? 'Ich stimme der aktuellen Fassung zu.' : value === 'time_constraint' ? 'Aus Zeitgründen nicht weiter geprüft oder überarbeitet.' : 'Aus anderen Gründen nicht weiter geprüft oder überarbeitet.'}
                 </label>)}
                 <label>Begründung (optional)
                   <textarea maxLength={5000} defaultValue={existing?.explanation ?? ''} disabled={disabled}
@@ -846,11 +934,11 @@ export default function FeedbackReviewWorkbench({
             {preview && <section className="feedback-review-preview">
               <h4>Exakte student-facing Vorschau</h4>
               {preview.content.scope === 'annotated_reflection_and_feedback' && <>
-                {renderSegments(preview.content.segments)}
+                {renderSegments(preview.content.segments, 'preview')}
                 {preview.content.sections.map(section => renderSection({
                   category: section.category,
                   items: section.items,
-                }))}
+                }, 'preview'))}
               </>}
             </section>}
             <fieldset>
@@ -871,6 +959,17 @@ export default function FeedbackReviewWorkbench({
               <button type="button" disabled={disabled || !preview || rejectionEligibility.common.length > 0 || rejectionEligibility.rejection.length > 0}
                 onClick={() => void commitTerminal('rejected')}>Rückmeldung mit Begründung ablehnen</button>
             </div>
+            {(!preview || approvalEligibility.common.length > 0 || approvalEligibility.approval.length > 0) && <div role="status">
+              <p>Für die Freigabe noch erforderlich:</p>
+              <ul>
+                {!preview && <li>Öffnen und prüfen Sie die exakte Vorschau.</li>}
+                {[...approvalEligibility.common, ...approvalEligibility.approval].map(item => <li key={item}>{prerequisiteLabels[item]}</li>)}
+              </ul>
+            </div>}
+            {rejectionEligibility.rejection.length > 0 && <div role="status">
+              <p>Für die Ablehnung noch erforderlich:</p>
+              <ul>{rejectionEligibility.rejection.map(item => <li key={item}>{prerequisiteLabels[item]}</li>)}</ul>
+            </div>}
           </section>}
         </div>
         </div>
@@ -883,34 +982,35 @@ export default function FeedbackReviewWorkbench({
       <h3>Ausgangsbewertung der ausgewählten Originalfassung</h3>
       <p>Ausgewählter Kandidat {baseline?.display_label ?? review.selection.label}. Diese Ausgangsbewertung ist optional und nach Einreichung unveränderlich.</p>
       {baseline ? <>
-        <h4>Ursprüngliche Rückmeldung</h4>
-        {baseline.qualitative_feedback.map(renderSection)}
-        <h4>Reflexion</h4>{renderSegments(baseline.reflection_segments)}
+        <div className="feedback-review-layout">
+          <aside className="feedback-review-reference-panel"><h4>Reflexion</h4>{renderSegments(baseline.reflection_segments)}</aside>
+          <section><h4>Ursprüngliche Rückmeldung</h4>{baseline.qualitative_feedback.map(section => renderSection(section))}</section>
+        </div>
       </> : <p role="status">Die ausgewählte Originalfassung wird geladen.</p>}
-      <label>Wie beurteilen Sie die Qualität der ursprünglich generierten Rückmeldung insgesamt? (optional)
-        <select value={questionnaireResponses.overall_quality ?? baselineQuestion.overall_quality ?? ''} disabled={disabled}
+      <label>{baselineQuestionnaire.items[0].label}
+        <select value={questionnaireResponses.overall_quality ?? ''} disabled={inputDisabled || !baseline}
           onChange={event => changeQuestionnaire('baseline', value => ({ ...value, overall_quality: event.target.value ? Number(event.target.value) : null }))}>
-          <option value="">Nicht beantwortet</option>{[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value}</option>)}
+          <option value="">Nicht beantwortet</option>{Object.entries(baselineQuestionnaire.items[0].scale!.labels).map(([value, label]) => <option key={value} value={value}>{value} – {label}</option>)}
         </select>
       </label>
-      <label>Optionaler Kommentar
-        <textarea maxLength={5000} value={questionnaireResponses.comment ?? baselineQuestion.comment ?? ''} disabled={disabled}
+      <label>{baselineQuestionnaire.items[1].label}
+        <textarea maxLength={5000} value={questionnaireResponses.comment ?? ''} disabled={inputDisabled || !baseline}
           onChange={event => changeQuestionnaire('baseline', value => ({ ...value, comment: event.target.value }))} />
       </label>
       <div className="feedback-review-actions">
-        <button type="button" disabled={disabled} onClick={() => void persistQuestionnaire('baseline', 'draft')}>Ausgangsbewertung als Entwurf speichern</button>
-        <button type="button" disabled={disabled} onClick={() => void resolveBaseline('submitted')}>Ausgangsbewertung einreichen</button>
-        <button type="button" disabled={disabled} onClick={() => void resolveBaseline('skipped')}>Ausgangsbewertung ausdrücklich überspringen</button>
+        <button type="button" disabled={disabled || !baseline} onClick={() => void persistQuestionnaire('baseline', 'draft')}>Ausgangsbewertung als Entwurf speichern</button>
+        <button type="button" disabled={disabled || !baseline} onClick={() => void resolveBaseline('submitted')}>Ausgangsbewertung einreichen</button>
+        <button type="button" disabled={disabled || !baseline} onClick={() => void resolveBaseline('skipped')}>Ausgangsbewertung ausdrücklich überspringen</button>
       </div>
     </div>}
     {isTerminal && <div className="feedback-review-step" role="status">
       <h3>{session.stage === 'approved' ? 'Rückmeldung freigegeben' : 'Rückmeldung abgelehnt'}</h3>
       {session.stage === 'approved'
         ? <>{approvedContent?.scope === 'annotated_reflection_and_feedback'
-          ? <>{renderSegments(approvedContent.segments)}{approvedContent.sections.map(section => renderSection({
+          ? <>{renderSegments(approvedContent.segments, 'preview')}{approvedContent.sections.map(section => renderSection({
             category: section.category,
             items: section.items,
-          }))}</>
+          }, 'preview'))}</>
           : approvedContent?.scope === 'feedback_only'
             ? approvedContent.sections.map(section => <section key={section.category}>
               <h4>{categoryLabels[section.category]}</h4>

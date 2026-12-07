@@ -62,6 +62,33 @@ test('WP6-T01: blinded projection keeps every annotation while excluding interna
   assert.equal(serialized.includes('"segment_id"'), false)
 })
 
+test('WP6-CR-R06: unselected original is disclosed only after baseline resolution', () => {
+  const pair = confirmPair(createConfirmedSession({ text: 'Synthetic reflection.' }))
+  const assigned = contracts.initializeFeedbackReview(pair, now, () => 0)
+  const selected = contracts.selectFeedbackCandidate(contracts.skipPairedFeedbackEvaluation(assigned, now), 'A', now)
+  assert.throws(() => disclosure.selectInformedReviewDisclosure(selected), /exactly resolved/)
+  const selection = selected.feedback.review.selection
+  const resolved = contracts.recordEvaluation(selected, {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'skipped',
+    artifact: {
+      type: 'feedback',
+      condition: selection.condition,
+      generation_run_id: selection.generation_run_id,
+      revision: 0,
+    },
+    timestamp: now,
+  }, now, 'skipped')
+  const unselected = disclosure.selectInformedReviewDisclosure(resolved).unselected_original
+  assert.deepEqual(unselected, disclosure.selectComparisonDisclosure(resolved).candidates[1])
+  assert.equal(unselected.label, 'B')
+  const serialized = JSON.stringify(unselected)
+  assert.equal(serialized.includes('provenance'), false)
+  assert.equal(serialized.includes('display_order'), false)
+  assert.equal(serialized.includes(resolved.feedback.conditions['G1.1'].original.provenance.run_id), false)
+})
+
 test('WP6-T02: component reset is durable, scoped, and creates a meaningful checkpoint', async () => {
   const session = selectedSession()
   const content = contracts.currentSelectedFeedbackDraft(session)

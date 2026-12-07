@@ -144,6 +144,7 @@
 .feedback-review-candidates, .feedback-review-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .8rem; align-items: start; }
 .feedback-review-candidate, .feedback-review-editor, .feedback-review-reference-panel, .feedback-review-preview { min-width: 0; padding: .75rem; border: 1px solid #c8d1da; border-radius: .4rem; background: #fff; }
 .feedback-review-segment { margin: .6rem 0; padding: .65rem; border: 1px solid #c8d1da; border-radius: .35rem; background: #f2f4f7; scroll-margin: 1rem; }
+.feedback-review-segment:focus { outline: 3px solid #244b6b; outline-offset: 2px; }
 .feedback-review-segment > header { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; }
 .feedback-review-segment > header span { padding: .1rem .35rem; border: 1px solid #9aa8b5; border-radius: .25rem; font-size: .82rem; }
 .feedback-review-segment > p { white-space: pre-wrap; overflow-wrap: anywhere; }

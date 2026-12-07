@@ -503,7 +503,7 @@ export default function G11Workbench() {
         throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
       }
     }
-    if (destination.kind === 'export' || destination.kind === 'emergency-export') {
+    if (destination.kind === 'export') {
       await reviewFlush.current()
     }
     if (destination.kind === 'route') {
@@ -1539,6 +1539,7 @@ export default function G11Workbench() {
                       writable={writable}
                       consent={consent}
                       onClose={() => setReviewWorkbenchOpen(false)}
+                      onEmergencyExport={() => requestDestination({ kind: 'emergency-export' })}
                       onRegisterFlush={registerReviewFlush}
                     />
                   </>
