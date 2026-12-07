@@ -429,10 +429,8 @@ test('CR-R30: repeated baseline and final drafts persist through workspace save,
   await workspace.save(finalDraft1)
   await workspace.save(finalDraft2)
   const exported = await workspace.exportWorkspace()
-  assert.deepEqual(exported.sessions.map(session => session.events), [
-    baselineDraft2.events,
-    finalDraft2.events,
-  ])
+  assert.deepEqual(exported.sessions.find(session => session.session_id === baselineSession.session_id).events, baselineDraft2.events)
+  assert.deepEqual(exported.sessions.find(session => session.session_id === finalSession.session_id).events, finalDraft2.events)
   await workspace.releaseEditing()
   entries.clear()
 
@@ -447,6 +445,76 @@ test('CR-R30: repeated baseline and final drafts persist through workspace save,
   assert.deepEqual(restoredFinal.evaluations, finalDraft2.evaluations)
   assert.deepEqual(restoredBaseline.events, baselineDraft2.events)
   assert.deepEqual(restoredFinal.events, finalDraft2.events)
+})
+
+test('WP2-T22–T24: draft and checkpoint survive persistence failure, exact retry, export and restore', async () => {
+  const workspace = await newWorkspace('synthetic-lecturer')
+  const initial = createModernReviewSession()
+  await workspace.save(initial)
+  const draft = contracts.currentSelectedFeedbackDraft(initial)
+  draft.assessment.component_assessments[0].justification = 'Pending WP2 edit'
+  const edited = contracts.updateSelectedFeedbackDraft(initial, draft, now)
+  workspace.markUnsaved(edited.session_id, edited)
+  await workspace.persistenceBarrier(edited)
+  assert.deepEqual((await workspace.load(edited.session_id)).feedback.review.selected_review.draft, draft)
+
+  const checkpoint = contracts.checkpointSelectedFeedback(edited, 'field_blur', now)
+  workspace.markUnsaved(checkpoint.session_id, checkpoint)
+  writeFailure = new Error('Synthetic WP2 checkpoint write failure')
+  await assert.rejects(workspace.save(checkpoint), /Synthetic WP2 checkpoint write failure/)
+  assert.equal(workspace.persistenceState(checkpoint.session_id), 'failed')
+  const emergency = await workspace.exportWorkspace([], true)
+  assert.deepEqual(emergency.sessions.find(session => session.session_id === checkpoint.session_id), checkpoint)
+  writeFailure = null
+  await workspace.retry(checkpoint.session_id)
+  const persisted = await workspace.load(checkpoint.session_id)
+  assert.deepEqual(persisted, checkpoint)
+  assert.equal(persisted.feedback.review.selected_review.revisions.length, 1)
+  assert.equal(persisted.events.filter(event => event.type === 'feedback_revision_recorded').length, 1)
+  await assert.rejects(workspace.save(edited), /älterer Arbeitsstand/)
+  const conflicting = structuredClone(checkpoint)
+  conflicting.feedback.review.selected_review.draft.assessment.component_assessments[0].justification = 'Conflict'
+  await assert.rejects(workspace.save(conflicting), /Versionskonflikt/)
+  const exported = await workspace.exportWorkspace()
+  await workspace.releaseEditing()
+  entries.clear()
+  const restored = new G11Workspace(storage)
+  workspaces.add(restored)
+  assert.equal(await restored.acquireEditing(), true)
+  await restored.initialize('synthetic-lecturer')
+  assert.equal(await restored.restore(exported, false), 'restored')
+  assert.deepEqual(await restored.load(checkpoint.session_id), checkpoint)
+  assert.deepEqual(contracts.checkpointSelectedFeedback(await restored.load(checkpoint.session_id), 'field_blur', now), checkpoint)
+})
+
+test('WP2-T19–T20: applied, saved, queued and emergency boundaries reject invalid checkpoints', async () => {
+  const workspace = await newWorkspace('synthetic-lecturer')
+  const initial = createModernReviewSession()
+  await workspace.save(initial)
+  workspace.markUnsaved(initial.session_id, initial)
+  const invalid = structuredClone(initial)
+  invalid.feedback.review.selected_review.draft.assessment.component_assessments[0].justification = 'Changed'
+  invalid.feedback.review.selected_review.revisions.push({
+    revision: 1,
+    timestamp: now,
+    trigger: 'field_blur',
+    feedback: structuredClone(invalid.feedback.review.selected_review.draft),
+  })
+  invalid.revision++
+  assert.throws(() => workspace.markUnsaved(invalid.session_id, invalid), /exactly one revision event/)
+  await assert.rejects(workspace.save(invalid), /exactly one revision event/)
+  await assert.rejects(workspace.exportWorkspace([invalid], true), /exactly one revision event/)
+  await workspace.save(initial)
+
+  const draft1 = contracts.currentSelectedFeedbackDraft(initial)
+  draft1.assessment.component_assessments[0].justification = 'Checkpoint one'
+  const first = contracts.checkpointSelectedFeedback(contracts.updateSelectedFeedbackDraft(initial, draft1, now), 'field_blur', now)
+  const draft2 = contracts.currentSelectedFeedbackDraft(first)
+  draft2.assessment.component_assessments[0].justification = 'Checkpoint two'
+  const second = contracts.checkpointSelectedFeedback(contracts.updateSelectedFeedbackDraft(first, draft2, now), 'field_blur', now)
+  await workspace.save(second)
+  assert.deepEqual(await workspace.load(second.session_id), second)
+  assert.equal(second.feedback.review.selected_review.revisions.length, 2)
 })
 
 test('WP5 applied corrections autosave, reload, and export without persisting the transient draft', async () => {

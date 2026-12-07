@@ -3,7 +3,7 @@ import test from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { confirmPair, createConfirmedSession, now as pairedNow } from './feedbackTestUtils.mjs'
+import { confirmPair, createConfirmedSession, createPairArtifacts, now as pairedNow } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
 const domain = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE || './dist/researchContracts.js')
@@ -119,7 +119,7 @@ function appendResearchEvent(session, type, details, timestamp = pairedNow) {
   })
 }
 
-function createModernReviewSession() {
+function createModernReviewSession(condition = 'G1') {
   const session = confirmPair(createConfirmedSession())
   const displayOrder = { A: 'G1', B: 'G1.1' }
   const review = {
@@ -134,17 +134,17 @@ function createModernReviewSession() {
   review.paired_evaluation = { status: 'skipped', skipped_at: pairedNow }
   appendResearchEvent(session, 'paired_feedback_evaluation_resolved', { status: 'skipped' })
 
-  const selectedOriginal = session.feedback.conditions.G1.original
+  const selectedOriginal = session.feedback.conditions[condition].original
   const selectedRunId = selectedOriginal.provenance.run_id
   review.selection = {
-    label: 'A',
-    condition: 'G1',
+    label: condition === 'G1' ? 'A' : 'B',
+    condition,
     generation_run_id: selectedRunId,
     selected_at: pairedNow,
   }
   appendResearchEvent(session, 'feedback_condition_selected', {
-    label: 'A',
-    condition: 'G1',
+    label: review.selection.label,
+    condition,
     generation_run_id: selectedRunId,
   })
 
@@ -157,7 +157,7 @@ function createModernReviewSession() {
     ],
     baseline_reference: {
       type: 'feedback',
-      condition: 'G1',
+      condition,
       generation_run_id: selectedRunId,
       revision: 0,
     },
@@ -214,6 +214,8 @@ function appendSelectedCheckpoint(session, timestamp = '2026-12-01T10:00:01.000Z
   const selectedReview = next.feedback.review.selected_review
   const revision = (selectedReview.revisions.at(-1)?.revision ?? 0) + 1
   const feedback = structuredClone(selectedReview.draft)
+  feedback.assessment.component_assessments[0].justification = `Checkpoint ${revision}`
+  selectedReview.draft = structuredClone(feedback)
   selectedReview.revisions.push({ revision, timestamp, trigger: 'field_blur', feedback })
   next.events.push({
     sequence: next.events.at(-1).sequence + 1,
@@ -1606,6 +1608,196 @@ test('CR-R29: repeated current final questionnaire drafts persist without resolu
   }, '2026-12-01T10:00:01.000Z')
   assert.equal(updatedDraft.evaluations.at(-1).responses.overall_quality, 3)
   assert.deepEqual(updatedDraft.events, session.events)
+})
+
+function wp2Session() {
+  return createReviewAtCheckpoint(createModernReviewSession(), 0)
+}
+
+function wp2Edit(session, text, timestamp = pairedNow) {
+  const draft = domain.currentSelectedFeedbackDraft(session)
+  draft.assessment.component_assessments[0].justification = text
+  return domain.updateSelectedFeedbackDraft(session, draft, timestamp)
+}
+
+test('WP2-T01–T02: resolve both originals and initialize independent exact R0 projections', () => {
+  for (const condition of ['G1', 'G1.1']) {
+    const session = createModernReviewSession(condition)
+    const before = structuredClone(session.feedback.conditions)
+    const original = domain.resolveSelectedFeedbackOriginal(session)
+    assert.equal(original.provenance.condition, condition)
+    assert.equal(original.provenance.run_id, session.feedback.review.selection.generation_run_id)
+    const trajectory = domain.initializeSelectedFeedbackReview(session, condition, original.provenance.run_id)
+    assert.deepEqual(trajectory.draft, feedbackContracts.projectEditableFeedbackContent(original))
+    trajectory.draft.assessment.component_assessments[0].justification = 'Independent'
+    original.output.assessment.component_assessments[0].justification = 'Independent original copy'
+    assert.deepEqual(session.feedback.conditions, before)
+    assert.throws(() => domain.initializeSelectedFeedbackReview(session, condition, 'wrong-run'), /exact original/)
+  }
+})
+
+test('WP2-T03: editing rejects pre-baseline, absent selection, historical and terminal sessions', () => {
+  const preBaseline = createSelectedPreBaselineSession()
+  assert.throws(() => domain.updateSelectedFeedbackDraft(preBaseline, preBaseline.feedback.review.selected_review.draft), /resolved baseline/)
+  const unselected = confirmPair(createConfirmedSession())
+  assert.throws(() => domain.currentSelectedFeedbackDraft(unselected), /initialized modern selected/)
+  assert.throws(() => domain.updateSelectedFeedbackDraft(createValidSession(), {}), /initialized modern selected/)
+  const terminal = createTerminalSession()
+  assert.throws(() => domain.updateSelectedFeedbackDraft(terminal, terminal.feedback.review.selected_review.draft), /resolved baseline/)
+  const incomplete = createConfirmedSession()
+  assert.throws(() => domain.initializeSelectedFeedbackReview(incomplete, 'G1', 'wrong'), /modern paired|complete comparable/)
+  const confirmed = createConfirmedSession()
+  const pair = createPairArtifacts(confirmed)
+  pair['G1.1'].provenance.model_name = 'different-model'
+  const noncomparable = confirmPair(confirmed, pair)
+  assert.throws(() => domain.initializeSelectedFeedbackReview(noncomparable, 'G1', pair.G1.provenance.run_id), /complete comparable/)
+})
+
+test('WP2-T04–T06: valid incomplete drafts persist without checkpoints or events; identical updates are no-ops', () => {
+  const session = wp2Session()
+  const draft = domain.currentSelectedFeedbackDraft(session)
+  draft.feedback = { strengths: [{ message: '', evidence_segment_ids: [] }], suggestions: [] }
+  draft.assessment.component_assessments[0].band = 1.5
+  draft.assessment.component_assessments[0].justification = ''
+  const first = domain.updateSelectedFeedbackDraft(session, draft, pairedNow)
+  assert.equal(first.revision, session.revision + 1)
+  assert.deepEqual(first.events, session.events)
+  assert.deepEqual(first.feedback.review.selected_review.revisions, [])
+  assert.deepEqual(domain.updateSelectedFeedbackDraft(first, structuredClone(draft), pairedNow), first)
+  const second = wp2Edit(first, 'next')
+  assert.equal(second.revision, first.revision + 1)
+  for (const mutation of [
+    content => { content.assessment.component_assessments[0].band = 1.25 },
+    content => { content.assessment.component_assessments[0].dimension_id = 'UA' },
+    content => { content.assessment.component_assessments[0].evidence_segment_ids = ['unknown'] },
+    content => { content.assessment.component_assessments[0].evidence_segment_ids = ['s1', 's1'] },
+  ]) {
+    const invalid = structuredClone(draft)
+    mutation(invalid)
+    assert.throws(() => domain.updateSelectedFeedbackDraft(first, invalid, pairedNow))
+  }
+})
+
+test('WP2-T07–T09: meaningful checkpoints, no-ops and return to R0', () => {
+  const initial = wp2Session()
+  const modified = wp2Edit(initial, 'changed')
+  const checkpoint = domain.checkpointSelectedFeedback(modified, 'field_blur', pairedNow)
+  assert.equal(checkpoint.revision, modified.revision + 1)
+  assert.deepEqual(checkpoint.feedback.review.selected_review.revisions[0].feedback, modified.feedback.review.selected_review.draft)
+  assert.deepEqual(checkpoint.events.at(-1).details, { feedback_revision: 1, trigger: 'field_blur' })
+  assert.deepEqual(domain.checkpointSelectedFeedback(domain.parseResearchSession(checkpoint), 'field_blur', pairedNow), checkpoint)
+  const reverted = domain.updateSelectedFeedbackDraft(checkpoint, domain.selectedFeedbackOriginalProjection(checkpoint), pairedNow)
+  const r2 = domain.checkpointSelectedFeedback(reverted, 'field_blur', pairedNow)
+  assert.equal(r2.feedback.review.selected_review.revisions.length, 2)
+  assert.deepEqual(r2.feedback.review.selected_review.revisions[1].feedback, domain.selectedFeedbackOriginalProjection(initial))
+})
+
+test('WP2-T10–T13: component resets preserve pending edits and suppress redundant checkpoints', () => {
+  const initial = wp2Session()
+  const draft = domain.currentSelectedFeedbackDraft(initial)
+  draft.assessment.component_assessments[0].justification = 'modified assessment'
+  draft.feedback = { strengths: [{ message: 'pending feedback' }] }
+  const changed = domain.updateSelectedFeedbackDraft(initial, draft, pairedNow)
+  const resetAssessment = domain.resetSelectedFeedbackComponent(changed, 'assessment', pairedNow)
+  assert.deepEqual(resetAssessment.feedback.review.selected_review.draft.assessment, domain.selectedFeedbackOriginalProjection(initial).assessment)
+  assert.deepEqual(resetAssessment.feedback.review.selected_review.draft.feedback, draft.feedback)
+  assert.equal(resetAssessment.events.at(-1).details.trigger, 'component_reset')
+  const resetFeedback = domain.resetSelectedFeedbackComponent(changed, 'feedback', pairedNow)
+  assert.deepEqual(resetFeedback.feedback.review.selected_review.draft.assessment, draft.assessment)
+  assert.deepEqual(resetFeedback.feedback.review.selected_review.draft.feedback, domain.selectedFeedbackOriginalProjection(initial).feedback)
+  const onlyFeedback = domain.currentSelectedFeedbackDraft(initial)
+  onlyFeedback.feedback = { strengths: [{ message: 'pending only' }] }
+  const pending = domain.updateSelectedFeedbackDraft(initial, onlyFeedback, pairedNow)
+  assert.deepEqual(domain.resetSelectedFeedbackComponent(pending, 'assessment', pairedNow), pending)
+  const backToCheckpoint = domain.resetSelectedFeedbackComponent(pending, 'feedback', pairedNow)
+  assert.equal(backToCheckpoint.feedback.review.selected_review.revisions.length, 0)
+  assert.deepEqual(backToCheckpoint.events, pending.events)
+  assert.equal(backToCheckpoint.revision, pending.revision + 1)
+})
+
+test('WP2-T14–T18: comparison, immutability, evaluations, outcome invalidation and pending status', () => {
+  const initial = wp2Session()
+  const before = structuredClone(initial)
+  const changed = wp2Edit(initial, '  exact text \n')
+  const comparison = domain.compareSelectedFeedbackComponents(changed)
+  assert.equal(comparison.assessmentChanged, true)
+  assert.equal(comparison.current.assessment.component_assessments[0].justification, '  exact text \n')
+  comparison.current.assessment.component_assessments.reverse()
+  assert.deepEqual(initial, before)
+  assert.equal(domain.hasUncheckpointedSelectedFeedback(changed), true)
+  let r1 = domain.checkpointSelectedFeedback(changed, 'field_blur', pairedNow)
+  const reference = domain.latestSelectedFeedbackCheckpoint(r1).artifact
+  r1 = domain.recordEvaluation(r1, {
+    questionnaire_id: 'feedback_final', questionnaire_version: '1.0.0', status: 'skipped',
+    artifact: reference, timestamp: pairedNow,
+  }, pairedNow)
+  r1.feedback.review.selected_review.finalization = {
+    assessment: { outcome: 'agree', artifact: reference, timestamp: pairedNow },
+    feedback: { outcome: 'agree', artifact: reference, timestamp: pairedNow },
+  }
+  assert.equal(domain.hasUncheckpointedSelectedFeedback(r1), false)
+  assert.deepEqual(domain.checkpointSelectedFeedback(r1, 'field_blur', pairedNow), r1)
+  const edited = wp2Edit(r1, 'R2')
+  assert.equal(domain.hasUncheckpointedSelectedFeedback(edited), true)
+  const r2 = domain.checkpointSelectedFeedback(edited, 'field_blur', pairedNow)
+  assert.equal(r2.feedback.review.selected_review.finalization, undefined)
+  assert.deepEqual(r2.evaluations, r1.evaluations)
+  assert.deepEqual(r2.feedback.conditions, before.feedback.conditions)
+  assert.deepEqual(r2.analytics, before.analytics)
+  assert.deepEqual(r2.feedback.review.selection, before.feedback.review.selection)
+  assert.deepEqual(r2.evaluations.find(item => item.questionnaire_id === 'feedback_baseline'), before.evaluations[0])
+  assert.deepEqual(r2.feedback.review.selected_review.revisions[0], r1.feedback.review.selected_review.revisions[0])
+  assert.throws(() => domain.recordEvaluation(r2, { ...r1.evaluations.at(-1), status: 'submitted', responses: {} }, pairedNow, 'updated'), /current selected feedback checkpoint/)
+})
+
+test('WP2-T19–T20: transition validation rejects invalid appended checkpoints and accepts coalesced history', () => {
+  const initial = wp2Session()
+  const r1 = domain.checkpointSelectedFeedback(wp2Edit(initial, 'one'), 'field_blur', pairedNow)
+  const r2 = domain.checkpointSelectedFeedback(wp2Edit(r1, 'two'), 'item_added', pairedNow)
+  assert.doesNotThrow(() => domain.assertResearchSessionTransition(initial, r2))
+  const noOp = structuredClone(r1)
+  noOp.feedback.review.selected_review.revisions[0].feedback = domain.selectedFeedbackOriginalProjection(initial)
+  assert.throws(() => domain.assertResearchSessionTransition(initial, noOp), /must differ/)
+  const noEvent = structuredClone(r1)
+  noEvent.events.pop()
+  assert.throws(() => domain.assertResearchSessionTransition(initial, noEvent), /exactly one revision event/)
+  const wrongEvent = structuredClone(r1)
+  wrongEvent.events.at(-1).details.trigger = 'item_added'
+  assert.throws(() => domain.assertResearchSessionTransition(initial, wrongEvent), /ordered revision event/)
+  const duplicate = structuredClone(r1)
+  appendResearchEvent(duplicate, 'feedback_revision_recorded', structuredClone(duplicate.events.at(-1).details))
+  assert.throws(() => domain.assertResearchSessionTransition(initial, duplicate), /exactly one revision event/)
+  const staleOutcome = structuredClone(r2)
+  staleOutcome.feedback.review.selected_review.finalization = {
+    assessment: { outcome: 'agree', artifact: selectedReference(staleOutcome, 1), timestamp: pairedNow },
+  }
+  assert.throws(() => domain.assertResearchSessionTransition(r1, staleOutcome), /invalidate outdated/)
+})
+
+test('WP2-T21: event and checkpoint capacity failures do not mutate inputs', () => {
+  const revisionFull = wp2Session()
+  const review = revisionFull.feedback.review.selected_review
+  const draft = structuredClone(review.draft)
+  review.revisions = Array.from({ length: 499 }, (_, index) => ({
+    revision: index + 1, timestamp: pairedNow, trigger: 'field_blur', feedback: structuredClone(draft),
+  }))
+  review.draft.assessment.component_assessments[0].justification = 'different'
+  const full = domain.checkpointSelectedFeedback(revisionFull, 'field_blur', pairedNow)
+  assert.equal(full.feedback.review.selected_review.revisions.length, 500)
+  const atCapacity = wp2Edit(full, 'over capacity')
+  const revisionBefore = structuredClone(atCapacity)
+  assert.throws(() => domain.checkpointSelectedFeedback(atCapacity, 'field_blur', pairedNow), /500/)
+  assert.deepEqual(atCapacity, revisionBefore)
+  const eventFull = wp2Edit(wp2Session(), 'changed')
+  while (eventFull.events.length < 9999) {
+    eventFull.events.push({ sequence: eventFull.events.length + 1, timestamp: pairedNow, type: 'reflection_prepared', details: null })
+  }
+  const lastEvent = domain.checkpointSelectedFeedback(eventFull, 'field_blur', pairedNow)
+  assert.equal(lastEvent.events.length, 10000)
+  const overEventCapacity = wp2Edit(lastEvent, 'over event capacity')
+  const eventsBefore = structuredClone(overEventCapacity)
+  assert.throws(() => domain.checkpointSelectedFeedback(overEventCapacity, 'field_blur', pairedNow), /10000/)
+  assert.deepEqual(overEventCapacity, eventsBefore)
 })
 
 test('CR-R06: same-reference updates are allowed for the current selected revision', () => {

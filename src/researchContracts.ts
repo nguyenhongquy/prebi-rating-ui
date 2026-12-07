@@ -1393,6 +1393,38 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
         }
       }
     }
+    if (nextFeedback.review?.selected_review && nextFeedback.review.selection) {
+      const beforeRevisions = priorFeedback.review?.selected_review?.revisions ?? []
+      const afterReview = nextFeedback.review.selected_review
+      const appendedRevisions = afterReview.revisions.slice(beforeRevisions.length)
+      const appendedRevisionEvents = next.events.slice(previous.events.length)
+        .filter(event => event.type === 'feedback_revision_recorded')
+      if (appendedRevisions.length || appendedRevisionEvents.length) {
+        const original = nextFeedback.conditions[nextFeedback.review.selection.condition].original
+        requireThat(original, 'Selected feedback original is required for revision transitions.')
+        let lastContent = beforeRevisions.at(-1)?.feedback ?? projectEditableFeedbackContent(original)
+        requireThat(appendedRevisionEvents.length === appendedRevisions.length,
+          'Each newly appended selected checkpoint requires exactly one revision event.')
+        for (const [index, revision] of appendedRevisions.entries()) {
+          requireThat(canonicalJson(lastContent) !== canonicalJson(revision.feedback),
+            'New selected feedback checkpoints must differ from the previous checkpoint.')
+          const event = appendedRevisionEvents[index]
+          requireThat(event.timestamp === revision.timestamp
+            && isRecord(event.details)
+            && event.details.feedback_revision === revision.revision
+            && event.details.trigger === revision.trigger,
+          'Selected checkpoint must match its ordered revision event.')
+          lastContent = revision.feedback
+        }
+        if (appendedRevisions.length) {
+          const currentRevision = afterReview.revisions.at(-1)!.revision
+          for (const outcome of [afterReview.finalization?.assessment, afterReview.finalization?.feedback]) {
+            requireThat(!outcome || outcome.artifact.revision === currentRevision,
+              'New checkpoints invalidate outdated finalization outcomes.')
+          }
+        }
+      }
+    }
     if (priorFeedback.review?.selection) {
       const appendedEvents = next.events.slice(previous.events.length)
       for (const priorEvaluation of previous.evaluations) {
@@ -1883,6 +1915,178 @@ export function pairedFeedbackComparison(session: ResearchSession) {
     return { complete: false, comparable: false, reasons: ['no_paired_feedback'] }
   }
   return compareFeedbackPair(session.feedback.conditions.G1.original, session.feedback.conditions['G1.1'].original)
+}
+
+export type SelectedCheckpointTrigger = 'field_blur' | 'item_added' | 'item_removed'
+  | 'evidence_changed' | 'session_switched' | 'component_reset'
+
+function selectedOriginalFor(
+  session: ResearchSession,
+  condition: FeedbackCondition,
+  generationRunId: string,
+): FeedbackGenerationArtifact {
+  requireThat(session.schema_version === '1.3.0'
+    && session.feedback?.format === 'paired_document_generation',
+  'Selected feedback requires a modern paired session.')
+  const pair = session.feedback.conditions
+  requireThat(compareFeedbackPair(pair.G1.original, pair['G1.1'].original).comparable,
+    'Selected feedback requires a complete comparable pair.')
+  const original = pair[condition]?.original
+  requireThat(original && original.provenance.condition === condition
+    && original.provenance.run_id === generationRunId,
+  'Selected feedback must identify the exact original condition and generation run.')
+  return original
+}
+
+export function initializeSelectedFeedbackReview(
+  sessionValue: ResearchSession,
+  condition: FeedbackCondition,
+  generationRunId: string,
+): SelectedFeedbackReview {
+  const session = parseResearchSession(sessionValue)
+  const original = selectedOriginalFor(session, condition, generationRunId)
+  return { draft: projectEditableFeedbackContent(original), revisions: [] }
+}
+
+function selectedContext(sessionValue: ResearchSession): {
+  session: ResearchSession
+  feedback: PairedFeedbackContainer
+  review: FeedbackReview
+  selectedReview: SelectedFeedbackReview
+  original: FeedbackGenerationArtifact
+} {
+  const session = parseResearchSession(sessionValue)
+  const feedback = session.feedback
+  requireThat(feedback?.format === 'paired_document_generation' && feedback.review?.selection
+    && feedback.review.selected_review,
+  'An initialized modern selected feedback trajectory is required.')
+  const review = feedback.review
+  const selectedReview = review.selected_review!
+  const selection = review.selection!
+  const original = selectedOriginalFor(session, selection.condition, selection.generation_run_id)
+  return { session, feedback, review, selectedReview, original }
+}
+
+export function resolveSelectedFeedbackOriginal(session: ResearchSession): FeedbackGenerationArtifact {
+  return structuredClone(selectedContext(session).original)
+}
+
+export function selectedFeedbackOriginalProjection(session: ResearchSession): EditableFeedbackContent {
+  return projectEditableFeedbackContent(selectedContext(session).original)
+}
+
+export function latestSelectedFeedbackCheckpoint(session: ResearchSession): {
+  artifact: SelectedFeedbackRef
+  feedback: EditableFeedbackContent
+} {
+  const context = selectedContext(session)
+  const last = context.selectedReview.revisions.at(-1)
+  return {
+    artifact: selectedRefFor(context.review.selection!, last?.revision ?? 0),
+    feedback: structuredClone(last?.feedback ?? projectEditableFeedbackContent(context.original)),
+  }
+}
+
+export function currentSelectedFeedbackDraft(session: ResearchSession): EditableFeedbackContent {
+  return structuredClone(selectedContext(session).selectedReview.draft)
+}
+
+export function compareSelectedFeedbackComponents(session: ResearchSession): {
+  original: EditableFeedbackContent
+  current: EditableFeedbackContent
+  assessmentChanged: boolean
+  feedbackChanged: boolean
+} {
+  const context = selectedContext(session)
+  const original = projectEditableFeedbackContent(context.original)
+  const current = structuredClone(context.selectedReview.draft)
+  return {
+    original,
+    current,
+    assessmentChanged: canonicalJson(original.assessment) !== canonicalJson(current.assessment),
+    feedbackChanged: canonicalJson(original.feedback) !== canonicalJson(current.feedback),
+  }
+}
+
+export function hasUncheckpointedSelectedFeedback(session: ResearchSession): boolean {
+  return canonicalJson(currentSelectedFeedbackDraft(session))
+    !== canonicalJson(latestSelectedFeedbackCheckpoint(session).feedback)
+}
+
+function editableSelectedContext(session: ResearchSession): ReturnType<typeof selectedContext> {
+  const context = selectedContext(session)
+  requireThat(context.session.stage === 'feedback_review'
+    && context.selectedReview.baseline_reference,
+  'Selected feedback editing requires feedback review and a resolved baseline.')
+  return context
+}
+
+export function updateSelectedFeedbackDraft(
+  sessionValue: ResearchSession,
+  content: EditableFeedbackContent,
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const context = editableSelectedContext(sessionValue)
+  requireThat(isRecord(context.session.analytics?.reviewed), 'Confirmed analytics are required.')
+  const draft = validateEditableFeedbackContent(content, context.original, context.session.analytics.reviewed)
+  if (canonicalJson(draft) === canonicalJson(context.selectedReview.draft)) return context.session
+  context.selectedReview.draft = draft
+  return nextSession(sessionValue, { feedback: context.feedback }, timestamp)
+}
+
+function checkpointSelectedContent(
+  sessionValue: ResearchSession,
+  content: EditableFeedbackContent,
+  trigger: SelectedCheckpointTrigger,
+  timestamp: string,
+): ResearchSession {
+  const context = editableSelectedContext(sessionValue)
+  requireThat(['field_blur', 'item_added', 'item_removed', 'evidence_changed', 'session_switched', 'component_reset'].includes(trigger),
+    'Selected checkpoint trigger is unsupported.')
+  requireThat(isRecord(context.session.analytics?.reviewed), 'Confirmed analytics are required.')
+  const draft = validateEditableFeedbackContent(content, context.original, context.session.analytics.reviewed)
+  const last = context.selectedReview.revisions.at(-1)
+  const previousContent = last?.feedback ?? projectEditableFeedbackContent(context.original)
+  if (canonicalJson(draft) === canonicalJson(previousContent)) {
+    return updateSelectedFeedbackDraft(sessionValue, draft, timestamp)
+  }
+  requireThat(context.selectedReview.revisions.length < 500, 'Selected feedback revision history exceeds 500 snapshots.')
+  requireThat(context.session.events.length < 10000, 'Research event history exceeds 10000 events.')
+  const revision = (last?.revision ?? 0) + 1
+  context.selectedReview.draft = structuredClone(draft)
+  context.selectedReview.revisions.push({ revision, timestamp, trigger, feedback: structuredClone(draft) })
+  delete context.selectedReview.finalization
+  return nextSession(sessionValue, {
+    feedback: context.feedback,
+    events: appendEvent(context.session, 'feedback_revision_recorded', timestamp, {
+      feedback_revision: revision,
+      trigger,
+    }),
+  }, timestamp)
+}
+
+export function checkpointSelectedFeedback(
+  session: ResearchSession,
+  trigger: SelectedCheckpointTrigger = 'field_blur',
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const context = editableSelectedContext(session)
+  return checkpointSelectedContent(session, context.selectedReview.draft, trigger, timestamp)
+}
+
+export function resetSelectedFeedbackComponent(
+  session: ResearchSession,
+  component: 'assessment' | 'feedback',
+  timestamp = new Date().toISOString(),
+): ResearchSession {
+  const context = editableSelectedContext(session)
+  requireThat(component === 'assessment' || component === 'feedback', 'Selected feedback component is unsupported.')
+  const original = projectEditableFeedbackContent(context.original)
+  if (canonicalJson(context.selectedReview.draft[component]) === canonicalJson(original[component])) return context.session
+  const content = structuredClone(context.selectedReview.draft)
+  if (component === 'assessment') content.assessment = original.assessment
+  else content.feedback = original.feedback
+  return checkpointSelectedContent(session, content, 'component_reset', timestamp)
 }
 
 export function recordFeedbackRevision(
