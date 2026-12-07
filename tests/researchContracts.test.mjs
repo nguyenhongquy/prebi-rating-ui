@@ -3,9 +3,11 @@ import test from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { confirmPair, createConfirmedSession, now as pairedNow } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
 const domain = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE || './dist/researchContracts.js')
+const feedbackContracts = require(process.env.PREBI_FEEDBACK_CONTRACTS_MODULE)
 
 const now = '2026-11-29T14:22:00.000Z'
 
@@ -106,6 +108,73 @@ function createValidExport(sessions = [createValidSession()], overrides = {}) {
     sessions,
     ...overrides,
   }
+}
+
+function appendResearchEvent(session, type, details, timestamp = pairedNow) {
+  session.events.push({
+    sequence: session.events.at(-1).sequence + 1,
+    timestamp,
+    type,
+    details,
+  })
+}
+
+function createModernReviewSession() {
+  const session = confirmPair(createConfirmedSession())
+  const displayOrder = { A: 'G1', B: 'G1.1' }
+  const review = {
+    protocol_id: 'm8_paired_feedback_review',
+    protocol_version: '1.0.0',
+    display_order: displayOrder,
+    assigned_at: pairedNow,
+  }
+  session.feedback.review = review
+  appendResearchEvent(session, 'feedback_comparison_assigned', { display_order: displayOrder })
+
+  review.paired_evaluation = { status: 'skipped', skipped_at: pairedNow }
+  appendResearchEvent(session, 'paired_feedback_evaluation_resolved', { status: 'skipped' })
+
+  const selectedOriginal = session.feedback.conditions.G1.original
+  const selectedRunId = selectedOriginal.provenance.run_id
+  review.selection = {
+    label: 'A',
+    condition: 'G1',
+    generation_run_id: selectedRunId,
+    selected_at: pairedNow,
+  }
+  appendResearchEvent(session, 'feedback_condition_selected', {
+    label: 'A',
+    condition: 'G1',
+    generation_run_id: selectedRunId,
+  })
+
+  const draft = feedbackContracts.projectEditableFeedbackContent(selectedOriginal)
+  review.selected_review = {
+    draft,
+    revisions: [
+      { revision: 1, timestamp: pairedNow, trigger: 'field_blur', feedback: structuredClone(draft) },
+      { revision: 2, timestamp: pairedNow, trigger: 'field_blur', feedback: structuredClone(draft) },
+    ],
+    baseline_reference: {
+      type: 'feedback',
+      condition: 'G1',
+      generation_run_id: selectedRunId,
+      revision: 0,
+    },
+  }
+  session.evaluations.push({
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'skipped',
+    artifact: structuredClone(review.selected_review.baseline_reference),
+    timestamp: pairedNow,
+  })
+  appendResearchEvent(session, 'evaluation_skipped', {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    artifact: structuredClone(review.selected_review.baseline_reference),
+  })
+  return domain.parseResearchSession(session)
 }
 
 // ============================================================================
@@ -1047,12 +1116,12 @@ test('WP1 migrates historical examples without inventing research activity', () 
   const original = structuredClone(historical)
   const migrated = domain.migrateWorkspaceExport(historical)
   assert.deepEqual(historical, original)
-  assert.equal(migrated.schema_version, '1.2.0')
+  assert.equal(migrated.schema_version, '1.3.0')
   for (const [index, session] of migrated.sessions.entries()) {
     const previous = original.sessions[index]
     assert.deepEqual(session, {
       ...previous,
-      schema_version: '1.2.0',
+      schema_version: '1.3.0',
       bundle_position: null,
       analytics: previous.analytics ? { ...previous.analytics, generation_backend_commit: null } : null,
     })
@@ -1095,6 +1164,210 @@ test('WP1 validates questionnaire versions by identity and preserves historical 
   assert.throws(() => domain.getQuestionnaireDefinition('feedback_final', '1.1.0'), /Unsupported/)
 })
 
+test('M8 v1.3 preserves feedback-final evaluations by exact selected revision', () => {
+  let session = createModernReviewSession()
+  const selection = session.feedback.review.selection
+  const reference = revision => ({
+    type: 'feedback',
+    condition: selection.condition,
+    generation_run_id: selection.generation_run_id,
+    revision,
+  })
+  const r1 = {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: reference(1),
+    timestamp: pairedNow,
+    responses: { overall_quality: 4 },
+  }
+  const r2 = {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'skipped',
+    artifact: reference(2),
+    timestamp: pairedNow,
+  }
+
+  session = domain.recordEvaluation(session, r1, pairedNow)
+  session = domain.recordEvaluation(session, r2, pairedNow, 'skipped')
+  assert.deepEqual(
+    session.evaluations.filter(item => item.questionnaire_id === 'feedback_final').map(item => [item.artifact.revision, item.status]),
+    [[1, 'submitted'], [2, 'skipped']],
+  )
+  assert.doesNotThrow(() => domain.parseResearchSession(session))
+
+  const updatedR1 = domain.recordEvaluation(session, { ...r1, responses: { overall_quality: 5 } }, pairedNow, 'updated')
+  assert.deepEqual(
+    updatedR1.evaluations.filter(item => item.questionnaire_id === 'feedback_final').map(item => [item.artifact.revision, item.responses?.overall_quality]),
+    [[1, 5], [2, undefined]],
+  )
+  assert.doesNotThrow(() => domain.assertResearchSessionTransition(session, updatedR1))
+
+  const dangling = structuredClone(session)
+  dangling.evaluations.push({ ...r2, artifact: reference(3) })
+  assert.throws(() => domain.parseResearchSession(dangling), /does not resolve to an existing revision/)
+})
+
+test('M8 keeps submitted ratings, preference, skip, and practical selection distinct', () => {
+  const session = createModernReviewSession()
+  session.feedback.review.paired_evaluation = {
+    status: 'submitted',
+    release_readiness: { A: 'reject', B: 'ready' },
+    preference: 'B',
+    comments: { general: 'Synthetic preference comment.' },
+    resolved_at: pairedNow,
+  }
+  const resolvedEvent = session.events.find(event => event.type === 'paired_feedback_evaluation_resolved')
+  resolvedEvent.details.status = 'submitted'
+  assert.equal(session.feedback.review.selection.label, 'A')
+  assert.equal(session.feedback.review.selection.condition, 'G1')
+  assert.doesNotThrow(() => domain.parseResearchSession(session))
+
+  session.feedback.review.paired_evaluation.release_readiness.B = undefined
+  assert.throws(() => domain.parseResearchSession(session), /Invalid research session/)
+})
+
+test('M8 selected condition and mapping cannot change after assignment', () => {
+  const previous = createModernReviewSession()
+  const changed = structuredClone(previous)
+  const review = changed.feedback.review
+  review.display_order = { A: 'G1.1', B: 'G1' }
+  changed.events.find(event => event.type === 'feedback_comparison_assigned').details.display_order = review.display_order
+  const condition = 'G1.1'
+  const original = changed.feedback.conditions[condition].original
+  const runId = original.provenance.run_id
+  review.selection = { label: 'A', condition, generation_run_id: runId, selected_at: pairedNow }
+  changed.events.find(event => event.type === 'feedback_condition_selected').details = {
+    label: 'A', condition, generation_run_id: runId,
+  }
+  const reference = { type: 'feedback', condition, generation_run_id: runId, revision: 0 }
+  review.selected_review.draft = feedbackContracts.projectEditableFeedbackContent(original)
+  review.selected_review.revisions = []
+  review.selected_review.baseline_reference = reference
+  changed.evaluations.find(item => item.questionnaire_id === 'feedback_baseline').artifact = reference
+  changed.events.find(event => event.type === 'evaluation_skipped').details.artifact = reference
+  changed.revision = previous.revision + 1
+  changed.updated_at = pairedNow
+  assert.doesNotThrow(() => domain.parseResearchSession(changed))
+  assert.throws(() => domain.assertResearchSessionTransition(previous, changed), /append-only|assignment identity is immutable/)
+})
+
+test('M8 terminal records resolve the selected run and latest revision', () => {
+  let session = createModernReviewSession()
+  const selection = session.feedback.review.selection
+  const latest = {
+    type: 'feedback',
+    condition: selection.condition,
+    generation_run_id: selection.generation_run_id,
+    revision: 2,
+  }
+  session = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'skipped',
+    artifact: latest,
+    timestamp: pairedNow,
+  }, pairedNow, 'skipped')
+  const review = session.feedback.review.selected_review
+  review.finalization = {
+    assessment: { outcome: 'agree', artifact: latest, timestamp: pairedNow },
+    feedback: { outcome: 'other', artifact: latest, timestamp: pairedNow },
+  }
+  review.decision = { status: 'approved', artifact: latest, timestamp: pairedNow }
+  session.stage = 'approved'
+  session.revision++
+  session.updated_at = pairedNow
+  assert.doesNotThrow(() => domain.parseResearchSession(session))
+
+  const staleDecision = structuredClone(session)
+  staleDecision.feedback.review.selected_review.decision.artifact.revision = 1
+  assert.throws(() => domain.parseResearchSession(staleDecision), /latest selected feedback revision/)
+})
+
+test('M8 preserves permissive manual assessment and incomplete feedback in v1.3', () => {
+  const session = createModernReviewSession()
+  const content = session.feedback.review.selected_review.draft
+  content.assessment.component_assessments[0].band = 1.5
+  content.assessment.component_assessments[0].justification = ''
+  content.assessment.component_assessments[0].evidence_segment_ids = []
+  content.assessment.component_assessments[0].intermediate_score_explanation = 'Synthetic explanation.'
+  content.assessment.component_assessments[1].intermediate_score_explanation = 'Retained on integer score.'
+  content.feedback.strengths[0].message = ''
+  assert.doesNotThrow(() => domain.parseResearchSession(session))
+
+  content.assessment.component_assessments[0].band = 1.25
+  assert.throws(() => domain.parseResearchSession(session), /half-step|score|band/i)
+})
+
+test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy evaluations', () => {
+  const session10 = createValidSession()
+  const session11 = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session-1.1.0.json', import.meta.url), 'utf8'))
+  const session12 = {
+    ...domain.migrateResearchSession(session11),
+    schema_version: '1.2.0',
+  }
+  assert.equal(domain.migrateResearchSession(session10).schema_version, '1.3.0')
+  assert.equal(domain.migrateResearchSession(session11).schema_version, '1.3.0')
+  assert.equal(domain.parseResearchSession(session12).schema_version, '1.2.0')
+  assert.equal(domain.migrateResearchSession(session12).schema_version, '1.3.0')
+  const paired12 = { ...confirmPair(createConfirmedSession()), schema_version: '1.2.0' }
+  assert.doesNotThrow(() => domain.parseResearchSession(paired12))
+  assert.throws(() => domain.parseResearchSession({
+    ...paired12,
+    feedback: { ...paired12.feedback, review: {} },
+  }), /Invalid research session/)
+
+  const workspace11 = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export-1.1.0.json', import.meta.url), 'utf8'))
+  assert.equal(domain.migrateWorkspaceExport(workspace11).schema_version, '1.3.0')
+  const workspace12 = {
+    ...domain.migrateWorkspaceExport(workspace11),
+    schema_version: '1.2.0',
+    sessions: domain.migrateWorkspaceExport(workspace11).sessions.map(session => ({
+      ...session,
+      schema_version: '1.2.0',
+    })),
+  }
+  assert.equal(domain.migrateWorkspaceExport(workspace12).schema_version, '1.3.0')
+
+  const historical = structuredClone(session12)
+  historical.feedback.revisions = [
+    { revision: 1, timestamp: '2026-11-29T14:00:00.000Z', trigger: 'field_blur', feedback: {} },
+    { revision: 2, timestamp: '2026-11-29T15:00:00.000Z', trigger: 'field_blur', feedback: {} },
+  ]
+  historical.evaluations = [{
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: { type: 'feedback', revision: 1 },
+    timestamp: '2026-11-29T14:30:00.000Z',
+    responses: {},
+  }]
+  assert.throws(() => domain.parseResearchSession(historical), /actual final feedback revision/)
+  const migratedHistorical = domain.migrateResearchSession(historical)
+  assert.deepEqual(migratedHistorical.evaluations, historical.evaluations)
+  assert.deepEqual(migratedHistorical.feedback.revisions, historical.feedback.revisions)
+  assert.equal(migratedHistorical.schema_version, '1.3.0')
+
+  const modern = createModernReviewSession()
+  const mixedExport = {
+    kind: 'prebi_workspace_export',
+    schema_version: '1.3.0',
+    exported_at: pairedNow,
+    lecturer_id: modern.lecturer_id,
+    application_version: 'test',
+    sessions: [
+      modern,
+      { ...domain.migrateResearchSession(session10), lecturer_id: modern.lecturer_id },
+    ],
+  }
+  const restored = domain.migrateWorkspaceExport(mixedExport)
+  assert.equal(restored.schema_version, '1.3.0')
+  assert.equal(restored.sessions.length, 2)
+  assert.deepEqual(domain.parseWorkspaceExport(restored), restored)
+  assert.deepEqual(domain.migrateWorkspaceExport(restored), restored)
+})
+
 test('WP1 orders bundles and positions without inferring historical positions', () => {
   const bundleA = '00000000-0000-4000-8000-000000000001'
   const bundleB = '00000000-0000-4000-8000-000000000002'
@@ -1116,7 +1389,7 @@ test('WP1 orders bundles and positions without inferring historical positions', 
   tieA.reflection_id = '00000000-0000-4000-8000-000000000002'
   assert.deepEqual(domain.orderResearchSessions([tieB, tieA, tieA2]).map(item => item.reflection_id), [tieA2.reflection_id, tieA.reflection_id, tieB.reflection_id])
   const duplicate = { ...sessions[4], session_id: randomUUID(), reflection_id: randomUUID() }
-  assert.throws(() => domain.parseWorkspaceExport({ ...createValidExport([]), schema_version: '1.2.0', sessions: [...sessions, duplicate] }), /positions/)
+  assert.throws(() => domain.parseWorkspaceExport({ ...createValidExport([]), schema_version: '1.3.0', sessions: [...sessions, duplicate] }), /positions/)
 })
 
 test('Correction: concurrent and reused analytics attempts are rejected', () => {
