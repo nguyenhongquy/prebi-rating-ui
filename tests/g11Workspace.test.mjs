@@ -267,6 +267,20 @@ function createModernReviewSession() {
   return contracts.parseResearchSession(session)
 }
 
+function createPreBaselineReviewSession() {
+  const session = createModernReviewSession()
+  const selectedReview = session.feedback.review.selected_review
+  delete selectedReview.baseline_reference
+  selectedReview.revisions = []
+  selectedReview.draft = feedbackContracts.projectEditableFeedbackContent(
+    session.feedback.conditions.G1.original,
+  )
+  session.evaluations = session.evaluations.filter(item => item.questionnaire_id !== 'feedback_baseline')
+  session.events = session.events.filter(event => event.type !== 'evaluation_skipped')
+  session.events.forEach((event, index) => { event.sequence = index + 1 })
+  return contracts.parseResearchSession(session)
+}
+
 function workspaceExport(sessions) {
   return {
     kind: 'prebi_workspace_export',
@@ -364,6 +378,75 @@ test('CR-R24: workspace save enforces baseline immutability and restore rejects 
     strengths: [{ message: 'Not allowed before baseline.' }],
   }
   await assert.rejects(workspace.restore(workspaceExport([invalidRestore]), true), /before the baseline is resolved/)
+})
+
+test('CR-R30: repeated baseline and final drafts persist through workspace save, export and restore', async () => {
+  const workspace = await newWorkspace('synthetic-lecturer')
+  const baselineSession = createPreBaselineReviewSession()
+  const baselineReference = {
+    type: 'feedback',
+    condition: baselineSession.feedback.review.selection.condition,
+    generation_run_id: baselineSession.feedback.review.selection.generation_run_id,
+    revision: 0,
+  }
+  const baselineDraft1 = contracts.recordEvaluation(baselineSession, {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: baselineReference,
+    timestamp: now,
+    responses: { overall_quality: 2 },
+  }, now)
+  const baselineDraft2 = contracts.recordEvaluation(baselineDraft1, {
+    ...baselineDraft1.evaluations.at(-1),
+    timestamp: '2026-12-01T10:00:01.000Z',
+    responses: { overall_quality: 3, comment: 'Updated baseline draft.' },
+  }, '2026-12-01T10:00:01.000Z')
+
+  const finalSession = createModernReviewSession()
+  const finalReference = {
+    type: 'feedback',
+    condition: finalSession.feedback.review.selection.condition,
+    generation_run_id: finalSession.feedback.review.selection.generation_run_id,
+    revision: 0,
+  }
+  const finalDraft1 = contracts.recordEvaluation(finalSession, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: finalReference,
+    timestamp: now,
+    responses: { overall_quality: 2 },
+  }, now)
+  const finalDraft2 = contracts.recordEvaluation(finalDraft1, {
+    ...finalDraft1.evaluations.at(-1),
+    timestamp: '2026-12-01T10:00:01.000Z',
+    responses: { overall_quality: 3, comment: 'Updated final draft.' },
+  }, '2026-12-01T10:00:01.000Z')
+
+  await workspace.save(baselineDraft1)
+  await workspace.save(baselineDraft2)
+  await workspace.save(finalDraft1)
+  await workspace.save(finalDraft2)
+  const exported = await workspace.exportWorkspace()
+  assert.deepEqual(exported.sessions.map(session => session.events), [
+    baselineDraft2.events,
+    finalDraft2.events,
+  ])
+  await workspace.releaseEditing()
+  entries.clear()
+
+  const restoredWorkspace = new G11Workspace(storage)
+  workspaces.add(restoredWorkspace)
+  assert.equal(await restoredWorkspace.acquireEditing(), true)
+  await restoredWorkspace.initialize('synthetic-lecturer')
+  assert.equal(await restoredWorkspace.restore(exported, false), 'restored')
+  const restoredBaseline = await restoredWorkspace.load(baselineSession.session_id)
+  const restoredFinal = await restoredWorkspace.load(finalSession.session_id)
+  assert.deepEqual(restoredBaseline.evaluations, baselineDraft2.evaluations)
+  assert.deepEqual(restoredFinal.evaluations, finalDraft2.evaluations)
+  assert.deepEqual(restoredBaseline.events, baselineDraft2.events)
+  assert.deepEqual(restoredFinal.events, finalDraft2.events)
 })
 
 test('WP5 applied corrections autosave, reload, and export without persisting the transient draft', async () => {

@@ -201,6 +201,31 @@ function selectedReference(session, revision) {
   }
 }
 
+function createReviewAtCheckpoint(session, revision) {
+  const selectedReview = session.feedback.review.selected_review
+  selectedReview.revisions = selectedReview.revisions.filter(item => item.revision <= revision)
+  selectedReview.draft = structuredClone(selectedReview.revisions.at(-1)?.feedback
+    ?? feedbackContracts.projectEditableFeedbackContent(session.feedback.conditions.G1.original))
+  return domain.parseResearchSession(session)
+}
+
+function appendSelectedCheckpoint(session, timestamp = '2026-12-01T10:00:01.000Z') {
+  const next = structuredClone(session)
+  const selectedReview = next.feedback.review.selected_review
+  const revision = (selectedReview.revisions.at(-1)?.revision ?? 0) + 1
+  const feedback = structuredClone(selectedReview.draft)
+  selectedReview.revisions.push({ revision, timestamp, trigger: 'field_blur', feedback })
+  next.events.push({
+    sequence: next.events.at(-1).sequence + 1,
+    timestamp,
+    type: 'feedback_revision_recorded',
+    details: { feedback_revision: revision, trigger: 'field_blur' },
+  })
+  next.revision++
+  next.updated_at = timestamp
+  return domain.parseResearchSession(next)
+}
+
 function createTerminalSession(status = 'approved', { reasons = ['PEDAGOGICAL_FIT'], explanation } = {}) {
   let session = createModernReviewSession()
   const reference = selectedReference(session, 2)
@@ -1239,7 +1264,7 @@ test('WP1 validates questionnaire versions by identity and preserves historical 
 })
 
 test('M8 v1.3 preserves feedback-final evaluations by exact selected revision', () => {
-  let session = createModernReviewSession()
+  let session = createReviewAtCheckpoint(createModernReviewSession(), 1)
   const selection = session.feedback.review.selection
   const reference = revision => ({
     type: 'feedback',
@@ -1264,6 +1289,7 @@ test('M8 v1.3 preserves feedback-final evaluations by exact selected revision', 
   }
 
   session = domain.recordEvaluation(session, r1, pairedNow)
+  session = appendSelectedCheckpoint(session)
   session = domain.recordEvaluation(session, r2, pairedNow, 'skipped')
   assert.deepEqual(
     session.evaluations.filter(item => item.questionnaire_id === 'feedback_final').map(item => [item.artifact.revision, item.status]),
@@ -1273,7 +1299,7 @@ test('M8 v1.3 preserves feedback-final evaluations by exact selected revision', 
 
   assert.throws(
     () => domain.recordEvaluation(session, { ...r1, responses: { overall_quality: 5 } }, pairedNow, 'updated'),
-    /current selected feedback evaluation/,
+    /current selected feedback checkpoint/,
   )
   const updatedR2 = domain.recordEvaluation(session, {
     ...r2,
@@ -1444,16 +1470,142 @@ test('CR-R04: a resolved baseline evaluation cannot change through transitions o
 })
 
 test('CR-R05: earlier final evaluations remain valid after later checkpoints', () => {
+  const atR1 = createReviewAtCheckpoint(createModernReviewSession(), 1)
+  const evaluatedAtR1 = domain.recordEvaluation(atR1, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: selectedReference(atR1, 1),
+    timestamp: pairedNow,
+    responses: { overall_quality: 4 },
+  }, pairedNow)
+  const atR2 = appendSelectedCheckpoint(evaluatedAtR1)
+  assert.doesNotThrow(() => domain.assertResearchSessionTransition(evaluatedAtR1, atR2))
+  assert.deepEqual(atR2.evaluations.at(-1), evaluatedAtR1.evaluations.at(-1))
+  assert.doesNotThrow(() => domain.parseResearchSession(atR2))
+})
+
+test('CR-R25: an R1 final evaluation is retained unchanged when R2 is appended', () => {
+  const atR1 = createReviewAtCheckpoint(createModernReviewSession(), 1)
+  const evaluatedAtR1 = domain.recordEvaluation(atR1, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: selectedReference(atR1, 1),
+    timestamp: pairedNow,
+    responses: { overall_quality: 4 },
+  }, pairedNow)
+  const atR2 = appendSelectedCheckpoint(evaluatedAtR1)
+  assert.equal(atR2.feedback.review.selected_review.revisions.at(-1).revision, 2)
+  assert.deepEqual(atR2.evaluations.at(-1), evaluatedAtR1.evaluations.at(-1))
+  assert.doesNotThrow(() => domain.assertResearchSessionTransition(evaluatedAtR1, atR2))
+})
+
+test('CR-R26: creating a retrospective R1 final evaluation after R2 is rejected', () => {
   const session = createModernReviewSession()
-  const historical = domain.recordEvaluation(session, {
+  assert.throws(() => domain.recordEvaluation(session, {
     questionnaire_id: 'feedback_final',
     questionnaire_version: '1.0.0',
     status: 'submitted',
     artifact: selectedReference(session, 1),
     timestamp: pairedNow,
     responses: { overall_quality: 4 },
+  }, pairedNow), /current selected feedback checkpoint/)
+
+  const bypass = structuredClone(session)
+  bypass.evaluations.push({
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'submitted',
+    artifact: selectedReference(session, 1),
+    timestamp: '2026-12-01T10:00:02.000Z',
+    responses: { overall_quality: 4 },
+  })
+  bypass.revision++
+  bypass.updated_at = '2026-12-01T10:00:02.000Z'
+  appendResearchEvent(bypass, 'evaluation_submitted', {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    artifact: selectedReference(session, 1),
+  }, bypass.updated_at)
+  const parsedBypass = domain.parseResearchSession(bypass)
+  assert.throws(() => domain.assertResearchSessionTransition(session, parsedBypass), /current selected feedback checkpoint/)
+})
+
+test('CR-R27: an outdated R1 draft cannot be modified or resolved after R2', () => {
+  const atR1 = createReviewAtCheckpoint(createModernReviewSession(), 1)
+  const draftAtR1 = domain.recordEvaluation(atR1, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: selectedReference(atR1, 1),
+    timestamp: pairedNow,
+    responses: { overall_quality: 3 },
   }, pairedNow)
-  assert.doesNotThrow(() => domain.parseResearchSession(historical))
+  const atR2 = appendSelectedCheckpoint(draftAtR1)
+  assert.throws(() => domain.recordEvaluation(atR2, {
+    ...atR2.evaluations.at(-1),
+    timestamp: '2026-12-01T10:00:02.000Z',
+    responses: { overall_quality: 4 },
+  }, '2026-12-01T10:00:02.000Z'), /current selected feedback checkpoint/)
+  assert.throws(() => domain.recordEvaluation(atR2, {
+    ...atR2.evaluations.at(-1),
+    status: 'submitted',
+    timestamp: '2026-12-01T10:00:02.000Z',
+  }, '2026-12-01T10:00:02.000Z', 'submitted'), /current selected feedback checkpoint/)
+
+  const bypass = structuredClone(atR2)
+  bypass.evaluations.at(-1).status = 'submitted'
+  bypass.evaluations.at(-1).responses = { overall_quality: 4 }
+  bypass.evaluations.at(-1).timestamp = '2026-12-01T10:00:02.000Z'
+  bypass.revision++
+  bypass.updated_at = '2026-12-01T10:00:02.000Z'
+  appendResearchEvent(bypass, 'evaluation_submitted', {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    artifact: selectedReference(bypass, 1),
+  }, bypass.updated_at)
+  const parsedBypass = domain.parseResearchSession(bypass)
+  assert.throws(() => domain.assertResearchSessionTransition(atR2, parsedBypass), /current selected feedback checkpoint/)
+})
+
+test('CR-R28: repeated baseline draft changes persist without resolution events', () => {
+  const session = createSelectedPreBaselineSession()
+  const artifact = selectedReference(session, 0)
+  const first = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact,
+    timestamp: pairedNow,
+    responses: { overall_quality: 2 },
+  }, pairedNow)
+  const second = domain.recordEvaluation(first, {
+    ...first.evaluations.at(-1),
+    timestamp: '2026-12-01T10:00:01.000Z',
+    responses: { overall_quality: 3, comment: 'Updated draft.' },
+  }, '2026-12-01T10:00:01.000Z')
+  assert.equal(second.evaluations.at(-1).responses.overall_quality, 3)
+  assert.deepEqual(second.events, session.events)
+})
+
+test('CR-R29: repeated current final questionnaire drafts persist without resolution events', () => {
+  const session = createModernReviewSession()
+  const draft = domain.recordEvaluation(session, {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: selectedReference(session, 2),
+    timestamp: pairedNow,
+    responses: { overall_quality: 2 },
+  }, pairedNow)
+  const updatedDraft = domain.recordEvaluation(draft, {
+    ...draft.evaluations.at(-1),
+    timestamp: '2026-12-01T10:00:01.000Z',
+    responses: { overall_quality: 3, comment: 'Updated draft.' },
+  }, '2026-12-01T10:00:01.000Z')
+  assert.equal(updatedDraft.evaluations.at(-1).responses.overall_quality, 3)
+  assert.deepEqual(updatedDraft.events, session.events)
 })
 
 test('CR-R06: same-reference updates are allowed for the current selected revision', () => {
@@ -1477,7 +1629,7 @@ test('CR-R06: same-reference updates are allowed for the current selected revisi
 })
 
 test('CR-R07: historical final evaluation updates and removals are rejected', () => {
-  let previous = createModernReviewSession()
+  let previous = createReviewAtCheckpoint(createModernReviewSession(), 1)
   previous = domain.recordEvaluation(previous, {
     questionnaire_id: 'feedback_final',
     questionnaire_version: '1.0.0',
@@ -1486,6 +1638,7 @@ test('CR-R07: historical final evaluation updates and removals are rejected', ()
     timestamp: pairedNow,
     responses: { overall_quality: 4 },
   }, pairedNow)
+  previous = appendSelectedCheckpoint(previous)
   const changed = structuredClone(previous)
   changed.evaluations[1].responses.overall_quality = 5
   changed.revision++
@@ -1495,7 +1648,7 @@ test('CR-R07: historical final evaluation updates and removals are rejected', ()
     questionnaire_version: '1.0.0',
     artifact: selectedReference(changed, 1),
   }, changed.updated_at)
-  assert.throws(() => domain.assertResearchSessionTransition(previous, changed), /current selected feedback evaluation/)
+  assert.throws(() => domain.assertResearchSessionTransition(previous, changed), /current selected feedback checkpoint/)
 
   const removed = structuredClone(previous)
   removed.evaluations = removed.evaluations.filter(item => item.questionnaire_id !== 'feedback_final')

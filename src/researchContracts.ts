@@ -1401,6 +1401,22 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
           `${item.questionnaire_id}:${canonicalJson(item.artifact)}` === key)
         requireThat(nextEvaluation, 'Modern paired evaluation history cannot be removed or reassigned.')
         if (canonicalJson(nextEvaluation) === canonicalJson(priorEvaluation)) continue
+        if (priorEvaluation.questionnaire_id === 'feedback_final') {
+          const currentRevision = nextFeedback.review?.selected_review?.revisions.at(-1)?.revision ?? 0
+          requireThat(isSelectedFeedbackRef(nextEvaluation.artifact)
+            && nextEvaluation.artifact.revision === currentRevision,
+          'Only the current selected feedback checkpoint can be changed.')
+        }
+        if (priorEvaluation.status === 'draft' && nextEvaluation.status === 'draft') {
+          const hasResolutionEvent = appendedEvents.some(event =>
+            ['evaluation_submitted', 'evaluation_updated', 'evaluation_skipped'].includes(event.type)
+            && isRecord(event.details)
+            && event.details.questionnaire_id === priorEvaluation.questionnaire_id
+            && canonicalJson(event.details.artifact) === canonicalJson(priorEvaluation.artifact))
+          requireThat(!hasResolutionEvent,
+            'Draft-to-draft questionnaire persistence cannot emit a resolution event.')
+          continue
+        }
         if (priorEvaluation.questionnaire_id === 'feedback_baseline'
           && (priorEvaluation.status === 'submitted' || priorEvaluation.status === 'skipped')) {
           throw new Error('A resolved selected-original baseline evaluation is immutable.')
@@ -1424,6 +1440,16 @@ export function assertResearchSessionTransition(previousValue: ResearchSession, 
           && canonicalJson(event.details.artifact) === canonicalJson(priorEvaluation.artifact))
         requireThat(matchingEvent,
           'Modern paired evaluation changes require the matching resolution or same-reference update event.')
+      }
+      const previousEvaluationKeys = new Set(previous.evaluations.map(item =>
+        `${item.questionnaire_id}:${canonicalJson(item.artifact)}`))
+      for (const evaluation of next.evaluations) {
+        if (evaluation.questionnaire_id !== 'feedback_final'
+          || previousEvaluationKeys.has(`${evaluation.questionnaire_id}:${canonicalJson(evaluation.artifact)}`)) continue
+        const currentRevision = nextFeedback.review?.selected_review?.revisions.at(-1)?.revision ?? 0
+        requireThat(isSelectedFeedbackRef(evaluation.artifact)
+          && evaluation.artifact.revision === currentRevision,
+        'A new final evaluation must reference the current selected feedback checkpoint.')
       }
     }
   } else if (priorFeedback) {
@@ -1928,19 +1954,16 @@ export function recordEvaluation(
     'A modern paired evaluation update requires an existing same-reference record.')
   requireThat(!modernPairedReview || !options.preserveHistory || existingIndex < 0,
     'Modern paired evaluation history cannot duplicate the same questionnaire reference.')
-  if (modernPairedReview && status === 'updated' && evaluation.questionnaire_id === 'feedback_final') {
-    const selection = session.feedback?.format === 'paired_document_generation'
-      ? session.feedback.review?.selection
+  if (modernPairedReview && evaluation.questionnaire_id === 'feedback_final') {
+    const review = session.feedback?.format === 'paired_document_generation'
+      ? session.feedback.review
       : undefined
-    const latestRevision = session.feedback?.format === 'paired_document_generation'
-      ? session.feedback.review?.selected_review?.revisions.at(-1)?.revision ?? 0
-      : -1
-    requireThat(selection
-      && isSelectedFeedbackRef(evaluation.artifact)
-      && evaluation.artifact.condition === selection.condition
-      && evaluation.artifact.generation_run_id === selection.generation_run_id
-      && evaluation.artifact.revision === latestRevision,
-    'Only the current selected feedback evaluation can be updated.')
+    requireThat(review?.selection && review.selected_review,
+      'A final evaluation requires a selected feedback checkpoint.')
+    validateSelectedFeedbackReference(evaluation.artifact, review)
+    const latestRevision = review.selected_review.revisions.at(-1)?.revision ?? 0
+    requireThat(evaluation.artifact.revision === latestRevision,
+      'A final evaluation must reference the current selected feedback checkpoint.')
   }
   let feedback = session.feedback
   if (modernPairedReview && evaluation.questionnaire_id === 'feedback_baseline'
