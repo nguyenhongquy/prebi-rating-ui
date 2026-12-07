@@ -41,7 +41,7 @@ export interface FeedbackReviewWorkflowContext {
   flushPendingAutosave(): Promise<void>
 }
 
-type PendingCandidate = { sessionId: string; candidate: ResearchSession }
+type PendingCandidate = { sessionId: string; predecessor: ResearchSession; candidate: ResearchSession }
 
 export function createFeedbackReviewWorkflow(
   workspace: WorkflowWorkspace,
@@ -121,7 +121,7 @@ export function createFeedbackReviewWorkflow(
         throw new Error('A workflow transition must advance exactly one research-session revision.')
       }
       assertCurrent(sessionId, predecessor.lecturer_id, operation)
-      pendingCandidate = { sessionId, candidate }
+      pendingCandidate = { sessionId, predecessor, candidate }
       await workspace.save(candidate)
       const stored = await workspace.readDurableSession(sessionId)
       if (!stored || canonicalJson(stored) !== canonicalJson(candidate)) {
@@ -150,7 +150,12 @@ export function createFeedbackReviewWorkflow(
         throw new Error('The exact pending candidate cannot be retried in the current research context.')
       }
       await workspace.retry(pending.sessionId)
-      const stored = await workspace.readDurableSession(pending.sessionId)
+      let stored = await workspace.readDurableSession(pending.sessionId)
+      if (stored
+        && canonicalJson(stored) === canonicalJson(pending.predecessor)) {
+        await workspace.save(pending.candidate)
+        stored = await workspace.readDurableSession(pending.sessionId)
+      }
       if (!stored || canonicalJson(stored) !== canonicalJson(pending.candidate)) {
         throw new Error('Exact retry did not establish the pending candidate in durable storage.')
       }

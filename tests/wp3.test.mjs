@@ -73,6 +73,20 @@ function pair(lecturerId = 'wp3-synthetic-lecturer') {
   return confirmPair(createConfirmedSession({ lecturerId }))
 }
 
+function sentinelPair() {
+  const session = confirmPair(createConfirmedSession({ text: 'Reflection with no condition metadata.' }))
+  for (const [condition, runId] of [
+    ['G1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+    ['G1.1', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'],
+  ]) {
+    const original = session.feedback.conditions[condition].original
+    original.provenance.run_id = runId
+    original.provenance.model_name = 'INTERNAL_PROVENANCE_SENTINEL'
+    original.provenance.generation_parameters.internal_marker = 'INTERNAL_PARAMETERS_SENTINEL'
+  }
+  return session
+}
+
 function baselineSelectedSession() {
   const confirmed = pair()
   const assigned = contracts.initializeFeedbackReview(confirmed, now, () => 0)
@@ -320,6 +334,61 @@ test('WP3-T15–T25: practical selection is independent and baseline disclosure 
   assert.equal(JSON.stringify(informed).includes(resolvedBaseline.feedback.review.selection.generation_run_id), false)
 })
 
+test('WP3-CR-R03: all disclosure selectors filter internal identity and provenance sentinels', () => {
+  const session = sentinelPair()
+  const assigned = contracts.initializeFeedbackReview(session, now, () => 0)
+  const comparison = disclosure.selectComparisonDisclosure(assigned)
+  const comparisonJson = JSON.stringify(comparison)
+  assert.deepEqual(comparison.confirmed_analytics, assigned.analytics.reviewed)
+  assert.deepEqual(comparison.candidates.map(candidate => candidate.label), ['A', 'B'])
+
+  const selected = contracts.selectFeedbackCandidate(
+    contracts.skipPairedFeedbackEvaluation(assigned, now),
+    'A',
+    now,
+  )
+  const baseline = disclosure.selectBaselineDisclosure(selected)
+  const baselineJson = JSON.stringify(baseline)
+  assert.deepEqual(Object.keys(baseline), ['qualitative_feedback'])
+  assert.deepEqual(baseline.qualitative_feedback, comparison.candidates[0].qualitative_feedback)
+
+  const selection = selected.feedback.review.selection
+  const baselineResolved = contracts.recordEvaluation(selected, {
+    questionnaire_id: 'feedback_baseline',
+    questionnaire_version: '1.0.0',
+    status: 'skipped',
+    artifact: {
+      type: 'feedback',
+      condition: selection.condition,
+      generation_run_id: selection.generation_run_id,
+      revision: 0,
+    },
+    timestamp: now,
+  }, now, 'skipped')
+  const informed = disclosure.selectInformedReviewDisclosure(baselineResolved)
+  const informedJson = JSON.stringify(informed)
+  const original = baselineResolved.feedback.conditions.G1.original
+  assert.deepEqual(informed.assessment, original.output.assessment)
+  assert.deepEqual(informed.evidence_synthesis, original.output.evidence_synthesis)
+  assert.deepEqual(informed.qualitative_feedback, baseline.qualitative_feedback)
+
+  const outputs = [comparisonJson, baselineJson, informedJson]
+  for (const output of outputs) {
+    for (const marker of [
+      '"G1"',
+      '"G1.1"',
+      '"condition"',
+      '"display_order"',
+      '"generation_run_id"',
+      '"provenance"',
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      'INTERNAL_PROVENANCE_SENTINEL',
+      'INTERNAL_PARAMETERS_SENTINEL',
+    ]) assert.equal(output.includes(marker), false, `Disclosure leaked ${marker}.`)
+  }
+})
+
 test('WP3-T26–T41: exact checkpoints sequence final questionnaires and preserve independent outcomes', () => {
   const session = baselineSelectedSession()
   const r1Draft = contracts.currentSelectedFeedbackDraft(session)
@@ -373,6 +442,82 @@ test('WP3-T26–T41: exact checkpoints sequence final questionnaires and preserv
     /checkpoint to be saved/)
 })
 
+test('WP3-CR-R02: direct transitions enforce final-record checkpoint boundaries', () => {
+  const baseline = baselineSelectedSession()
+  const makeUncheckpointedDraft = session => {
+    const draft = contracts.currentSelectedFeedbackDraft(session)
+    draft.assessment.component_assessments[0].justification = 'Uncheckpointed direct-transition edit.'
+    return contracts.updateSelectedFeedbackDraft(session, draft, now)
+  }
+  const uncheckpointed = makeUncheckpointedDraft(baseline)
+  const currentReference = contracts.latestSelectedFeedbackCheckpoint(baseline).artifact
+  const finalDraft = {
+    questionnaire_id: 'feedback_final',
+    questionnaire_version: '1.0.0',
+    status: 'draft',
+    artifact: currentReference,
+    timestamp: now,
+    responses: { overall_quality: 4 },
+  }
+  const finalFromBaseline = contracts.recordEvaluation(baseline, finalDraft, now)
+  const finalWithUncheckpointedPredecessor = structuredClone(uncheckpointed)
+  finalWithUncheckpointedPredecessor.evaluations = structuredClone(finalFromBaseline.evaluations)
+  finalWithUncheckpointedPredecessor.revision++
+  finalWithUncheckpointedPredecessor.updated_at = '2026-12-02T10:00:00.000Z'
+  assert.throws(() => contracts.assertResearchSessionTransition(
+    uncheckpointed,
+    finalWithUncheckpointedPredecessor,
+  ), /Final research records require/)
+
+  const initialOutcome = contracts.recordSelectedFeedbackOutcome(baseline, 'assessment', 'agree', undefined, now)
+  const introducedOutcome = structuredClone(uncheckpointed)
+  introducedOutcome.feedback.review.selected_review.finalization =
+    structuredClone(initialOutcome.feedback.review.selected_review.finalization)
+  introducedOutcome.revision++
+  introducedOutcome.updated_at = '2026-12-02T10:00:00.000Z'
+  assert.throws(() => contracts.assertResearchSessionTransition(uncheckpointed, introducedOutcome),
+    /Final research records require/)
+
+  const editedWithOutcome = makeUncheckpointedDraft(initialOutcome)
+  const changedOutcome = contracts.recordSelectedFeedbackOutcome(
+    initialOutcome,
+    'assessment',
+    'other',
+    'Explicit correction.',
+    '2026-12-02T10:00:00.000Z',
+  )
+  const changedOutcomeWithUncheckpointedPredecessor = structuredClone(editedWithOutcome)
+  changedOutcomeWithUncheckpointedPredecessor.feedback.review.selected_review.finalization =
+    structuredClone(changedOutcome.feedback.review.selected_review.finalization)
+  changedOutcomeWithUncheckpointedPredecessor.revision++
+  changedOutcomeWithUncheckpointedPredecessor.updated_at = '2026-12-02T10:00:00.000Z'
+  assert.throws(() => contracts.assertResearchSessionTransition(
+    editedWithOutcome,
+    changedOutcomeWithUncheckpointedPredecessor,
+  ), /Final research records require/)
+
+  const edited = makeUncheckpointedDraft(baseline)
+  const checkpoint = contracts.checkpointSelectedFeedback(edited, 'field_blur', '2026-12-02T10:00:00.000Z')
+  assert.doesNotThrow(() => contracts.assertResearchSessionTransition(baseline, checkpoint))
+  const checkpointReference = contracts.latestSelectedFeedbackCheckpoint(checkpoint).artifact
+  const finalAfterCheckpoint = contracts.recordEvaluation(checkpoint, {
+    ...finalDraft,
+    artifact: checkpointReference,
+    timestamp: '2026-12-02T10:00:01.000Z',
+  }, '2026-12-02T10:00:01.000Z')
+  assert.throws(() => contracts.assertResearchSessionTransition(baseline, finalAfterCheckpoint),
+    /Final research records require/)
+  const outcomeAfterCheckpoint = contracts.recordSelectedFeedbackOutcome(
+    checkpoint,
+    'feedback',
+    'agree',
+    undefined,
+    '2026-12-02T10:00:01.000Z',
+  )
+  assert.throws(() => contracts.assertResearchSessionTransition(baseline, outcomeAfterCheckpoint),
+    /Final research records require/)
+})
+
 test('WP3-T42–T50: workspace coordinator blocks overlays and recovers only exact durable candidates', async () => {
   const session = pair()
   const { workspace, workflow } = await newWorkspace(session)
@@ -381,6 +526,8 @@ test('WP3-T42–T50: workspace coordinator blocks overlays and recovers only exa
   const failedAssignment = structuredClone(lastSessionWrite)
   assert.equal(workflow.hasPendingRecovery, true)
   assert.equal((await workspace.readDurableSession(session.session_id)).feedback.review, undefined)
+  const emergencyExport = await workspace.exportWorkspace([], true)
+  assert.deepEqual(emergencyExport.sessions.find(item => item.session_id === session.session_id), failedAssignment)
   await assert.rejects(workflow.comparisonDisclosure(session.session_id), /exact candidate/)
   writeFailure = undefined
   const retried = await workflow.retry()
@@ -446,10 +593,20 @@ test('WP3-T42–T50: workspace coordinator blocks overlays and recovers only exa
   assert.deepEqual(recoveredOutcome, failedOutcome)
   assert.equal(recoveredOutcome.feedback.review.selected_review.finalization.assessment.outcome, 'agree')
 
+  const incompleteSession = pair()
+  const incompleteAssigned = contracts.initializeFeedbackReview(incompleteSession, now, () => 1)
+  const incompleteDraft = contracts.updatePairedFeedbackEvaluationDraft(incompleteAssigned, {
+    release_readiness: { A: 'edit' },
+    comments: { general: 'Incomplete but valid trajectory.' },
+  }, now)
+  await workspace.save(incompleteSession)
+  await workspace.save(incompleteAssigned)
+  await workspace.save(incompleteDraft)
   const exported = await workspace.exportWorkspace()
   const exportedSession = exported.sessions.find(item => item.session_id === session.session_id)
   assert.deepEqual(exportedSession.feedback.review.display_order, selected.feedback.review.display_order)
   assert.ok(exportedSession.feedback.conditions[selection.condition].original.provenance.run_id)
+  assert.deepEqual(exported.sessions.find(item => item.session_id === incompleteSession.session_id), incompleteDraft)
   await workspace.releaseEditing()
   workspaces.delete(workspace)
   entries.clear()
@@ -478,9 +635,68 @@ test('WP3-T42–T50: workspace coordinator blocks overlays and recovers only exa
   await assert.rejects(third.workflow.assign(thirdSession.session_id, thirdSession.revision, now), /not verified/)
   const supersededCandidate = structuredClone(lastSessionWrite)
   assert.equal(third.workflow.hasPendingRecovery, true)
-  await assert.rejects(third.workflow.retry(), /did not establish/)
+  const recoveredAssignment = await third.workflow.retry()
+  assert.deepEqual(recoveredAssignment, supersededCandidate)
   assert.deepEqual(lastSessionWrite, supersededCandidate)
-  assert.equal((await third.workspace.readDurableSession(thirdSession.session_id)).feedback.review, undefined)
+  assert.deepEqual(await third.workspace.readDurableSession(thirdSession.session_id), supersededCandidate)
+  assert.equal(recoveredAssignment.events.filter(event => event.type === 'feedback_comparison_assigned').length, 1)
+})
+
+test('WP3-CR-R01: exact recovery preserves newer and conflicting durable snapshots', async () => {
+  const newerSession = pair()
+  const newer = await newWorkspace(newerSession)
+  writeFailure = new Error('Synthetic persistence failure before competitor write')
+  await assert.rejects(newer.workflow.assign(newerSession.session_id, newerSession.revision, now),
+    /Synthetic persistence failure/)
+  const pendingCandidate = structuredClone(lastSessionWrite)
+  const newerDurable = contracts.updatePairedFeedbackEvaluationDraft(pendingCandidate, {
+    release_readiness: { A: 'ready' },
+    preference: 'tie',
+  }, '2026-12-02T10:00:00.000Z')
+  entries.set(`g1.1::session::${newerSession.session_id}`, structuredClone(newerDurable))
+  const emergency = await newer.workspace.exportWorkspace([], true)
+  assert.deepEqual(emergency.sessions.find(item => item.session_id === newerSession.session_id), newerDurable)
+  writeFailure = undefined
+  await assert.rejects(newer.workflow.retry(), /neueren Stand|newer|exact retry/i)
+  assert.deepEqual(await newer.workspace.readDurableSession(newerSession.session_id), newerDurable)
+  assert.equal(newer.workflow.hasPendingRecovery, true)
+
+  await newer.workspace.releaseEditing()
+  workspaces.delete(newer.workspace)
+
+  const conflictSession = pair()
+  const conflict = await newWorkspace(conflictSession)
+  writeFailure = new Error('Synthetic conflicting write failure')
+  await assert.rejects(conflict.workflow.assign(conflictSession.session_id, conflictSession.revision, now),
+    /Synthetic conflicting write failure/)
+  const attemptedCandidate = structuredClone(lastSessionWrite)
+  const alternateBit = attemptedCandidate.feedback.review.display_order.A === 'G1' ? 1 : 0
+  const conflictingDurable = contracts.initializeFeedbackReview(conflictSession, now, () => alternateBit)
+  assert.equal(conflictingDurable.revision, attemptedCandidate.revision)
+  assert.notDeepEqual(conflictingDurable, attemptedCandidate)
+  entries.set(`g1.1::session::${conflictSession.session_id}`, structuredClone(conflictingDurable))
+  writeFailure = undefined
+  await assert.rejects(conflict.workflow.retry(), /Versionskonflikt|conflict|changed|different|did not establish/i)
+  assert.deepEqual(await conflict.workspace.readDurableSession(conflictSession.session_id), conflictingDurable)
+  assert.equal(conflict.workflow.hasPendingRecovery, true)
+})
+
+test('WP3-T51: historical paired migration preserves records without fabricating M8 activity', () => {
+  const historical = { ...pair(), schema_version: '1.2.0' }
+  const original = structuredClone(historical)
+  const migrated = contracts.migrateResearchSession(historical)
+  assert.deepEqual(historical, original)
+  assert.equal(migrated.schema_version, '1.3.0')
+  assert.deepEqual(migrated.feedback.conditions, historical.feedback.conditions)
+  assert.equal(migrated.feedback.review, undefined)
+  assert.deepEqual(migrated.evaluations, historical.evaluations)
+  assert.deepEqual(migrated.events, historical.events)
+  assert.equal(migrated.events.some(event => [
+    'feedback_comparison_assigned',
+    'paired_feedback_evaluation_resolved',
+    'feedback_condition_selected',
+  ].includes(event.type)), false)
+  assert.deepEqual(contracts.migrateResearchSession(migrated), migrated)
 })
 
 test('WP3-T44–T45: context, consent, generation, and stale revisions cannot disclose or advance', async () => {
