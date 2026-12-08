@@ -152,3 +152,109 @@ measured and first-time browser/theme downloads are nontrivial. Ask a human
 reviewer to accept the German chapter, screenshot readability, toolchain
 maintenance burden, and repository organization before adding more chapters,
 CI, or any public publishing target.
+
+## M10-WP1-GA-01 comparative evaluation (2026-12-08)
+
+### Baseline and scope
+
+The evaluation worktree was created on local branch
+`copilot/issue-28-vitepress-evaluation` from the exact approved baseline
+`0ef48aec6f59d04266da3e97cc2f03de0fb40d6e`. The existing MyST source,
+configuration, lockfile, capture script, and five committed screenshots were
+left unchanged. The VitePress copy of `lecturer-demo.md` and each PNG was
+SHA-256-verified against MyST; all five images are the existing reviewed
+synthetic captures, not regenerated output. No application code, CI, public
+hosting, or real API/model workflow was used.
+
+### Fresh-checkout setup
+
+Use Node.js **22.12.0 or newer**, the repository's documented runtime, and npm
+bundled with Node.js. The VitePress static site can be built without installing
+the frontend application:
+
+```bash
+cd docs/user-guide-vitepress
+npm ci
+npm run build
+npm run preview
+```
+
+The preview uses `http://localhost:4174/`. VitePress `1.6.4` and its complete
+dependency graph are pinned in this evaluation directory's package manifest
+and lockfile. For the existing screenshot workflow only, install frontend
+dependencies at the repository root (`npm ci`), then run `npm ci` and
+`npx playwright install chromium` in `docs/user-guide/` before
+`npm run screenshots`. That unchanged script uses the fixed synthetic lecturer
+demo and writes into the MyST image directory. It was inspected but not run
+during this comparison so the five reviewed PNGs would not be overwritten.
+
+### Measured comparison
+
+Both renderers were run sequentially on Node.js **26.13.1** and npm
+**11.20.0**. Install/build times are `/usr/bin/time -p` wall times with warm
+package caches; the MyST theme cache was also warm for the comparable build.
+Disk sizes are `du -sk` measurements. These are one-machine observations,
+not performance guarantees.
+
+| Measure | MyST 1.14.0 baseline | VitePress 1.6.4 evaluation |
+| --- | ---: | ---: |
+| Clean `npm ci` | 0.54 s; 3 packages added | 1.42 s; 126 packages added |
+| Lockfile package entries | 4 | 174 |
+| Installed documentation `node_modules` | 32,856 KiB | 102,676 KiB |
+| Warm HTML build (`npm run build`) | 1.87 s | 2.10 s |
+| Build output | 2 pages; 24,024 KiB; 570 files | 2 pages; 1,928 KiB; 34 files |
+| `npm audit` findings | 0 | 3 (2 moderate, 1 high; no fix available) |
+| Build warnings | Node experimental `localStorage` and deprecated `url.parse()` warnings | None observed |
+
+The first MyST build took **5.86 s** and fetched its book theme through
+`api.mystmd.org` and GitHub; that one-off network-dependent run is not the
+warm-build figure above. Its subsequent build still emitted the Node warnings.
+VitePress installation also warned about unapproved `esbuild` and `fsevents`
+install scripts. Its audit report names `vitepress` (moderate), `esbuild`
+(moderate), and `vite` (high); npm reported no available fixes. The VitePress
+output is about 12.5 times smaller, while its installed dependency tree is
+about 3.1 times larger. Build times are effectively comparable in this
+single-run sample.
+
+### Rendering, links, search, and screenshot reuse
+
+The local VitePress preview returned HTTP 200. Its German navigation and local
+search were exercised; searching for “Bewertungen bestätigen” returned the
+matching chapter section. All five chapter images loaded at their original
+850-pixel width, and all 14 in-page anchor links resolved. Desktop
+**1440×900** and narrow **390×844** views were inspected. The first narrow
+inspection exposed horizontal overflow from the long site title; shortening
+the VitePress navbar title to `PReBi-Handbuch` removed the overflow. The final
+narrow view had no horizontal document overflow, and each image fit the
+content column.
+
+The MyST preview was also inspected at desktop and narrow widths. Its local
+search returned the same chapter content, and all five images loaded. The
+original chapter's long title wraps over several lines on a narrow screen.
+MyST's initial theme download and VitePress's larger dependency tree are the
+main practical differences beyond the measured output size.
+
+The existing Playwright script is reusable without rewriting: it launches
+Vite locally, drives the lecturer route with deterministic synthetic data,
+and does not invoke a backend or model. Screenshot generation, manual capture
+time, and selector-maintenance time were not re-measured here. The prior
+2026-12-01 assessment reports a **3.54 s** automated capture run and estimates
+**5–10 minutes** for manual capture of five states; treat those as prior
+reported evidence, not measurements from this evaluation. Human image and
+instruction review remains necessary.
+
+### Recommendation for Gate B
+
+**Recommend retaining MyST/Jupyter Book 2 for human Gate B acceptance at this
+time.** It provides the same local searchable book experience, has nearly
+identical warm build time, and has a substantially smaller installed
+dependency tree with no audit findings. VitePress produced a smaller static
+site and a clean, readable mobile layout, but its current isolated install
+reported three unresolved audit findings and a materially larger dependency
+tree. Review those findings before accepting VitePress as permanent tooling.
+
+This is a recommendation, not Gate B acceptance or a permanent migration. The
+VitePress directory is an evaluation-only copy; do not retain both frameworks
+as a permanent setup. A human reviewer should make the final selection after
+considering the VitePress audit findings, MyST's first-build network
+dependency, and the repository's desired maintenance burden.
