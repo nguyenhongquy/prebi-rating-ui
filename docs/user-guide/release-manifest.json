@@ -1,0 +1,10 @@
+{
+  "guide_version": "0.1.0-draft",
+  "release_status": "draft",
+  "application_compatibility": {
+    "status": "not_qualified",
+    "frontend_commit": null,
+    "backend_commit": null
+  },
+  "documentation_acceptance": "pending"
+}

@@ -4,7 +4,10 @@
   "scripts": {
     "build": "myst build --html",
     "start": "myst start",
-    "screenshots": "node scripts/capture-screenshots.mjs"
+    "screenshots": "node scripts/capture-screenshots.mjs",
+    "test": "node --test scripts/*.test.mjs",
+    "package": "node scripts/package-guide.mjs",
+    "verify:archive": "node scripts/verify-guide-archive.mjs"
   },
   "devDependencies": {
     "mystmd": "1.14.0",
