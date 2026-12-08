@@ -134,3 +134,89 @@ Reviewed and staged screenshot hashes:
   approval, and DOC12 acceptance remain deferred. No images were promoted,
   no PR was created, and no merge, issue closure, provider call, or deployment
   was performed.
+
+## M10-C1-CORR01 — Targeted corrections
+
+Authority: M10-C1-CORR01 decision on issue #52, comment 7520723186. The
+correction continued the same clean worktree and branch from
+`f34e8dc3a7be3a139a70745bd73676446a9503c6`; local `HEAD` and the remote
+`origin/copilot/issue-52-m10-c1` matched that revision before editing. The
+correction changes only the six-file allowlist:
+
+- `docs/user-guide/scripts/capture-helpers.mjs`
+- `docs/user-guide/scripts/capture-helpers.test.mjs`
+- `docs/user-guide/scripts/package-guide.mjs`
+- `docs/user-guide/scripts/package-guide.test.mjs`
+- `docs/user-guide/README.md`
+- this report
+
+### C1-F01 — Request allowlist and redirects
+
+The capture helper now allows only the observed local Vite document, exact
+Vite client/HMR modules, source module/style extensions, optimized dependency
+modules, the Vite environment module, the four used Figtree fonts, and exact
+logo/favicon paths. Each request must also use the capture origin, an allowed
+HTTP method (`GET`/`HEAD`), and the expected browser resource type. Programmatic
+`fetch`/XHR requests to otherwise allowed source paths are denied. Vite's HMR
+WebSocket remains explicitly blocked and recorded; other WebSocket attempts
+fail the capture.
+
+Allowed HTTP resources are fetched with automatic redirect following disabled.
+Redirect responses are recorded and aborted before the browser can request the
+destination. Controlled tests return redirects to both same-origin API and
+external destinations; neither destination is reached. The tests also check
+programmatic access to an otherwise allowed script URL, disallowed `POST`,
+external HTTP, same-origin API, and WebSocket attempts. These checks establish
+the exercised contract only; this report does not claim general network
+isolation beyond those observations.
+
+### C1-F02 — Fresh, source-bound archive build
+
+`npm run package` now refuses dirty/uncommitted documentation sources, records
+their exact `HEAD`, removes `_build/html`, and invokes a fresh
+`npm run build`. It rechecks source cleanliness and commit identity after the
+build, verifies the required generated HTML, creates a candidate ZIP, and runs
+the extracted-archive verifier before atomically publishing the final ZIP. A
+build, verification, or source-identity failure removes the candidate and
+does not leave an old or misleading archive. The generated manifest records
+the commit actually used for that build, plus runtime and pinned tool
+versions.
+
+Regression coverage starts with deliberately stale HTML in a committed
+temporary repository, verifies that the packaging build replaces it, and
+checks the exact source SHA. A second case mutates a guide source during the
+build and confirms that packaging fails its post-build cleanliness check.
+Ordinary `npm run build` remains independent; only packaging enforces a fresh
+committed-source build.
+
+### C1-F03 — Loopback viewing
+
+The generated German `ANSEHEN.txt` and maintenance README specify
+`python3 -m http.server 8000 --bind 127.0.0.1`. The archive-content test
+asserts this exact loopback binding.
+
+### CORR01 reverification
+
+| Command or check | Result |
+| --- | --- |
+| `npm test` in `docs/user-guide` | **8 passed, 0 failed**, including redirects, programmatic requests, stale HTML, and source mutation during build. |
+| `npm run build` in `docs/user-guide` | **14 pages built** without starting the application or running screenshot capture. The cached theme was reused. |
+| `npm run screenshots` in `docs/user-guide` | All five synthetic legacy screenshots completed in a fresh staging directory; two local HMR WebSocket attempts were blocked and recorded. |
+| `npm run screenshots -- --test-fail-after-first-image` | Failed deliberately after one staged image; browser and Vite server cleanup completed. A follow-up request confirmed port 4179 was closed. |
+| Reviewed-image comparison | All five staged hashes exactly matched the reviewed hashes above after both successful and deliberately failed captures; tracked images remain unchanged. |
+| `npm run package` after committing CORR01 | Performed its own clean-source fresh build, generated a candidate with the actual CORR01 source commit, verified the extracted candidate, then published the ZIP. |
+| `npm run verify:archive` | The generated archive extracted and passed representative lecturer navigation, search for `Pseudonymisierung`, and all five reviewed images via local HTTP. External requests were blocked; observed viewing-time CDN origins remained `cdn.jsdelivr.net` and `cdnjs.cloudflare.com`. |
+| Scope and preservation | Exactly the six authorized files changed; reviewed images, chapter content, lockfiles, application code, navigation, and all other C1 files remain unchanged. |
+
+Build warnings were the previously recorded MyST experimental `localStorage`
+and `url.parse()` deprecation warnings. Capture still emits existing Vite
+warnings about application `/public/fonts/...` URLs. No dependency or
+lockfile changes were made. The npm audit findings recorded above remain
+unmodified and outside this correction's scope.
+
+CORR01 does not change any C1-AC01–12 disposition or claim final acceptance.
+The draft remains unqualified, documentation acceptance remains pending, and
+N01/N02/N03/N04 plus prior C0 obligations remain deferred as described in the
+authorized handoff. No screenshots were promoted; no provider/backend call,
+PR, issue comment, merge, issue closure, deployment, or further activation
+occurred.

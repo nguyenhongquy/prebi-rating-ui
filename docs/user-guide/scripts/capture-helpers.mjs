@@ -2,30 +2,29 @@ import { mkdir, mkdtemp, readdir, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const staticPathPrefixes = [
-  '/@fs/',
-  '/@id/',
-  '/@vite/',
-  '/@react-refresh',
-  '/assets/',
-  '/node_modules/',
-  '/public/fonts/',
-  '/src/',
+const staticResourceRules = [
+  { path: /^\/$|^\/index\.html$/, types: ['document'] },
+  { path: /^\/(?:PReBi_Logo\.png|ph-ludwigsburg-logo\.png|favicon\.ico)$/, types: ['image'] },
+  { path: /^\/(?:@vite\/client|@react-refresh)$/, types: ['script'] },
+  { path: /^\/src\/[A-Za-z0-9._/-]+\.(?:tsx?|css)$/, types: ['script', 'stylesheet'] },
+  { path: /^\/node_modules\/\.vite\/deps\/[A-Za-z0-9._/-]+\.js$/, types: ['script'] },
+  { path: /^\/node_modules\/vite\/dist\/client\/env\.mjs$/, types: ['script'] },
+  { path: /^\/public\/fonts\/Figtree\/Figtree-(?:Regular|Medium|SemiBold|Bold)\.ttf$/, types: ['font'] },
 ]
-const staticPaths = new Set([
-  '/',
-  '/PReBi_Logo.png',
-  '/favicon.ico',
-  '/index.html',
-  '/ph-ludwigsburg-logo.png',
-])
 
 function isAllowedStaticRequest(request, origin) {
-  const url = new URL(request.url())
+  let url
+  try {
+    url = new URL(request.url())
+  } catch {
+    return false
+  }
+  const resourceRule = staticResourceRules.find(rule => rule.path.test(url.pathname))
   return url.origin === origin
+    && !url.username
+    && !url.password
     && ['GET', 'HEAD'].includes(request.method())
-    && (staticPaths.has(url.pathname)
-      || staticPathPrefixes.some(prefix => url.pathname.startsWith(prefix)))
+    && resourceRule?.types.includes(request.resourceType()) === true
 }
 
 function isExpectedLocalHmrSocket(socketUrl, baseUrl) {
@@ -50,12 +49,26 @@ export async function createCaptureSession(browser, { baseUrl, viewport }) {
   await context.route('**/*', async route => {
     const request = route.request()
     if (isAllowedStaticRequest(request, origin)) {
-      await route.continue()
+      const response = await route.fetch({ maxRedirects: 0 })
+      if (response.status() >= 300 && response.status() < 400) {
+        blockedRequests.push({
+          type: 'http-redirect',
+          method: request.method(),
+          resourceType: request.resourceType(),
+          status: response.status(),
+          url: request.url(),
+          location: response.headers().location,
+        })
+        await route.abort()
+        return
+      }
+      await route.fulfill({ response })
       return
     }
     blockedRequests.push({
       type: 'http',
       method: request.method(),
+      resourceType: request.resourceType(),
       url: request.url(),
     })
     await route.abort()

@@ -87,20 +87,29 @@ Run the Node built-in tests (including fail-closed local capture fixtures):
 npm test
 ```
 
-After a successful build, package the static HTML and inspect the extracted
-archive through a local HTTP server:
+Create a draft archive (the package command performs a fresh build) and
+inspect the extracted archive through a local HTTP server:
 
 ```bash
 npm run package
 npm run verify:archive
 ```
 
-The package command refuses missing build output and requires documentation
-sources to be committed, so its metadata names the actual source commit rather
-than a circular archive or future commit. The ignored archive is written to
-`dist/prebi-user-guide-0.1.0-draft.zip`. It contains `html/`,
-`release-manifest.json`, and the German `ANSEHEN.txt`; it is a local draft
-artifact, not a published release.
+The package command first requires clean, committed guide sources, removes any
+existing generated HTML, and runs a fresh `npm run build`. It rechecks source
+identity and cleanliness before creating a candidate archive, then verifies
+the extracted archive before publishing the local ZIP. A failed build or
+verification removes the candidate and does not leave a success-shaped
+archive. Metadata names the exact source commit used by the build. To view an
+extracted archive, bind the static server to loopback:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+The ignored archive is written to `dist/prebi-user-guide-0.1.0-draft.zip`. It
+contains `html/`, `release-manifest.json`, and the German `ANSEHEN.txt`; it is
+a local draft artifact, not a published release.
 
 Maintain the four states in `release-manifest.json` deliberately. Compatibility
 must remain `not_qualified` until an applicable integrated frontend/backend
