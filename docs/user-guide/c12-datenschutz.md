@@ -1,0 +1,95 @@
+---
+title: Datenschutz und häufige Fragen
+---
+
+# Datenschutz und häufige Fragen
+
+:::{warning} Entwurfsstand (C0)
+Dieses Kapitel ist ein Entwurf. Noch offene betriebliche und
+datenschutzbezogene Festlegungen werden erst mit dem freigegebenen
+Anwendungsstand ergänzt (**Kandidatenabhängig**).
+:::
+
+## Wo liegen die Daten?
+
+- Alle Arbeitsstände (vorbereitete Reflexionen, Analysen, Bewertungen,
+  Rückmeldungen, Freigaben) werden **lokal in Ihrem Browser** auf Ihrem Gerät
+  gespeichert.
+- Es gibt **keine Anmeldung, keine Serverablage und keine
+  Cloud-Synchronisierung**. Sicherungen erstellen Sie selbst als Datei
+  (siehe
+  [Forschungsdaten sichern und wiederherstellen](c10-forschungsdaten-sichern.md)).
+- Auf gemeinsam genutzten Geräten sind Browserdaten nicht privat. Verwenden
+  Sie ein eigenes Benutzerkonto des Betriebssystems.
+
+## Was verlässt den Browser – und wann?
+
+Inhalte werden nur in zwei Fällen extern verarbeitet, jeweils **nur nach
+Ihrer ausdrücklichen Zustimmung**, die pro Anwendungssitzung gilt:
+
+1. **Analyse**: Die vorbereiteten, von Ihnen pseudonymisierten
+   Reflexionstexte werden an den Analysedienst übermittelt (siehe
+   [Reflexionsanalysen erstellen](c03-reflexionsanalysen-erstellen.md)).
+2. **Rückmeldungen**: Die bestätigte Analyse – einschließlich des
+   zugehörigen Reflexionstexts – wird an den Feedbackdienst übermittelt
+   (siehe [Rückmeldungen generieren](c05-rueckmeldungen-generieren.md)).
+
+Ohne Zustimmung startet keine externe Verarbeitung. Ein Rückzug der
+Zustimmung pausiert ausstehende Anfragen; bereits übermittelte Anfragen kann
+er nicht zurückholen.
+
+:::{important} Pseudonymisierung bleibt Ihre Aufgabe
+Die Anwendung erkennt personenbezogene Angaben **nicht automatisch**. Alles,
+was Sie in der Vorbereitung nicht entfernen, ist Teil des Textes, der extern
+verarbeitet wird (siehe
+[Reflexionen vorbereiten](c02-reflexionen-vorbereiten.md)).
+:::
+
+## Die vertrauliche Zuordnungsdatei
+
+Die Zuordnung zwischen Studierenden (ursprünglichen Dateinamen) und
+pseudonymisierten Reflexionskennungen steht **nur** in der vertraulichen
+Zuordnungsdatei aus der Vorbereitung. Sie ist **nicht** Teil des
+Arbeitsstands, der Sicherungsdateien oder der externen Verarbeitung.
+Bewahren Sie sie geschützt und getrennt von allen anderen Dateien auf. Ohne
+sie können Rückmeldungen später nicht mehr den Studierenden zugeordnet
+werden; mit ihr zusammen wären Sicherungen re-identifizierbar.
+
+## Was erhalten Studierende?
+
+Studierendengerichtete Briefe enthalten nur die freigegebene Rückmeldung und
+– bei erweiterten Freigaben – den bestätigten Reflexionstext mit
+Belegstellen. **Nicht enthalten** sind Bewertungszahlen, interne
+Forschungsangaben und Angaben zur Herkunft der Rückmeldung (siehe
+[Rückmeldungen exportieren](c09-rueckmeldungen-exportieren.md)). Die
+Weitergabe erfolgt ausschließlich manuell durch Sie.
+
+## Häufige Fragen
+
+**Eine PDF-Datei wird nicht angenommen.**
+Gescannte PDFs ohne Textebene, passwortgeschützte und beschädigte Dateien
+werden nicht verarbeitet – siehe
+[Reflexionen vorbereiten](c02-reflexionen-vorbereiten.md).
+
+**Eine Analyse oder Rückmeldung wurde unterbrochen. Sind Daten verloren?**
+Gespeicherte Ergebnisse bleiben erhalten; die unterbrochene Anfrage wird als
+ungewiss markiert und kann ausdrücklich wiederholt werden – siehe
+[Arbeit unterbrechen und fortsetzen](c11-arbeit-fortsetzen.md).
+
+**Der Arbeitsbereich ist schreibgeschützt.**
+Es bearbeitet bereits ein anderes Fenster, oder die Bearbeitung wurde noch
+nicht übernommen – siehe
+[Arbeit unterbrechen und fortsetzen](c11-arbeit-fortsetzen.md).
+
+**Nach dem Löschen von Browserdaten fehlt der Arbeitsstand.**
+Lokale Daten sind keine Sicherung. Stellen Sie den Stand aus Ihrer zuletzt
+exportierten Datei wieder her – siehe
+[Forschungsdaten sichern und wiederherstellen](c10-forschungsdaten-sichern.md).
+
+**Kann ich auf einem zweiten Gerät weiterarbeiten?**
+Ja, über Export auf dem einen und Wiederherstellung auf dem anderen Gerät.
+Beachten Sie, dass die Wiederherstellung den dortigen Arbeitsbereich ersetzt.
+
+**Darf ich echte Studierendendaten in der Legacy-Demo verwenden?**
+Nein. Die Legacy-Demo ist eine rein synthetische Demonstration und nicht Teil
+des G1.1-Arbeitsablaufs.

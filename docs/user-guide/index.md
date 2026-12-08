@@ -4,13 +4,38 @@ title: PReBi-Benutzerhandbuch
 
 # PReBi-Benutzerhandbuch
 
-Dieses lokale Handbuch enthält derzeit nur eine Anleitung für die synthetische
-Legacy-Demo des Dozierenden-Workflows. Sie ist weder eine G1.1-Anleitung noch
-ein freigegebener Forschungs- oder Produktionsablauf.
+Dieses lokale Handbuch enthält die entstehende G1.1-Anleitung für Dozierende
+sowie – deutlich getrennt – die Anleitung zur synthetischen Legacy-Demo.
 
-## Kapitel
+:::{warning} Entwurfsstand (C0)
+Die G1.1-Kapitel sind ein Entwurf. Sie wurden noch nicht gegen den
+endgültigen, freigegebenen Anwendungsstand geprüft und sind nicht als
+Freigabe- oder Abnahmedokumentation zu verstehen. Mit **Kandidatenabhängig**
+markierte Inhalte werden erst in einem späteren Schritt ergänzt oder
+bestätigt.
+:::
 
-- [Synthetischen Dozierenden-Workflow durchlaufen](lecturer-demo.md)
+## G1.1-Anleitung (Entwurf)
+
+1. [Anwendung starten](c01-anwendung-starten.md)
+2. [Reflexionen vorbereiten](c02-reflexionen-vorbereiten.md)
+3. [Reflexionsanalysen erstellen](c03-reflexionsanalysen-erstellen.md)
+4. [Analysen prüfen und bestätigen](c04-analysen-pruefen.md)
+5. [Rückmeldungen generieren](c05-rueckmeldungen-generieren.md)
+6. [Rückmeldungen vergleichen](c06-rueckmeldungen-vergleichen.md)
+7. [Rückmeldungen prüfen und überarbeiten](c07-rueckmeldungen-ueberarbeiten.md)
+8. [Rückmeldungen freigeben oder ablehnen](c08-rueckmeldungen-freigeben.md)
+9. [Rückmeldungen exportieren](c09-rueckmeldungen-exportieren.md)
+10. [Forschungsdaten sichern und wiederherstellen](c10-forschungsdaten-sichern.md)
+11. [Arbeit unterbrechen und fortsetzen](c11-arbeit-fortsetzen.md)
+12. [Datenschutz und häufige Fragen](c12-datenschutz.md)
+
+## Legacy-Demo (keine G1.1-Anleitung)
+
+- [Synthetischen Dozierenden-Workflow durchlaufen](lecturer-demo.md) –
+  beschreibt ausschließlich die synthetische Legacy-Demo
+  (`?workflow=lecturer`). Sie ist keine G1.1-Anleitung und kein
+  freigegebener Forschungs- oder Produktionsablauf.
 
 ## Voraussetzungen
 
@@ -39,6 +64,12 @@ installiert die isolierten Dokumentationswerkzeuge. Der erste
 Internetzugriff erforderlich. `npm run screenshots` startet selbst einen
 isolierten Frontend-Server auf `127.0.0.1:4179` und verwendet ausschließlich
 den fest eingebauten synthetischen Fall.
+
+Der gewöhnliche Dokumentationsbuild benötigt den Screenshot-Schritt nicht:
+`npm run build` in `docs/user-guide` verwendet die bereits eingecheckten,
+geprüften Screenshots, startet die Anwendung nicht und ersetzt keine Bilder.
+`npm run screenshots` ist nur für die ausdrückliche Neuerzeugung der
+Demo-Screenshots erforderlich.
 
 ## Lokal ansehen
 

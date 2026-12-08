@@ -1,11 +1,27 @@
 version: 1
 project:
   id: prebi-user-guide-prototype
-  title: PReBi – Benutzerhandbuch (Prototyp)
-  description: Lokaler Dokumentations-Prototyp für den synthetischen Dozierenden-Workflow.
+  title: PReBi – Benutzerhandbuch (Entwurf)
+  description: Lokales Benutzerhandbuch für Dozierende (G1.1-Arbeitsbereich, Entwurfsstand) mit separat erreichbarer Legacy-Demo.
   toc:
     - file: index.md
-    - file: lecturer-demo.md
+    - title: G1.1-Anleitung (Entwurf)
+      children:
+        - file: c01-anwendung-starten.md
+        - file: c02-reflexionen-vorbereiten.md
+        - file: c03-reflexionsanalysen-erstellen.md
+        - file: c04-analysen-pruefen.md
+        - file: c05-rueckmeldungen-generieren.md
+        - file: c06-rueckmeldungen-vergleichen.md
+        - file: c07-rueckmeldungen-ueberarbeiten.md
+        - file: c08-rueckmeldungen-freigeben.md
+        - file: c09-rueckmeldungen-exportieren.md
+        - file: c10-forschungsdaten-sichern.md
+        - file: c11-arbeit-fortsetzen.md
+        - file: c12-datenschutz.md
+    - title: Legacy-Demo (keine G1.1-Anleitung)
+      children:
+        - file: lecturer-demo.md
 site:
   template: book-theme
-  title: PReBi – Benutzerhandbuch (Prototyp)
+  title: PReBi – Benutzerhandbuch (Entwurf)

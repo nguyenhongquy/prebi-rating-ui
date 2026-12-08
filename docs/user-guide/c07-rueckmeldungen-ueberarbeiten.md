@@ -1,0 +1,80 @@
+---
+title: Rückmeldungen prüfen und überarbeiten
+---
+
+# Rückmeldungen prüfen und überarbeiten
+
+:::{warning} Entwurfsstand (C0) – vorläufig abgenommener Quellstand
+Dieses Kapitel beschreibt einen Arbeitsstand, der bislang nur **vorläufig**
+abgenommen ist. Endgültige Bezeichnungen und Bedienelemente der Überarbeitung
+werden erst gegen den freigegebenen Anwendungsstand bestätigt
+(**Kandidatenabhängig**).
+:::
+
+Nach der Auswahl eines Kandidaten (siehe
+[Rückmeldungen vergleichen](c06-rueckmeldungen-vergleichen.md)) prüfen und
+überarbeiten Sie die ausgewählte Rückmeldung. Bewertung, Auswahl und
+Änderungen werden dabei fortlaufend dauerhaft im Arbeitsbereich gespeichert.
+
+## Ausgangsbewertung der ausgewählten Originalfassung
+
+Zunächst sehen Sie die unveränderte Originalfassung des ausgewählten
+Kandidaten neben der Reflexion. Sie können eine **Ausgangsbewertung**
+abgeben:
+
+- Die Ausgangsbewertung ist **optional** und nach dem Einreichen
+  **unveränderlich**.
+- Mögliche Aktionen: **Ausgangsbewertung als Entwurf speichern**,
+  **Ausgangsbewertung einreichen** oder
+  **Ausgangsbewertung ausdrücklich überspringen**.
+
+## Informierte Prüfung
+
+Danach öffnet sich die **informierte Prüfung** mit vier Ansichten:
+**Qualitative Rückmeldung**, **Bewertung**, **Evidenzsynthese** und
+**Vorschau und Abschluss** (zum Abschluss siehe
+[Rückmeldungen freigeben oder ablehnen](c08-rueckmeldungen-freigeben.md)).
+Links wird stets die annotierte Reflexion mit ihren Segmenten angezeigt.
+
+### Qualitative Rückmeldung überarbeiten
+
+Die Rückmeldung ist in Kategorien gegliedert (zum Beispiel Stärken,
+Schwächen, Vorschläge). Je Eintrag können Sie:
+
+- den **Text bearbeiten**,
+- den Eintrag in eine andere Kategorie **verschieben** oder mit
+  **Nach oben** / **Nach unten** umsortieren,
+- Einträge **entfernen** oder mit **Eintrag hinzufügen** ergänzen,
+- die **Belegstellen** anpassen: Jedem Eintrag ordnen Sie die
+  Reflexionssegmente zu, auf die er sich stützt. Die Verweise nutzen die
+  sichtbaren Segmentkennungen (S1, S2, …).
+
+Mit **Original und aktuelle Fassung vergleichen** sehen Sie das unveränderte
+Original (schreibgeschützt); mit **… auf Original zurücksetzen** verwerfen
+Sie Ihre Änderungen an der jeweiligen Komponente.
+
+### Bewertung überarbeiten
+
+In der Ansicht **Bewertung** können Sie je Dimension die Bewertungsstufe
+(**Band**, 0 bis 3 in halben Schritten), die **Begründung**, die
+**Erklärung des Zwischenwerts** und die **Belegstellen** anpassen. Wenn Sie
+eine Stufe ändern, erinnert die Anwendung daran zu prüfen, ob Begründung,
+Zwischenwert-Erklärung und Belegstellen weiterhin passen.
+
+### Evidenzsynthese (nur lesen)
+
+Die **Evidenzsynthese** der Analyse ist schreibgeschützt; dokumentierte
+Unsicherheiten und Einschränkungen bleiben unverändert erhalten.
+
+### Nicht ausgewähltes Original
+
+Den nicht ausgewählten Kandidaten können Sie über
+**Nicht ausgewähltes Original ansehen** jederzeit schreibgeschützt einsehen.
+Inhalte daraus werden nicht übernommen; die Bearbeitung bleibt auf den
+ausgewählten Kandidaten beschränkt.
+
+## Übernahme ohne Änderungen
+
+Sie müssen nichts ändern: Wenn die ausgewählte Rückmeldung aus Ihrer Sicht
+passt, können Sie sie unverändert zur Freigabe führen (siehe
+[Rückmeldungen freigeben oder ablehnen](c08-rueckmeldungen-freigeben.md)).
