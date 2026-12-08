@@ -1,0 +1,43 @@
+
+> prebi-rating-ui@0.1.0 test:wp5
+> node tests/run.mjs --wp5
+
+✔ WP5 snapshot uses the selected approved revision, not the comparison preference (113.839042ms)
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+WP5 boundary contexts: [{"page":1,"headers":["S1"]},{"page":2,"headers":["S2"]}]
+WP5 boundary: {"count":330,"page":2,"x":48,"y":793.890015}
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+WP5 expanded contexts: [{"page":1,"headers":["S1","S2","S3"]},{"page":2,"headers":["S3"]},{"page":3,"headers":["S3","S4"]}]
+WP5 expanded: 3 pages, 17250 bytes
+WP5 historical: 1 pages, 7067 bytes
+WP5 approved: 1 pages, 8636 bytes
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+WP5 framing: 3 pages, 11326 bytes
+WP5 stress contexts: [{"page":1,"headers":["S1"]},{"page":2,"headers":["S1","S2"]},{"page":3,"headers":["S2"]},{"page":4,"headers":["S2","S3"]},{"page":5,"headers":["S3","S4"]},{"page":6,"headers":["S4"]},{"page":7,"headers":["S4"]},{"page":8,"headers":[]},{"page":9,"headers":[]},{"page":10,"headers":[]},{"page":11,"headers":[]}]
+WP5 stress: 11 pages, 34312 bytes
+✖ WP5 approved snapshot and actual browser PDF suites (2599.323417ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2993.63925
+
+✖ failing tests:
+
+test at tests/wp5.test.mjs:92:1
+✖ WP5 approved snapshot and actual browser PDF suites (2599.323417ms)
+  AssertionError [ERR_ASSERTION]: CR, CRLF and LF must remain visible line breaks
+      at TestContext.<anonymous> (tests/wp5.test.mjs:361:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
