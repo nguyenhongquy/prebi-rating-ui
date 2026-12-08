@@ -11,6 +11,8 @@
     "test:wp3": "node tests/run.mjs --wp3",
     "test:wp6": "node tests/run.mjs --wp6",
     "test:wp6-browser": "node tests/run.mjs --wp6-browser",
+    "test:wp7": "node tests/run.mjs --wp7",
+    "test:wp7-browser": "node tests/run.mjs --wp7-browser",
     "test:wp4": "node tests/run.mjs --wp4",
     "preview": "vite preview --host 127.0.0.1"
   },

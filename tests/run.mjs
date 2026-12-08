@@ -24,6 +24,10 @@ try {
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
   const testFiles = process.argv.includes('--wp6-browser')
     ? ['tests/wp6.browser.test.mjs']
+    : process.argv.includes('--wp7-browser')
+    ? ['tests/wp7.browser.test.mjs']
+    : process.argv.includes('--wp7')
+    ? ['tests/wp7.test.mjs']
     : process.argv.includes('--cr01')
     ? ['tests/researchContracts.test.mjs', 'tests/studentFeedbackProjection.test.mjs', 'tests/g11Workspace.test.mjs', 'tests/feedbackContracts.test.mjs', 'tests/feedbackGeneration.test.mjs', 'tests/analyticsCorrectionDomain.test.mjs', 'tests/wp3.test.mjs', 'tests/wp4.test.mjs', 'tests/wp6.test.mjs']
     : process.argv.includes('--wp4')

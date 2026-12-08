@@ -186,7 +186,7 @@ export default function FeedbackReviewWorkbench({
     setComparison(null)
     setBaseline(null)
     setInformed(null)
-    if (!review || !consent || !writable) {
+    if (!review || !consent || !writable || isTerminal) {
       if (!consent || !writable) setError('')
       return
     }
@@ -215,10 +215,10 @@ export default function FeedbackReviewWorkbench({
     }
     void load()
     return () => { active = false }
-  }, [session.session_id, workflow, Boolean(review), review?.selection?.label, baselineResolved, consent, writable, disclosureEpoch])
+  }, [session.session_id, workflow, Boolean(review), review?.selection?.label, baselineResolved, consent, writable, disclosureEpoch, isTerminal])
 
   useEffect(() => {
-    if (session.stage !== 'approved') return
+    if (session.stage !== 'approved' || !consent || !writable) return
     let active = true
     void workflow.approvedStudentContent(session.session_id).then(value => {
       if (active) setApprovedContent(value)
@@ -226,7 +226,7 @@ export default function FeedbackReviewWorkbench({
       if (active) setError(caught instanceof Error ? caught.message : 'Der freigegebene Inhalt konnte nicht geladen werden.')
     })
     return () => { active = false }
-  }, [session.session_id, session.stage, workflow])
+  }, [session.session_id, session.stage, workflow, consent, writable])
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {

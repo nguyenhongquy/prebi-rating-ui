@@ -660,7 +660,7 @@ export class G11Workspace {
     const existing = await this.list()
     const sortSessions = (sessions: ResearchSession[]) => [...sessions].sort((a, b) => a.session_id.localeCompare(b.session_id))
     if (existing.length && canonicalJson(sortSessions(existing)) === canonicalJson(sortSessions(workspace.sessions))) return 'identical'
-    requireThat(!existing.length || confirmReplacement, 'Der bestehende Arbeitsbereich muss ausdrücklich zum Ersetzen bestätigt werden.')
+    requireThat(!existing.length || confirmReplacement, 'Der bestehende Arbeitsbereich muss ausdrücklich bestätigt werden, bevor er ersetzt werden kann.')
     const metadata: WorkspaceMetadata = {
       lecturer_id: workspace.lecturer_id,
       selected_session_id: workspace.sessions[0]?.session_id ?? null,
