@@ -84,6 +84,12 @@ Closing the lock-owning tab releases the browser-managed lock.
 
 ## Export, backup status, and restoration
 
+For the M9-WP3 candidate, workspace exports use v1.5.0 and also include a
+validated durable letter configuration. Configuration-aware restore and
+export-snapshot tracking supersede the corresponding M4-only descriptions
+below; see [M9-WP3 configuration](docs/M9_WP3_CONFIGURATION.md). Research
+sessions remain v1.4.0.
+
 Normal export flushes pending autosaves, takes a workspace snapshot containing
 all sessions, validates the complete snapshot with the authoritative M3
 `parseWorkspaceExport` validator, and only then initiates the JSON download.

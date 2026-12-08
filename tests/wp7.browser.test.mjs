@@ -173,7 +173,7 @@ test('WP7 R001 actual parent workflow holds assignment, paired outcome, selectio
     const chunks = []
     for await (const chunk of await download.createReadStream()) chunks.push(chunk)
     const backup = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    assert.equal(backup.schema_version, '1.4.0')
+    assert.equal(backup.schema_version, '1.5.0')
     const backupR001 = backup.sessions.find(item => item.session_id === seed.session_id)
     assert.deepEqual(finalization.resolveApprovedStudentContent(backupR001), approvedProjection)
 
@@ -703,7 +703,7 @@ test('WP7 two-label student projection survives preview, approval export and fre
     const backupText = Buffer.concat(chunks).toString('utf8')
     const backup = JSON.parse(backupText)
     const backupR007 = backup.sessions.find(item => item.reflection_label === 'R007')
-    assert.equal(backup.schema_version, '1.4.0')
+    assert.equal(backup.schema_version, '1.5.0')
     assert.equal(backupR007.stage, 'approved')
     assert.deepEqual(backupR007.feedback.review.selected_review.decision.artifact,
       workspace.sessions[6].feedback.review.selected_review.decision.artifact)

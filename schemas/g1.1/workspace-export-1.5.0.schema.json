@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "WorkspaceExport v1.5.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "schema_version", "exported_at", "lecturer_id", "application_version", "sessions", "letter_configuration"],
+  "properties": {
+    "kind": { "type": "string", "const": "prebi_workspace_export" },
+    "schema_version": { "type": "string", "const": "1.5.0" },
+    "exported_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$"
+    },
+    "lecturer_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "application_version": { "type": "string", "minLength": 1 },
+    "sessions": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "required": ["kind", "schema_version"],
+        "properties": {
+          "kind": { "type": "string", "const": "prebi_research_session" },
+          "schema_version": { "type": "string", "const": "1.4.0" }
+        }
+      }
+    },
+    "letter_configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "salutation", "introduction", "reflection_heading", "section_headings", "closing", "signature"],
+      "properties": {
+        "title": { "type": "string", "allOf": [{ "$ref": "#/definitions/requiredText" }], "maxLength": 120 },
+        "salutation": { "type": "string", "allOf": [{ "$ref": "#/definitions/plainText" }], "maxLength": 200 },
+        "introduction": { "type": "string", "allOf": [{ "$ref": "#/definitions/plainText" }], "maxLength": 2000 },
+        "reflection_heading": { "type": "string", "allOf": [{ "$ref": "#/definitions/requiredText" }], "maxLength": 120 },
+        "section_headings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strengths", "weaknesses", "suggestions"],
+          "properties": {
+            "strengths": { "type": "string", "allOf": [{ "$ref": "#/definitions/requiredText" }], "maxLength": 120 },
+            "weaknesses": { "type": "string", "allOf": [{ "$ref": "#/definitions/requiredText" }], "maxLength": 120 },
+            "suggestions": { "type": "string", "allOf": [{ "$ref": "#/definitions/requiredText" }], "maxLength": 120 }
+          }
+        },
+        "closing": { "type": "string", "allOf": [{ "$ref": "#/definitions/plainText" }], "maxLength": 1000 },
+        "signature": { "type": "string", "allOf": [{ "$ref": "#/definitions/plainText" }], "maxLength": 500 }
+      }
+    }
+  },
+  "definitions": {
+    "plainText": {
+      "type": "string",
+      "pattern": "^(?![\\s\\S]*[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f])(?![\\s\\S]*<\\/?[A-Za-z][^>]*>)[\\s\\S]*$"
+    },
+    "requiredText": {
+      "type": "string",
+      "allOf": [{ "$ref": "#/definitions/plainText" }, { "pattern": "\\S", "type": "string" }]
+    }
+  }
+}

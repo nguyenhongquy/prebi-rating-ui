@@ -8,8 +8,67 @@ import { confirmPair, createConfirmedSession, createPairArtifacts, now as paired
 const require = createRequire(import.meta.url)
 const domain = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE || './dist/researchContracts.js')
 const feedbackContracts = require(process.env.PREBI_FEEDBACK_CONTRACTS_MODULE)
+const { defaultFeedbackLetterConfiguration, parseFeedbackLetterConfiguration } = require(`${process.env.PREBI_RESEARCH_CONTRACTS_MODULE.slice(0, process.env.PREBI_RESEARCH_CONTRACTS_MODULE.lastIndexOf('/') + 1)}feedbackLetterConfiguration.js`)
+const Ajv = require('ajv')
+const addFormats = require('ajv-formats')
 
 const now = '2026-11-29T14:22:00.000Z'
+
+test('WP3 schema and runtime agree on plain-text configuration boundaries and shape', () => {
+  const schema = JSON.parse(readFileSync(new URL('../schemas/g1.1/workspace-export-1.5.0.schema.json', import.meta.url), 'utf8'))
+  const ajv = new Ajv({ allErrors: true })
+  addFormats(ajv)
+  const validate = ajv.compile(schema)
+  const base = {
+    kind: 'prebi_workspace_export', schema_version: '1.5.0', exported_at: now,
+    lecturer_id: 'L03', application_version: 'test', sessions: [],
+    letter_configuration: defaultFeedbackLetterConfiguration(),
+  }
+  const configs = [
+    [base.letter_configuration, true],
+    [{ ...base.letter_configuration, title: '😀'.repeat(120), salutation: '', introduction: 'a\nb' }, true],
+    [{ ...base.letter_configuration, title: '😀'.repeat(121) }, false],
+    [{ ...base.letter_configuration, title: '\t \n' }, false],
+    [{ ...base.letter_configuration, reflection_heading: '' }, false],
+    [{ ...base.letter_configuration, section_headings: { ...base.letter_configuration.section_headings, weaknesses: ' '.repeat(2) } }, false],
+    [{ ...base.letter_configuration, section_headings: { ...base.letter_configuration.section_headings, suggestions: '😀'.repeat(121) } }, false],
+    [{ ...base.letter_configuration, salutation: 'a'.repeat(201) }, false],
+    [{ ...base.letter_configuration, introduction: 'a'.repeat(2001) }, false],
+    [{ ...base.letter_configuration, closing: 'a'.repeat(1001) }, false],
+    [{ ...base.letter_configuration, signature: 'a'.repeat(501) }, false],
+    [{ ...base.letter_configuration, title: 'x\u0000y' }, false],
+    [{ ...base.letter_configuration, title: '<script>bad</script>' }, false],
+    [{ ...base.letter_configuration, signature: null }, false],
+    [{ ...base.letter_configuration, extra: 'unexpected' }, false],
+    [{ ...base.letter_configuration, section_headings: { strengths: 'a', weaknesses: 'b' } }, false],
+  ]
+  for (const [configuration, expected] of configs) {
+    assert.equal(validate({ ...base, letter_configuration: configuration }), expected, JSON.stringify(validate.errors))
+    if (expected) assert.deepEqual(parseFeedbackLetterConfiguration(configuration), configuration)
+    else assert.throws(() => parseFeedbackLetterConfiguration(configuration), /Briefkonfiguration/)
+  }
+  const missing = { ...base }
+  delete missing.letter_configuration
+  assert.throws(() => domain.parseWorkspaceExport(missing), /Invalid workspace export/)
+  assert.throws(() => domain.migrateWorkspaceExport({ ...base, letter_configuration: null }), /Invalid workspace export/)
+  const { salutation: _salutation, ...missingSalutation } = base.letter_configuration
+  assert.equal(validate({ ...base, letter_configuration: missingSalutation }), false)
+  assert.throws(() => parseFeedbackLetterConfiguration(missingSalutation), /Briefkonfiguration/)
+})
+
+test('WP3 migrates each historical workspace only after validating its source version', () => {
+  for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0']) {
+    const historical = {
+      kind: 'prebi_workspace_export', schema_version: version, exported_at: now,
+      lecturer_id: 'L03', application_version: 'test', sessions: [],
+    }
+    const migrated = domain.migrateWorkspaceExport(historical)
+    assert.equal(migrated.schema_version, '1.5.0')
+    assert.deepEqual(migrated.letter_configuration, defaultFeedbackLetterConfiguration())
+    assert.deepEqual(domain.migrateWorkspaceExport(migrated), migrated)
+    assert.throws(() => domain.migrateWorkspaceExport({ ...historical, letter_configuration: {} }), /Invalid workspace export/)
+  }
+})
 
 // ============================================================================
 // Helpers
@@ -1217,7 +1276,7 @@ test('WP1 migrates historical examples without inventing research activity', () 
   const original = structuredClone(historical)
   const migrated = domain.migrateWorkspaceExport(historical)
   assert.deepEqual(historical, original)
-  assert.equal(migrated.schema_version, '1.4.0')
+  assert.equal(migrated.schema_version, '1.5.0')
   for (const [index, session] of migrated.sessions.entries()) {
     const previous = original.sessions[index]
     assert.deepEqual(session, {
@@ -2137,16 +2196,17 @@ test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy
   }), /Invalid research session/)
 
   const workspace11 = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export-1.1.0.json', import.meta.url), 'utf8'))
-  assert.equal(domain.migrateWorkspaceExport(workspace11).schema_version, '1.4.0')
+  assert.equal(domain.migrateWorkspaceExport(workspace11).schema_version, '1.5.0')
+  const { letter_configuration: _configuration, ...currentWorkspace } = domain.migrateWorkspaceExport(workspace11)
   const workspace12 = {
-    ...domain.migrateWorkspaceExport(workspace11),
+    ...currentWorkspace,
     schema_version: '1.2.0',
     sessions: domain.migrateWorkspaceExport(workspace11).sessions.map(session => ({
       ...session,
       schema_version: '1.2.0',
     })),
   }
-  assert.equal(domain.migrateWorkspaceExport(workspace12).schema_version, '1.4.0')
+  assert.equal(domain.migrateWorkspaceExport(workspace12).schema_version, '1.5.0')
 
   const historical = structuredClone(session12)
   historical.feedback.revisions = [
@@ -2180,7 +2240,7 @@ test('M8 migration advances 1.0, 1.1, and 1.2 contracts without rewriting legacy
     ],
   }
   const restored = domain.migrateWorkspaceExport(mixedExport)
-  assert.equal(restored.schema_version, '1.4.0')
+  assert.equal(restored.schema_version, '1.5.0')
   assert.equal(restored.sessions.length, 2)
   assert.deepEqual(domain.parseWorkspaceExport(restored), restored)
   assert.deepEqual(domain.migrateWorkspaceExport(restored), restored)

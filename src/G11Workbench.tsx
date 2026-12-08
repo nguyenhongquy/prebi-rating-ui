@@ -995,7 +995,10 @@ export default function G11Workbench() {
     finally { setBusy(false) }
   }
 
-  const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(sessions, metadata.last_exported_revisions, metadata.last_exported_schema_version))
+  const changedSinceExport = Boolean(metadata && hasChangesSinceWorkspaceExport(
+    sessions, metadata.last_exported_revisions, metadata.last_exported_schema_version,
+    metadata.letter_configuration, metadata.last_exported_letter_configuration,
+  ))
   const latestExport = metadata?.last_exported_at ? new Date(metadata.last_exported_at).toLocaleString('de-DE') : 'Noch kein Export'
   const workspaceSaveState = workspace.current.workspacePersistenceState(sessions.map(item => item.session_id))
   const hasCorrectionDraft = Boolean(correctionDraft)

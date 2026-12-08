@@ -32,6 +32,8 @@ import researchSessionSchema13 from '../schemas/g1.1/research-session-1.3.0.sche
 import workspaceExportSchema13 from '../schemas/g1.1/workspace-export-1.3.0.schema.json'
 import researchSessionSchema14 from '../schemas/g1.1/research-session-1.4.0.schema.json'
 import workspaceExportSchema14 from '../schemas/g1.1/workspace-export-1.4.0.schema.json'
+import workspaceExportSchema15 from '../schemas/g1.1/workspace-export-1.5.0.schema.json'
+import { defaultFeedbackLetterConfiguration, parseFeedbackLetterConfiguration, type FeedbackLetterConfiguration } from './feedbackLetterConfiguration'
 import { projectAnnotatedStudentFeedback } from './studentFeedbackProjection'
 import {
   compareFeedbackPair,
@@ -330,14 +332,18 @@ export type ResearchSession = ResearchSessionBase & (
   | { schema_version: '1.4.0'; bundle_position: number | null; analytics: (AnalyticsContainer & { generation_backend_commit: string | null }) | null }
 )
 
-export interface WorkspaceExport {
+type WorkspaceExportBase = {
   kind: 'prebi_workspace_export'
-  schema_version: '1.0.0' | '1.1.0' | '1.2.0' | '1.3.0' | '1.4.0'
   exported_at: string // ISO 8601 UTC
   lecturer_id: LecturerId
   application_version: string
   sessions: ResearchSession[]
 }
+export type WorkspaceExport = WorkspaceExportBase & (
+  | { schema_version: '1.0.0' | '1.1.0' | '1.2.0' | '1.3.0' | '1.4.0'; letter_configuration?: never }
+  | { schema_version: '1.5.0'; letter_configuration: FeedbackLetterConfiguration }
+)
+export type CurrentWorkspaceExport = WorkspaceExportBase & { schema_version: '1.5.0'; letter_configuration: FeedbackLetterConfiguration }
 
 // ============================================================================
 // Validation & Parsing
@@ -387,6 +393,7 @@ let researchSessionValidator13: ValidateFunction<ResearchSession> | undefined
 let workspaceExportValidator13: ValidateFunction<WorkspaceExport> | undefined
 let researchSessionValidator14: ValidateFunction<ResearchSession> | undefined
 let workspaceExportValidator14: ValidateFunction<WorkspaceExport> | undefined
+let workspaceExportValidator15: ValidateFunction<WorkspaceExport> | undefined
 let reflectionAnalyticsValidator: ValidateFunction<Record<string, unknown>> | undefined
 
 function getReflectionBundleValidator(): ValidateFunction<ReflectionBundle> {
@@ -417,6 +424,10 @@ function getResearchSessionValidator(version: unknown): ValidateFunction<Researc
 }
 
 function getWorkspaceExportValidator(version: unknown): ValidateFunction<WorkspaceExport> {
+  if (version === '1.5.0') {
+    if (!workspaceExportValidator15) workspaceExportValidator15 = ajv.compile(workspaceExportSchema15) as ValidateFunction<WorkspaceExport>
+    return workspaceExportValidator15
+  }
   if (version === '1.4.0') {
     if (!workspaceExportValidator14) workspaceExportValidator14 = ajv.compile(workspaceExportSchema14) as ValidateFunction<WorkspaceExport>
     return workspaceExportValidator14
@@ -1253,6 +1264,7 @@ function parseWorkspaceExportInternal(value: unknown, preserveLegacyFinalHistory
   requireThat(validate(value), `Invalid workspace export: ${ajv.errorsText(validate.errors)}`)
   
   const workspace = value as WorkspaceExport
+  if (workspace.schema_version === '1.5.0') parseFeedbackLetterConfiguration(workspace.letter_configuration)
   
   // Validate each session and consistency
   for (const session of workspace.sessions) {
@@ -1314,14 +1326,17 @@ function migrateResearchSessionTo12(session: ResearchSession): ResearchSession {
   }, true)
 }
 
-export function migrateWorkspaceExport(value: unknown): WorkspaceExport {
+export function migrateWorkspaceExport(value: unknown): CurrentWorkspaceExport {
   const parsed = parseWorkspaceExportInternal(value, true)
-  if (parsed.schema_version === '1.4.0') return parsed
-  return parseWorkspaceExportInternal({
+  if (parsed.schema_version === '1.5.0') return parsed
+  const migrated = parseWorkspaceExportInternal({
     ...parsed,
-    schema_version: '1.4.0',
+    schema_version: '1.5.0',
+    letter_configuration: defaultFeedbackLetterConfiguration(),
     sessions: parsed.sessions.map(migrateResearchSession),
   }, true)
+  requireThat(migrated.schema_version === '1.5.0', 'Workspace migration failed.')
+  return migrated
 }
 
 function requirePrefix<T>(before: T[], after: T[], message: string): void {
@@ -2852,7 +2867,7 @@ function canonicalWorkspace(workspace: WorkspaceExport): unknown {
     }
     return value
   }
-  return canonicalize({ kind: workspace.kind, schema_version: workspace.schema_version, lecturer_id: workspace.lecturer_id, sessions })
+  return canonicalize({ kind: workspace.kind, schema_version: workspace.schema_version, lecturer_id: workspace.lecturer_id, sessions, letter_configuration: workspace.letter_configuration })
 }
 
 export function classifyWorkspaceRestore(
@@ -2868,7 +2883,8 @@ export function classifyWorkspaceRestore(
     return { type: 'invalid', message: 'Imported kind is invalid.', replacement_confirmed: false }
   }
   if (candidate.schema_version !== '1.0.0' && candidate.schema_version !== '1.1.0'
-    && candidate.schema_version !== '1.2.0' && candidate.schema_version !== '1.3.0' && candidate.schema_version !== '1.4.0') {
+    && candidate.schema_version !== '1.2.0' && candidate.schema_version !== '1.3.0' && candidate.schema_version !== '1.4.0'
+    && candidate.schema_version !== '1.5.0') {
     return { type: 'unsupported', message: 'Imported workspace schema version is unsupported.', replacement_confirmed: false }
   }
   let importedWorkspace: WorkspaceExport
@@ -2879,16 +2895,16 @@ export function classifyWorkspaceRestore(
   }
 
   const currentWorkspace: WorkspaceExport = Array.isArray(current)
-    ? { kind: 'prebi_workspace_export', schema_version: '1.4.0', exported_at: new Date(0).toISOString(), lecturer_id: (current[0]?.lecturer_id ?? '') as LecturerId, application_version: 'unknown', sessions: current.map(migrateResearchSession) }
+    ? { kind: 'prebi_workspace_export', schema_version: '1.5.0', exported_at: new Date(0).toISOString(), lecturer_id: (current[0]?.lecturer_id ?? '') as LecturerId, application_version: 'unknown', sessions: current.map(migrateResearchSession), letter_configuration: defaultFeedbackLetterConfiguration() }
     : migrateWorkspaceExport(current)
-  if (currentWorkspace.sessions.length === 0) {
-    return { type: 'empty-workspace', message: 'Existing workspace is empty.', replacement_confirmed: false }
-  }
-
   const currentCanonical = canonicalWorkspace(currentWorkspace)
   const importedCanonical = canonicalWorkspace(importedWorkspace)
   if (JSON.stringify(currentCanonical) === JSON.stringify(importedCanonical)) {
     return { type: 'identical-workspace', message: 'Imported and existing workspace contents are identical.', replacement_confirmed: false }
+  }
+  if (currentWorkspace.sessions.length === 0
+    && canonicalJson(currentWorkspace.letter_configuration) === canonicalJson(defaultFeedbackLetterConfiguration())) {
+    return { type: 'empty-workspace', message: 'Existing workspace is empty.', replacement_confirmed: false }
   }
   if (!replacementConfirmed) {
     return { type: 'different-workspace', message: 'Imported workspace differs; explicit replacement confirmation is required.', replacement_confirmed: false }

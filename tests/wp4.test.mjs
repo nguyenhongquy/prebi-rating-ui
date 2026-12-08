@@ -131,7 +131,7 @@ test('CR01 migration preserves historical approval and restore never broadens it
   assert.equal(await workspace.restore(historicalWorkspace, true), 'restored')
   assert.deepEqual(await workflow.approvedStudentContent(session.session_id), content)
   const exported = await workspace.exportWorkspace()
-  assert.equal(exported.schema_version, '1.4.0')
+  assert.equal(exported.schema_version, '1.5.0')
   assert.deepEqual(exported.sessions[0], migrated)
   const mutated = structuredClone(migrated)
   mutated.revision++

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import test, { afterEach } from 'node:test'
 import { confirmPair, createArtifact, createConfirmedSession, now } from './feedbackTestUtils.mjs'
+import { buildWp7WorkspaceExport } from './wp7/fixtures.mjs'
 
 const require = createRequire(import.meta.url)
 const modulePath = process.env.PREBI_G11_WORKSPACE_MODULE
@@ -76,6 +77,7 @@ require.cache[compiledLocalModule] = {
 }
 const { G11Workspace, createAutosaver, createLatestRequestGuard, createWorkspaceRefreshCoordinator, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
 const contracts = require(contractsPath)
+const { defaultFeedbackLetterConfiguration } = require(`${modulePath.slice(0, modulePath.lastIndexOf('/') + 1)}feedbackLetterConfiguration.js`)
 const feedbackContracts = require(process.env.PREBI_FEEDBACK_CONTRACTS_MODULE)
 const { createFeedbackPairPresentation } = require(process.env.PREBI_FEEDBACK_GENERATION_PRESENTATION_MODULE)
 const { completeAnalyticsReview, createAnalyticsReviewEvaluation } = require(process.env.PREBI_ANALYTICS_REVIEW_COMPLETION_MODULE)
@@ -185,6 +187,168 @@ function delayNextRead(key) {
   readGates.set(key, queued)
   return { started, release }
 }
+
+test('letter configuration saves durably, isolates callers, resets, and tracks the exported snapshot', async () => {
+  const workspace = await newWorkspace()
+  const defaults = defaultFeedbackLetterConfiguration()
+  const { session } = await workspace.importBundle(bundle(10), crypto.randomUUID())
+  const before = await workspace.list()
+  const configurationA = { ...defaults, title: 'Version A', salutation: '', section_headings: { ...defaults.section_headings, strengths: 'Eigenes Lob' } }
+  await workspace.saveLetterConfiguration(configurationA)
+  configurationA.section_headings.strengths = 'Mutated after save'
+  const exportedA = await workspace.exportWorkspace()
+  assert.equal(exportedA.letter_configuration.section_headings.strengths, 'Eigenes Lob')
+  const configurationB = { ...defaults, title: 'Version B' }
+  await workspace.saveLetterConfiguration(configurationB)
+  await workspace.recordExport(exportedA)
+  let metadata = await workspace.metadata()
+  assert.equal(metadata.letter_configuration.title, 'Version B')
+  assert.equal(metadata.last_exported_letter_configuration.title, 'Version A')
+  assert.equal(hasChangesSinceWorkspaceExport([session], metadata.last_exported_revisions, metadata.last_exported_schema_version, metadata.letter_configuration, metadata.last_exported_letter_configuration), true)
+  const lease = workspace.beginGenerationLease()
+  await assert.rejects(workspace.saveLetterConfiguration(defaults), /Analysewarteschlange/)
+  workspace.finishGenerationLease(lease)
+  await workspace.releaseEditing()
+  assert.equal(await workspace.acquireEditing(), true)
+  assert.deepEqual(await workspace.getLetterConfiguration(), configurationB)
+  const result = await workspace.getLetterConfiguration()
+  result.title = 'Mutated'
+  assert.deepEqual(await workspace.getLetterConfiguration(), configurationB)
+  writeFailure = new Error('injected metadata failure')
+  await assert.rejects(workspace.saveLetterConfiguration(defaults), /injected metadata failure/)
+  await assert.rejects(workspace.resetLetterConfiguration(), /injected metadata failure/)
+  assert.deepEqual((await workspace.exportWorkspace([], true)).letter_configuration, configurationB)
+  writeFailure = null
+  assert.deepEqual(await workspace.resetLetterConfiguration(), defaults)
+  assert.deepEqual(await workspace.list(), before)
+  metadata = await workspace.metadata()
+  assert.equal(metadata.last_exported_letter_configuration.title, 'Version A')
+  await workspace.releaseEditing()
+  await assert.rejects(workspace.saveLetterConfiguration(configurationB), /schreibgeschützt/)
+})
+
+test('empty customized workspace requires confirmation before historical restore and rolls back failures', async () => {
+  const workspace = await newWorkspace()
+  const defaults = defaultFeedbackLetterConfiguration()
+  const custom = { ...defaults, title: 'Custom' }
+  await workspace.saveLetterConfiguration(custom)
+  const current = await workspace.exportWorkspace()
+  const historic = { kind: current.kind, schema_version: '1.4.0', exported_at: current.exported_at, lecturer_id: current.lecturer_id, application_version: current.application_version, sessions: [] }
+  assert.equal(contracts.classifyWorkspaceRestore(current, historic).type, 'different-workspace')
+  assert.equal(contracts.classifyWorkspaceRestore(current, current).type, 'identical-workspace')
+  const before = await workspace.metadata()
+  await assert.rejects(workspace.restore(historic, false), /ausdrücklich/)
+  assert.deepEqual(await workspace.metadata(), before)
+  replaceFailure = new Error('injected restore failure')
+  await assert.rejects(workspace.restore(historic, true), /injected restore failure/)
+  assert.deepEqual(await workspace.metadata(), before)
+  replaceFailure = null
+  assert.equal(await workspace.restore(current, false), 'identical')
+  assert.deepEqual(await workspace.metadata(), before)
+  assert.equal(await workspace.restore(historic, true), 'restored')
+  assert.deepEqual(await workspace.getLetterConfiguration(), defaults)
+})
+
+test('configuration-only changes in a populated workspace require replacement confirmation', async () => {
+  const workspace = await newWorkspace()
+  await workspace.importBundle(bundle(11), crypto.randomUUID())
+  const original = await workspace.exportWorkspace()
+  const changed = structuredClone(original)
+  changed.letter_configuration.title = 'Different title'
+  assert.equal(contracts.classifyWorkspaceRestore(original, changed).type, 'different-workspace')
+  await assert.rejects(workspace.restore(changed, false), /ausdrücklich/)
+  assert.deepEqual(await workspace.exportWorkspace().then(value => value.sessions), original.sessions)
+  assert.equal(await workspace.restore(changed, true), 'restored')
+  const restored = await workspace.exportWorkspace()
+  assert.deepEqual(restored.sessions, original.sessions)
+  assert.deepEqual(restored.letter_configuration, changed.letter_configuration)
+})
+
+test('stored historical metadata migrates defaults and rejects a present invalid configuration', async () => {
+  const workspace = await newWorkspace()
+  const metadata = await workspace.metadata()
+  await workspace.releaseEditing()
+  const { letter_configuration: _configuration, last_exported_letter_configuration: _snapshot, ...historical } = metadata
+  entries.set('g1.1::workspace', historical)
+  assert.equal(await workspace.acquireEditing(), true)
+  assert.deepEqual((await workspace.metadata()).letter_configuration, defaultFeedbackLetterConfiguration())
+  assert.equal((await workspace.metadata()).last_exported_letter_configuration, null)
+  await workspace.releaseEditing()
+  const invalid = { ...historical, letter_configuration: null }
+  entries.set('g1.1::workspace', invalid)
+  await assert.rejects(workspace.acquireEditing(), /Briefkonfiguration/)
+  assert.deepEqual(entries.get('g1.1::workspace'), invalid)
+  const invalidExportSnapshot = { ...historical, last_exported_letter_configuration: undefined }
+  entries.set('g1.1::workspace', invalidExportSnapshot)
+  await assert.rejects(workspace.acquireEditing(), /Briefkonfiguration/)
+  assert.deepEqual(entries.get('g1.1::workspace'), invalidExportSnapshot)
+})
+
+test('metadata operations reject overlap and recheck ownership after delayed reads', async () => {
+  const workspace = await newWorkspace()
+  const defaults = defaultFeedbackLetterConfiguration()
+  const snapshot = await workspace.exportWorkspace()
+  const read = delayNextRead('g1.1::workspace')
+  const save = workspace.saveLetterConfiguration({ ...defaults, title: 'Delayed' })
+  await read.started
+  await assert.rejects(workspace.select(null), /anderer Arbeitsbereichsvorgang/)
+  await assert.rejects(workspace.recordExport(snapshot), /anderer Arbeitsbereichsvorgang/)
+  await assert.rejects(workspace.initialize('L03'), /anderer Arbeitsbereichsvorgang/)
+  await assert.rejects(workspace.resetLetterConfiguration(), /anderer Arbeitsbereichsvorgang/)
+  await assert.rejects(workspace.importBundle(bundle(12), crypto.randomUUID()), /anderer Arbeitsbereichsvorgang/)
+  await assert.rejects(workspace.restore(snapshot, true), /anderer Arbeitsbereichsvorgang/)
+  const release = workspace.releaseEditing()
+  read.release()
+  await assert.rejects(save, /übernommen/)
+  await release
+  assert.equal(await workspace.acquireEditing(), true)
+  assert.deepEqual(await workspace.getLetterConfiguration(), defaults)
+})
+
+test('metadata in-flight commit completes before editing lock handover', async () => {
+  const workspace = await newWorkspace()
+  const defaults = defaultFeedbackLetterConfiguration()
+  let releaseWrite
+  let notifyWrite
+  const started = new Promise(resolve => { notifyWrite = resolve })
+  writeGate = new Promise(resolve => { releaseWrite = resolve })
+  onWriteStart = notifyWrite
+  const save = workspace.saveLetterConfiguration({ ...defaults, title: 'Durable' })
+  await started
+  let released = false
+  const release = workspace.releaseEditing().then(() => { released = true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(released, false)
+  writeGate = null
+  releaseWrite()
+  assert.equal((await save).title, 'Durable')
+  await release
+  assert.equal(await workspace.acquireEditing(), true)
+  assert.equal((await workspace.getLetterConfiguration()).title, 'Durable')
+})
+
+test('configuration save, reset, export and restore preserve mixed research sessions', async () => {
+  const workspace = await newWorkspace()
+  const historical = buildWp7WorkspaceExport()
+  assert.equal(await workspace.restore(historical, true), 'restored')
+  const sessions = await workspace.list()
+  const configuration = {
+    title: 'Neuer Titel', salutation: '', introduction: 'Erster Absatz\n\nZweiter Absatz',
+    reflection_heading: 'Reflexion',
+    section_headings: { strengths: 'A', weaknesses: 'B', suggestions: 'C' },
+    closing: 'Abschluss', signature: 'Signatur',
+  }
+  await workspace.saveLetterConfiguration(configuration)
+  const exported = await workspace.exportWorkspace()
+  assert.deepEqual(exported.letter_configuration, configuration)
+  assert.deepEqual(exported.sessions, sessions)
+  await workspace.resetLetterConfiguration()
+  assert.deepEqual(await workspace.list(), sessions)
+  await assert.rejects(workspace.restore(exported, false), /ausdrücklich/)
+  assert.equal(await workspace.restore(exported, true), 'restored')
+  assert.deepEqual(await workspace.list(), sessions)
+  assert.deepEqual(await workspace.getLetterConfiguration(), configuration)
+})
 
 function partialFeedbackPair(session) {
   const pendingG1 = contracts.beginPairedFeedbackRequest(session, 'G1', 'refresh-g1-attempt', now)
@@ -889,14 +1053,15 @@ test('WP5 latest-request guard ignores older refreshes that complete last', asyn
 })
 
 test('backup status includes every session, including new and non-selected sessions', () => {
+  const configuration = defaultFeedbackLetterConfiguration()
   const sessions = [
     { session_id: 'session-one', revision: 3 },
     { session_id: 'session-two', revision: 5 },
   ]
-  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.4.0'), false)
-  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 4 }, '1.4.0'), true)
-  assert.equal(hasChangesSinceWorkspaceExport([...sessions, { session_id: 'session-three', revision: 0 }], { 'session-one': 3, 'session-two': 5 }, '1.4.0'), true)
-  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.3.0'), true)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.5.0', configuration, configuration), false)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 4 }, '1.5.0', configuration, configuration), true)
+  assert.equal(hasChangesSinceWorkspaceExport([...sessions, { session_id: 'session-three', revision: 0 }], { 'session-one': 3, 'session-two': 5 }, '1.5.0', configuration, configuration), true)
+  assert.equal(hasChangesSinceWorkspaceExport(sessions, { 'session-one': 3, 'session-two': 5 }, '1.3.0', configuration, null), true)
 })
 
 test('synthetic autosave persists only an isolated in-memory session and preserves prepared text', async () => {
@@ -1049,14 +1214,14 @@ test('historical workspace migration is atomic, precedes recovery, and requires 
   assert.deepEqual(migrated, { ...historical, schema_version: '1.4.0', bundle_position: null })
   const metadata = await workspace.metadata()
   assert.equal(metadata.last_exported_schema_version, null)
-  assert.equal(hasChangesSinceWorkspaceExport([migrated], metadata.last_exported_revisions, metadata.last_exported_schema_version), true)
+  assert.equal(hasChangesSinceWorkspaceExport([migrated], metadata.last_exported_revisions, metadata.last_exported_schema_version, metadata.letter_configuration, metadata.last_exported_letter_configuration), true)
   assert.deepEqual(await workspace.recover(), ['old-attempt'])
   assert.equal((await workspace.load(session.session_id)).analytics_request.state, 'interrupted')
   const exported = await workspace.exportWorkspace()
   await workspace.recordExport(exported)
   const savedMetadata = await workspace.metadata()
-  assert.equal(savedMetadata.last_exported_schema_version, '1.4.0')
-  assert.equal(hasChangesSinceWorkspaceExport(exported.sessions, savedMetadata.last_exported_revisions, savedMetadata.last_exported_schema_version), false)
+  assert.equal(savedMetadata.last_exported_schema_version, '1.5.0')
+  assert.equal(hasChangesSinceWorkspaceExport(exported.sessions, savedMetadata.last_exported_revisions, savedMetadata.last_exported_schema_version, savedMetadata.letter_configuration, savedMetadata.last_exported_letter_configuration), false)
 })
 
 test('historical restore is migrated before comparing and never invents positions', async () => {
@@ -1071,7 +1236,7 @@ test('historical restore is migrated before comparing and never invents position
   assert.equal(await workspace.restore(historical, true), 'restored')
   assert.equal((await workspace.list())[0].bundle_position, null)
   assert.equal(await workspace.restore(historical, false), 'identical')
-  assert.equal((await workspace.exportWorkspace()).schema_version, '1.4.0')
+  assert.equal((await workspace.exportWorkspace()).schema_version, '1.5.0')
 })
 
 test('terminal historical sessions migrate without weakening terminal protection', async () => {

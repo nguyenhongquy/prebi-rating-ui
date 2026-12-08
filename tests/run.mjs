@@ -24,6 +24,8 @@ try {
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
   const testFiles = process.argv.includes('--wp7-export')
     ? ['tests/wp7/generateWorkspace.mjs']
+    : process.argv.includes('--letter-configuration')
+    ? ['tests/researchContracts.test.mjs', 'tests/g11Workspace.test.mjs']
     : process.argv.includes('--wp6-browser')
     ? ['tests/wp6.browser.test.mjs']
     : process.argv.includes('--wp7-browser')

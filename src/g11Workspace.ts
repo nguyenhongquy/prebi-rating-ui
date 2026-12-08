@@ -1,5 +1,6 @@
 import { listSessions, readSession, replaceSessions, writeSession, writeSessionsAtomically } from './localSessions'
 import { canonicalJson } from './ratingValidation'
+import { defaultFeedbackLetterConfiguration, parseFeedbackLetterConfiguration, type FeedbackLetterConfiguration } from './feedbackLetterConfiguration'
 import {
   brandId,
   brandUUID,
@@ -29,7 +30,9 @@ export type WorkspaceMetadata = {
   selected_session_id: string | null
   last_exported_at: string | null
   last_exported_revisions: Record<string, number>
-  last_exported_schema_version: '1.0.0' | '1.1.0' | '1.2.0' | '1.3.0' | '1.4.0' | null
+  last_exported_schema_version: '1.0.0' | '1.1.0' | '1.2.0' | '1.3.0' | '1.4.0' | '1.5.0' | null
+  letter_configuration: FeedbackLetterConfiguration
+  last_exported_letter_configuration: FeedbackLetterConfiguration | null
 }
 
 export type PersistenceState = 'unsaved' | 'saving' | 'saved' | 'failed'
@@ -93,8 +96,20 @@ function parseMetadata(value: unknown): WorkspaceMetadata {
     || value.last_exported_schema_version === '1.1.0'
     || value.last_exported_schema_version === '1.2.0'
     || value.last_exported_schema_version === '1.3.0'
-    || value.last_exported_schema_version === '1.4.0', 'Ungültige Exportversion.')
-  return { ...structuredClone(value), last_exported_schema_version: value.last_exported_schema_version ?? null } as WorkspaceMetadata
+    || value.last_exported_schema_version === '1.4.0'
+    || value.last_exported_schema_version === '1.5.0', 'Ungültige Exportversion.')
+  return {
+    ...structuredClone(value),
+    lecturer_id: value.lecturer_id,
+    selected_session_id: value.selected_session_id,
+    last_exported_at: value.last_exported_at,
+    last_exported_revisions: structuredClone(value.last_exported_revisions) as Record<string, number>,
+    last_exported_schema_version: (value.last_exported_schema_version ?? null) as WorkspaceMetadata['last_exported_schema_version'],
+    letter_configuration: Object.hasOwn(value, 'letter_configuration')
+      ? parseFeedbackLetterConfiguration(value.letter_configuration) : defaultFeedbackLetterConfiguration(),
+    last_exported_letter_configuration: !Object.hasOwn(value, 'last_exported_letter_configuration') || value.last_exported_letter_configuration === null
+      ? null : parseFeedbackLetterConfiguration(value.last_exported_letter_configuration),
+  }
 }
 
 export class G11Workspace {
@@ -111,6 +126,7 @@ export class G11Workspace {
   private generationLease: GenerationLease | undefined
   private activeRequest: GenerationRequestContext | undefined
   private workspaceOperation: symbol | undefined
+  private workspaceWrite: Promise<void> | undefined
 
   constructor(
     private readonly storage: Pick<typeof import('./localSessions'), 'readSession' | 'writeSession' | 'listSessions' | 'replaceSessions' | 'writeSessionsAtomically'> = { readSession, writeSession, listSessions, replaceSessions, writeSessionsAtomically },
@@ -154,10 +170,6 @@ export class G11Workspace {
     return { ...lease }
   }
 
-  private beginWorkspaceOperation(): () => void {
-    return this.claimWorkspaceOperation().release
-  }
-
   beginCorrectionApplyOperation(): { isCurrent: () => boolean; release: () => void } {
     return this.claimWorkspaceOperation(true)
   }
@@ -178,9 +190,19 @@ export class G11Workspace {
         && this.ownership === ownership
         && this.workspaceOperation === operation,
       release: () => {
-        if (this.workspaceOperation === operation) this.workspaceOperation = undefined
+        if (this.workspaceOperation === operation) {
+          this.workspaceOperation = undefined
+        }
       },
     }
+  }
+
+  private async commitWorkspaceWrite(isCurrent: () => boolean, write: () => Promise<void>): Promise<void> {
+    requireThat(isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+    const pending = write()
+    this.workspaceWrite = pending
+    try { await pending }
+    finally { if (this.workspaceWrite === pending) this.workspaceWrite = undefined }
   }
 
   private rememberAppliedSnapshot(session: ResearchSession): void {
@@ -325,12 +347,16 @@ export class G11Workspace {
   async releaseEditing(): Promise<void> {
     if (!this.writable) return
     this.closing = true
+    if (this.workspaceWrite) {
+      try { await this.workspaceWrite } catch { /* The owning operation reports the write failure. */ }
+    }
     try { await this.flush() } catch {}
     finally {
       this.writable = false
       this.generation++
       this.activeRequest = undefined
       this.generationLease = undefined
+      this.workspaceOperation = undefined
       this.releaseLock?.()
       this.releaseLock = undefined
       await this.lockPromise
@@ -339,6 +365,12 @@ export class G11Workspace {
   }
 
   private async migrateStoredWorkspace(): Promise<void> {
+    const operation = this.claimWorkspaceOperation(true)
+    try { await this.migrateStoredWorkspaceWhileLocked(operation.isCurrent) }
+    finally { operation.release() }
+  }
+
+  private async migrateStoredWorkspaceWhileLocked(isCurrent: () => boolean): Promise<void> {
     const rawMetadata = await this.storage.readSession<unknown>(METADATA_KEY)
     const entries = await this.storage.listSessions<unknown>(SESSION_PREFIX)
     if (rawMetadata === undefined) {
@@ -353,10 +385,11 @@ export class G11Workspace {
     })
     parseM3WorkspaceExport({
       kind: 'prebi_workspace_export',
-      schema_version: '1.4.0',
+      schema_version: '1.5.0',
       exported_at: new Date(0).toISOString(),
       lecturer_id: metadata.lecturer_id,
       application_version: 'migration',
+      letter_configuration: metadata.letter_configuration,
       sessions,
     })
     if (entries.some((entry, index) => canonicalJson(entry.value) !== canonicalJson(sessions[index]))
@@ -365,21 +398,53 @@ export class G11Workspace {
     const updates: Array<{ key: string; value: unknown }> = entries.flatMap((entry, index) =>
       canonicalJson(entry.value) === canonicalJson(sessions[index]) ? [] : [{ key: entry.key, value: sessions[index] }])
     if (canonicalJson(rawMetadata) !== canonicalJson(metadata)) updates.push({ key: METADATA_KEY, value: metadata })
-    if (updates.length) await this.storage.writeSessionsAtomically(updates)
+    if (updates.length) {
+      await this.commitWorkspaceWrite(isCurrent, () => this.storage.writeSessionsAtomically(updates))
+    }
   }
 
   async initialize(lecturerId: string): Promise<WorkspaceMetadata> {
     identifier(lecturerId, 'Der Dozierendencode ist ungültig.')
-    const saved = await this.storage.readSession<unknown>(METADATA_KEY)
-    if (saved !== undefined) return parseMetadata(saved)
-    const metadata: WorkspaceMetadata = { lecturer_id: lecturerId, selected_session_id: null, last_exported_at: null, last_exported_revisions: {}, last_exported_schema_version: null }
-    if (this.writable) await this.storage.writeSession(METADATA_KEY, metadata)
-    return metadata
+    const operation = this.writable ? this.claimWorkspaceOperation(true) : undefined
+    try {
+      const saved = await this.storage.readSession<unknown>(METADATA_KEY)
+      if (operation) requireThat(operation.isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+      if (saved !== undefined) return parseMetadata(saved)
+      const metadata: WorkspaceMetadata = {
+        lecturer_id: lecturerId, selected_session_id: null, last_exported_at: null,
+        last_exported_revisions: {}, last_exported_schema_version: null,
+        letter_configuration: defaultFeedbackLetterConfiguration(), last_exported_letter_configuration: null,
+      }
+      if (operation) await this.commitWorkspaceWrite(operation.isCurrent, () => this.storage.writeSession(METADATA_KEY, metadata))
+      return metadata
+    } finally { operation?.release() }
   }
 
   async metadata(): Promise<WorkspaceMetadata | undefined> {
     const value = await this.storage.readSession<unknown>(METADATA_KEY)
     return value === undefined ? undefined : parseMetadata(value)
+  }
+
+  async getLetterConfiguration(): Promise<FeedbackLetterConfiguration> {
+    const metadata = await this.metadata()
+    requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
+    return parseFeedbackLetterConfiguration(metadata.letter_configuration)
+  }
+
+  async saveLetterConfiguration(value: unknown): Promise<FeedbackLetterConfiguration> {
+    const configuration = parseFeedbackLetterConfiguration(value)
+    const operation = this.claimWorkspaceOperation()
+    try {
+      const metadata = await this.metadata()
+      requireThat(operation.isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+      requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
+      await this.commitWorkspaceWrite(operation.isCurrent, () => this.storage.writeSession(METADATA_KEY, { ...metadata, letter_configuration: configuration }))
+      return parseFeedbackLetterConfiguration(configuration)
+    } finally { operation.release() }
+  }
+
+  async resetLetterConfiguration(): Promise<FeedbackLetterConfiguration> {
+    return this.saveLetterConfiguration(defaultFeedbackLetterConfiguration())
   }
 
   async select(sessionId: string | null): Promise<void> {
@@ -390,8 +455,7 @@ export class G11Workspace {
       requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
       if (sessionId !== null) requireThat((await this.load(sessionId)) !== undefined, 'Die ausgewählte Sitzung ist nicht vorhanden.')
       requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
-      await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: sessionId })
-      requireThat(operation.isCurrent(), 'Die Arbeitsbereichsauswahl wurde während des Vorgangs geändert.')
+      await this.commitWorkspaceWrite(operation.isCurrent, () => this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: sessionId }))
     } finally {
       operation.release()
     }
@@ -435,12 +499,12 @@ export class G11Workspace {
   }
 
   async importBundle(value: unknown, sessionId: string): Promise<{ session: ResearchSession; created: boolean }> {
-    const releaseOperation = this.beginWorkspaceOperation()
-    try { return await this.importBundleWhileLocked(value, sessionId) }
-    finally { releaseOperation() }
+    const operation = this.claimWorkspaceOperation()
+    try { return await this.importBundleWhileLocked(value, sessionId, operation.isCurrent) }
+    finally { operation.release() }
   }
 
-  private async importBundleWhileLocked(value: unknown, sessionId: string): Promise<{ session: ResearchSession; created: boolean }> {
+  private async importBundleWhileLocked(value: unknown, sessionId: string, isCurrent: () => boolean): Promise<{ session: ResearchSession; created: boolean }> {
     const bundle = parseReflectionBundle(value)
     const metadata = await this.metadata()
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
@@ -463,24 +527,27 @@ export class G11Workspace {
     if (!createdSessions.length) {
       const existing = existingSessions.find(session => `${session.lecturer_id}:${session.reflection_id}` === `${metadata.lecturer_id}:${bundle.reflections[0].reflection_id}`)
       requireThat(existing, 'Das Reflexionspaket ist nicht vorhanden.')
+      requireThat(isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
       if (metadata.selected_session_id !== existing.session_id) {
-        await this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: existing.session_id })
+        await this.commitWorkspaceWrite(isCurrent, () => this.storage.writeSession(METADATA_KEY, { ...metadata, selected_session_id: existing.session_id }))
       }
       return { session: existing, created: false }
     }
     parseM3WorkspaceExport({
       kind: 'prebi_workspace_export',
-      schema_version: '1.4.0',
+      schema_version: '1.5.0',
       exported_at: new Date(0).toISOString(),
       lecturer_id: metadata.lecturer_id,
       application_version: 'import',
+      letter_configuration: metadata.letter_configuration,
       sessions: [...existingSessions, ...createdSessions],
     })
     const nextMetadata = { ...metadata, selected_session_id: createdSessions[0].session_id }
-    await this.storage.writeSessionsAtomically([
+    requireThat(isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+    await this.commitWorkspaceWrite(isCurrent, () => this.storage.writeSessionsAtomically([
       ...createdSessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
       { key: METADATA_KEY, value: nextMetadata },
-    ])
+    ]))
     const session = createdSessions[0]
     return { session, created: true }
   }
@@ -628,50 +695,63 @@ export class G11Workspace {
     requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
     return {
       kind: 'prebi_workspace_export',
-      schema_version: '1.4.0',
+      schema_version: '1.5.0',
       exported_at: new Date().toISOString(),
       lecturer_id: brandId(metadata.lecturer_id),
       application_version: '0.1.0',
+      letter_configuration: metadata.letter_configuration,
       sessions: [...byId.values()].map(parseResearchSession),
     }
   }
 
   async recordExport(workspace: WorkspaceExport, at = new Date().toISOString()): Promise<void> {
-    this.assertWritable()
-    const metadata = await this.metadata()
-    requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
-    await this.storage.writeSession(METADATA_KEY, {
-      ...metadata,
-      last_exported_at: at,
-      last_exported_revisions: Object.fromEntries(workspace.sessions.map(session => [session.session_id, session.revision])),
-      last_exported_schema_version: workspace.schema_version,
-    })
+    const snapshot = parseM3WorkspaceExport(workspace)
+    const operation = this.claimWorkspaceOperation(true)
+    try {
+      const metadata = await this.metadata()
+      requireThat(operation.isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+      requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
+      await this.commitWorkspaceWrite(operation.isCurrent, () => this.storage.writeSession(METADATA_KEY, {
+        ...metadata,
+        last_exported_at: at,
+        last_exported_revisions: Object.fromEntries(snapshot.sessions.map(session => [session.session_id, session.revision])),
+        last_exported_schema_version: snapshot.schema_version,
+        last_exported_letter_configuration: snapshot.schema_version === '1.5.0' ? snapshot.letter_configuration : null,
+      }))
+    } finally { operation.release() }
   }
 
   async restore(value: unknown, confirmReplacement: boolean): Promise<'restored' | 'identical'> {
-    const releaseOperation = this.beginWorkspaceOperation()
-    try { return await this.restoreWhileLocked(value, confirmReplacement) }
-    finally { releaseOperation() }
+    const operation = this.claimWorkspaceOperation()
+    try { return await this.restoreWhileLocked(value, confirmReplacement, operation.isCurrent) }
+    finally { operation.release() }
   }
 
-  private async restoreWhileLocked(value: unknown, confirmReplacement: boolean): Promise<'restored' | 'identical'> {
+  private async restoreWhileLocked(value: unknown, confirmReplacement: boolean, isCurrent: () => boolean): Promise<'restored' | 'identical'> {
     await this.flush()
     const workspace = migrateWorkspaceExport(value)
     const existing = await this.list()
+    const currentMetadata = await this.metadata()
     const sortSessions = (sessions: ResearchSession[]) => [...sessions].sort((a, b) => a.session_id.localeCompare(b.session_id))
-    if (existing.length && canonicalJson(sortSessions(existing)) === canonicalJson(sortSessions(workspace.sessions))) return 'identical'
-    requireThat(!existing.length || confirmReplacement, 'Der bestehende Arbeitsbereich muss ausdrücklich bestätigt werden, bevor er ersetzt werden kann.')
+    requireThat(isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+    if (currentMetadata && currentMetadata.lecturer_id === workspace.lecturer_id
+      && canonicalJson(currentMetadata.letter_configuration) === canonicalJson(workspace.letter_configuration)
+      && canonicalJson(sortSessions(existing)) === canonicalJson(sortSessions(workspace.sessions))) return 'identical'
+    const customized = currentMetadata && canonicalJson(currentMetadata.letter_configuration) !== canonicalJson(defaultFeedbackLetterConfiguration())
+    requireThat((!existing.length && !customized) || confirmReplacement, 'Der bestehende Arbeitsbereich muss ausdrücklich bestätigt werden, bevor er ersetzt werden kann.')
     const metadata: WorkspaceMetadata = {
       lecturer_id: workspace.lecturer_id,
       selected_session_id: workspace.sessions[0]?.session_id ?? null,
       last_exported_at: null,
       last_exported_revisions: {},
       last_exported_schema_version: null,
+      letter_configuration: workspace.letter_configuration,
+      last_exported_letter_configuration: null,
     }
-    await this.storage.replaceSessions(G11_PREFIX, [
+    await this.commitWorkspaceWrite(isCurrent, () => this.storage.replaceSessions(G11_PREFIX, [
       { key: METADATA_KEY, value: metadata },
       ...workspace.sessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
-    ])
+    ]))
     this.appliedSnapshots.clear()
     this.pending.clear()
     this.persistence.clear()
@@ -760,8 +840,12 @@ export function hasChangesSinceWorkspaceExport(
   sessions: Pick<ResearchSession, 'session_id' | 'revision'>[],
   exportedRevisions: Record<string, number>,
   exportedSchemaVersion: WorkspaceMetadata['last_exported_schema_version'],
+  configuration: FeedbackLetterConfiguration,
+  exportedConfiguration: FeedbackLetterConfiguration | null,
 ): boolean {
-  return exportedSchemaVersion !== '1.4.0'
+  return exportedSchemaVersion !== '1.5.0'
+    || exportedConfiguration === null
+    || canonicalJson(configuration) !== canonicalJson(exportedConfiguration)
     || sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
 }
 
