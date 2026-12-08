@@ -1,0 +1,43 @@
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+{
+  "result": "checkpoint assertions passed",
+  "browser": "159.0.8154.6",
+  "pdfjs": "6.5.438",
+  "navigation": {
+    "bytes": 13957,
+    "pages": 4,
+    "destinations": {
+      "S1": {
+        "page": 1,
+        "x": 48,
+        "y": 777.690018
+      },
+      "S2": {
+        "page": 1,
+        "x": 48,
+        "y": 745.290016
+      },
+      "S3": {
+        "page": 2,
+        "x": 48,
+        "y": 793.890015
+      },
+      "S4": {
+        "page": 4,
+        "x": 48,
+        "y": 534.690002
+      }
+    },
+    "links": [
+      "S1",
+      "S2",
+      "S3",
+      "S4"
+    ],
+    "words": 720
+  },
+  "whitespacePages": 9,
+  "sourceUnchanged": true,
+  "externalRequests": []
+}

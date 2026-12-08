@@ -1,0 +1,3 @@
+{"case":"long-leading","pages":3,"bytes":6585,"elapsedMs":19.100000001490116}
+{"case":"long-internal","pages":3,"bytes":6607,"elapsedMs":6.299999997019768}
+{"case":"long-tabs","pages":3,"bytes":6729,"elapsedMs":5.399999998509884}

@@ -1,0 +1,26 @@
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+{
+  "source": "A B C D",
+  "presentation": "A B C D",
+  "prefix": "A B C",
+  "prefixEndX": 78.036,
+  "suffix": " D",
+  "suffixStartX": 78.036,
+  "gap": 0
+}
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: CR01 failure: U+2003 em space has no visible advance in the actual PDF
+    at file://<checkpoint>/verify-nonascii.mjs:23:10
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v26.13.1

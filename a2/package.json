@@ -1,0 +1,37 @@
+{
+  "name": "prebi-rating-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "test": "node tests/run.mjs",
+    "test:cr01": "node tests/run.mjs --cr01",
+    "test:wp3": "node tests/run.mjs --wp3",
+    "test:wp6": "node tests/run.mjs --wp6",
+    "test:wp6-browser": "node tests/run.mjs --wp6-browser",
+    "test:wp7": "node tests/run.mjs --wp7",
+    "test:wp7-browser": "node tests/run.mjs --wp7-browser",
+    "generate:wp7-workspace": "node tests/run.mjs --wp7-export",
+    "test:wp4": "node tests/run.mjs --wp4",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "lucide-react": "^1.28.0",
+    "pdfjs-dist": "^6.5.438",
+    "pdfmake": "0.3.16",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.4",
+    "typescript": "~6.0.2",
+    "vite": "^8.2.0"
+  }
+}

@@ -1,0 +1,15 @@
+export const cases = [
+  { name: 'long-leading', source: ' '.repeat(180) + 'VisibleAfterIndent' },
+  { name: 'long-internal', source: 'Before' + ' '.repeat(180) + 'After' },
+  { name: 'long-tabs', source: 'Before' + '\t'.repeat(50) + 'After' },
+  { name: 'leading', source: '    Alpha\nBeta\n  Gamma' },
+  { name: 'internal', source: 'A B\nA  B\nA    B' },
+  { name: 'tabs', source: 'A\tB\nABCD\tB\nA\t\tB' },
+  { name: 'blank-trailing', source: 'Alpha   \n\n\nBeta  ' },
+  { name: 'boundary', parts: ['Alpha  ', '  Beta'], source: 'Alpha    Beta' },
+  { name: 'wrapping', source: 'Start ' + 'word '.repeat(40) + '    End' },
+  { name: 'tab-wrapping', source: 'This is a deliberately long prefix exceeding one tab stop\tTarget ' + 'word '.repeat(26) },
+  { name: 'unicode-mixed', source: '  e\u0301, Grüße – „Prüfung“ \t  TAB\n\n Ende   ' },
+  { name: 'tab-edges', source: '\tLeading\nEnd\t\nA\t \tB\n' + 'word '.repeat(16) + '\tTarget ' + 'word '.repeat(16) },
+  { name: 'leading-mixed', source: ' \t  Alpha\n\t  Beta\n  \t\t Gamma\n    ' + 'word '.repeat(30) },
+]

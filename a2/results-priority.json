@@ -1,0 +1,340 @@
+{
+  "browser": "159.0.8154.6",
+  "pdfjs": "6.5.438",
+  "externalRequests": [],
+  "cases": [
+    {
+      "name": "long-leading",
+      "bytes": 6585,
+      "pages": [
+        {
+          "page": 1,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-leading: Native",
+              "x": 48,
+              "y": 778.69,
+              "width": 144.784,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 736.57,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "VisibleAfterIndent",
+              "x": 48,
+              "y": 736.57,
+              "width": 98.124,
+              "eol": false
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-leading: Preserve leading",
+              "x": 48,
+              "y": 778.69,
+              "width": 215.2,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 717.13,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "VisibleAfterIndent",
+              "x": 48,
+              "y": 717.13,
+              "width": 98.124,
+              "eol": false
+            }
+          ]
+        },
+        {
+          "page": 3,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-leading: Preserve leading and break-all",
+              "x": 48,
+              "y": 778.69,
+              "width": 310.88,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 80.604,
+              "y": 717.13,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "VisibleAfterIndent",
+              "x": 80.604,
+              "y": 717.13,
+              "width": 98.15999999999998,
+              "eol": false
+            }
+          ]
+        }
+      ],
+      "blobType": "application/pdf",
+      "elapsedMs": 19.100000001490116,
+      "sampledHeapBefore": 26000000,
+      "sampledHeapAfter": 26000000,
+      "sourceUnchanged": true,
+      "printCalls": 0,
+      "openCalls": 0
+    },
+    {
+      "name": "long-internal",
+      "bytes": 6607,
+      "pages": [
+        {
+          "page": 1,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-internal: Native",
+              "x": 48,
+              "y": 778.69,
+              "width": 146.35199999999995,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 736.57,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "Before",
+              "x": 48,
+              "y": 736.57,
+              "width": 35.844,
+              "eol": true
+            },
+            {
+              "text": "After",
+              "x": 48,
+              "y": 717.13,
+              "width": 27.66,
+              "eol": false
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-internal: Preserve leading",
+              "x": 48,
+              "y": 778.69,
+              "width": 216.76799999999997,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 736.57,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "Before",
+              "x": 48,
+              "y": 736.57,
+              "width": 35.844,
+              "eol": true
+            },
+            {
+              "text": "After",
+              "x": 48,
+              "y": 717.13,
+              "width": 27.66,
+              "eol": false
+            }
+          ]
+        },
+        {
+          "page": 3,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-internal: Preserve leading and break-all",
+              "x": 48,
+              "y": 778.69,
+              "width": 312.448,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 736.57,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "Before",
+              "x": 48,
+              "y": 736.57,
+              "width": 35.88000000000002,
+              "eol": true
+            },
+            {
+              "text": "After",
+              "x": 116.172,
+              "y": 717.13,
+              "width": 27.696000000000016,
+              "eol": false
+            }
+          ]
+        }
+      ],
+      "blobType": "application/pdf",
+      "elapsedMs": 6.299999997019768,
+      "sampledHeapBefore": 26000000,
+      "sampledHeapAfter": 26000000,
+      "sourceUnchanged": true,
+      "printCalls": 0,
+      "openCalls": 0
+    },
+    {
+      "name": "long-tabs",
+      "bytes": 6729,
+      "pages": [
+        {
+          "page": 1,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-tabs: Native",
+              "x": 48,
+              "y": 778.69,
+              "width": 123.95199999999998,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 736.57,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "Before",
+              "x": 48,
+              "y": 736.57,
+              "width": 35.844,
+              "eol": true
+            },
+            {
+              "text": "After",
+              "x": 48,
+              "y": 717.13,
+              "width": 27.66,
+              "eol": false
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-tabs: Preserve leading",
+              "x": 48,
+              "y": 778.69,
+              "width": 194.36800000000005,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 736.57,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "Before",
+              "x": 48,
+              "y": 736.57,
+              "width": 35.844,
+              "eol": true
+            },
+            {
+              "text": "After",
+              "x": 48,
+              "y": 717.13,
+              "width": 27.66,
+              "eol": false
+            }
+          ]
+        },
+        {
+          "page": 3,
+          "width": 595.28,
+          "height": 841.89,
+          "items": [
+            {
+              "text": "long-tabs: Preserve leading and break-all",
+              "x": 48,
+              "y": 778.69,
+              "width": 290.04800000000006,
+              "eol": false
+            },
+            {
+              "text": "",
+              "x": 48,
+              "y": 736.57,
+              "width": 0,
+              "eol": true
+            },
+            {
+              "text": "Before",
+              "x": 48,
+              "y": 736.57,
+              "width": 35.88000000000002,
+              "eol": true
+            },
+            {
+              "text": "After",
+              "x": 175.452,
+              "y": 717.13,
+              "width": 27.69600000000003,
+              "eol": false
+            }
+          ]
+        }
+      ],
+      "blobType": "application/pdf",
+      "elapsedMs": 5.399999998509884,
+      "sampledHeapBefore": 26000000,
+      "sampledHeapAfter": 26000000,
+      "sourceUnchanged": true,
+      "printCalls": 0,
+      "openCalls": 0
+    }
+  ]
+}
