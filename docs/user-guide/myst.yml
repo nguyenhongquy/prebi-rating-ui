@@ -1,0 +1,11 @@
+version: 1
+project:
+  id: prebi-user-guide-prototype
+  title: PReBi – Benutzerhandbuch (Prototyp)
+  description: Lokaler Dokumentations-Prototyp für den synthetischen Dozierenden-Workflow.
+  toc:
+    - file: index.md
+    - file: lecturer-demo.md
+site:
+  template: book-theme
+  title: PReBi – Benutzerhandbuch (Prototyp)
