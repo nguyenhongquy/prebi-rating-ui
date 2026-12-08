@@ -1,0 +1,31 @@
+(!) Failed to run dependency scan. Skipping dependency pre-bundling. Error: The following dependencies are imported but could not be resolved:
+
+  react/jsx-dev-runtime (imported by <isolated-checkout>/src/AnalyticsReviewPanel.tsx)
+  react-dom/client (imported by <isolated-checkout>/tests/wp6_ui/harness.tsx)
+  lucide-react (imported by <isolated-checkout>/src/RatingProgress.tsx)
+  ajv (imported by <isolated-checkout>/src/researchContracts.ts)
+  pdfjs-dist (imported by <isolated-checkout>/src/pdfPreparation.ts)
+  pdfjs-dist/build/pdf.worker.min.mjs?url (imported by <isolated-checkout>/src/pdfPreparation.ts)
+  ajv-formats (imported by <isolated-checkout>/src/researchContracts.ts)
+  ajv/dist/2020.js (imported by <isolated-checkout>/src/feedbackContracts.ts)
+
+Are they installed?
+    at file://<baseline-tools>/node_modules/vite/dist/node/chunks/node.js:28293:33
+    at async file://<baseline-tools>/node_modules/vite/dist/node/chunks/node.js:35613:15
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: long word must be complete
+    at file://<checkpoint>/run.mjs:148:10 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v26.13.1
