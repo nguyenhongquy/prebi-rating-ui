@@ -40,6 +40,7 @@ checkout was not used as a proxy for G1.1 behavior.
 | --- | --- | --- | --- |
 | Three preparation steps; "PDFs auswählen"; page selection options; "Seiten erneut extrahieren" | `src/PreparationWorkbench.tsx` | accepted (M7, identical) | Final UI labels |
 | Text-layer requirement; scanned/encrypted/invalid PDF errors | `src/pdfPreparation.ts` | accepted (M7, identical) | — |
+| Qualification of external OCR/conversion and password removal (institutionally approved, privacy-compliant, preferably local procedures; no upload of identifiable PDFs implied) | M10-C0-CORR01 finding C0-F01 (privacy constraint, not application behavior) | approved correction wording | — |
 | Stale extraction after page-selection change blocks confirmation | `src/preparationDraft.ts` | accepted (M7, identical) | — |
 | Manual pseudonymization, explicit confirmation, no automatic detection | `src/PreparationWorkbench.tsx`, `src/preparationDraft.ts` | accepted (M7, identical) | — |
 | Original PDFs not persisted; "PDF erneut auswählen" | `src/PreparationWorkbench.tsx` (File objects in component state only) | accepted (M7, identical) | — |
@@ -60,7 +61,7 @@ checkout was not used as a proxy for G1.1 behavior.
 | Instruction | Source (at 14af9ff3) | Evidence status | Outstanding (C2) |
 | --- | --- | --- | --- |
 | SW/UA/HA label meanings; multi-label membership; scope and confidence options | `src/AnalyticsReviewPanel.tsx` | accepted (M7, identical) | Final annotation conventions (colors, multilabel/uncertainty representation) pending human approval |
-| Provisional draft ("Vorläufiger Entwurf · nicht gespeichert"), window-local, Anwenden/Abbrechen, stale drafts rejected | `src/AnalyticsReviewPanel.tsx`, `src/analyticsReviewDraft.ts` | accepted (M7, identical) | — |
+| Provisional draft ("Vorläufiger Entwurf · nicht gespeichert"), window-local, Anwenden/Abbrechen, stale drafts rejected; applying distinguished from confirmed durable persistence via the persistence status indicator | `src/AnalyticsReviewPanel.tsx`, `src/analyticsReviewDraft.ts`, `src/WorkflowSupport.tsx` (`PersistenceStatus`) | accepted (M7, identical); PersistenceStatus provisional (M8); apply-vs-persistence distinction per C0-F02 | — |
 | Optional 1–5 evaluation, explicit skipped status | `src/analyticsReviewCompletion.ts`, `src/G11Workbench.tsx` | completion domain accepted (M7); UI provisional (M8) | — |
 | Confirm/reject dialog, finality, read-only completed review | `src/G11Workbench.tsx`, `src/analyticsReviewCompletion.ts`, `src/AnalyticsReviewPanel.tsx` | domain accepted (M7); UI provisional (M8) | Final confirmation interaction |
 
@@ -138,7 +139,8 @@ research instrument and is intentionally not documented in the lecturer guide.
 | Local-only persistence; no login/server/cloud | `src/localSessions.ts`, `src/G11Workbench.tsx`, `src/WorkflowSupport.tsx` | mixed (see C01/C10) | Outstanding operational/privacy dispositions |
 | External processing only with session-scoped consent; what is transmitted (prepared text to analytics; confirmed analytics incl. text to feedback service) | `src/analyticsApi.ts` (`/api/g1.1/analytics`), `src/feedbackApi.ts` (`/api/v2/feedback`), `src/G11Workbench.tsx` consent strings | APIs accepted (M7); consent strings provisional (M8) | — |
 | Manual pseudonymization boundary (unremoved content is transmitted) | `src/PreparationWorkbench.tsx`, `src/feedbackApi.ts` | accepted (M7) | — |
-| Confidential mapping separate; absent from workspace export shape | `src/PreparationWorkbench.tsx`, `src/g11Workspace.ts` | accepted (M7) / provisional (M8) | — |
+| Confidential mapping lifecycle: part of the locally persisted preparation state while finalization is pending (`pending_finalization.mapping` in the draft persisted under `g1.1-preparation::draft`); removed from local state on completed transfer/JSON finalization; afterwards only in the downloaded file; never part of the analysis workspace, its exports, or API requests | `src/preparationDraft.ts` (MappingRow, `pending_finalization`, `completeFinalization` sets it to null), `src/preparationPersistence.ts` (draft persisted via `localSessions`), `src/preparationFinalization.ts`, `src/g11Workspace.ts` (export shape), `src/analyticsApi.ts`/`src/feedbackApi.ts` (request payloads) | accepted (M7) / provisional (M8); narrowed per C0-F03 | — |
+| Local persistence distinguished from external processing; retention/privacy conditions of the external services are separate; no retention guarantees stated | `src/analyticsApi.ts`, `src/feedbackApi.ts` (what is transmitted); C0-F03 approved wording (backend/provider retention unresolved) | approved correction wording | Outstanding operational/privacy dispositions (C2) |
 | Student letters exclude scores/research metadata | `src/studentFeedbackProjection.ts`, CR-01 (#16 comment 7488030769) | provisional (M8) + approved requirements | Final M9 behavior |
 
 ## Research neutrality and disclosure review (preliminary DOC03 evidence)
@@ -157,6 +159,26 @@ research instrument and is intentionally not documented in the lecturer guide.
 - Cross-chapter disclosure sequencing: generation (C05) already warns that the
   origin stays hidden; comparison (C06) instructs independent judgment and not
   to speculate about origin; no later chapter re-identifies candidates.
+
+## M10-C0-CORR01 corrections (2026-12-08)
+
+Authorized by the M10-C0-CORR01 handoff on #52 (baseline
+`acaa155c76a4a8da3b7bd19816ebdb32269ed8ab`). Blocking findings resolved:
+
+- **C0-F01 (C02):** external OCR/conversion and password removal qualified to
+  institutionally approved, privacy-compliant, preferably local procedures;
+  no permission to upload identifiable PDFs implied.
+- **C0-F02 (C04):** "Anwenden" now described as taking over the correction,
+  with durable persistence to be confirmed via the persistence status
+  indicator; no success implied before confirmation.
+- **C0-F03 (C12):** absolute privacy claims narrowed. The confidential
+  mapping lifecycle was verified against the source (see the C12 table above):
+  the mapping is part of the locally persisted preparation state while
+  finalization is pending and is removed only on completion; it is never part
+  of the analysis workspace, its exports or external processing. Local
+  application persistence is now distinguished from external processing and
+  its separate, unresolved backend/provider retention conditions; no
+  retention guarantees are stated.
 
 ## Outstanding verification summary (deferred to C2/C3)
 

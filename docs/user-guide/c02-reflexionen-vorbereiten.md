@@ -30,10 +30,14 @@ drei Schritte: **PDFs hinzufügen**, **prüfen** und
 Die Anwendung verarbeitet nur PDFs mit **Textebene**:
 
 - **Gescannte PDFs** (reine Bilder) werden nicht erkannt; es findet keine
-  automatische Texterkennung (OCR) statt. Wandeln Sie solche Dateien vorab
-  extern um.
-- **Passwortgeschützte PDFs** können nicht gelesen werden; entfernen Sie den
-  Schutz vorab.
+  automatische Texterkennung (OCR) statt. Verwenden Sie für eine notwendige
+  Texterkennung ausschließlich datenschutzkonforme, von Ihrer Einrichtung
+  freigegebene Verfahren, möglichst lokal auf Ihrem Gerät. Laden Sie
+  Reflexions-PDFs mit identifizierenden Angaben nicht in nicht freigegebene
+  Online-Dienste hoch.
+- **Passwortgeschützte PDFs** können nicht gelesen werden. Entfernen Sie den
+  Schutz vorab – auch hierfür nur mit datenschutzkonformen, von Ihrer
+  Einrichtung freigegebenen Verfahren, möglichst lokal auf Ihrem Gerät.
 - **Beschädigte oder ungültige Dateien** werden mit einer Fehlermeldung
   abgewiesen.
 

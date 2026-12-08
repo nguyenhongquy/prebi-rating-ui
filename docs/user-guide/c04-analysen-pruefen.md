@@ -41,8 +41,11 @@ Ihre Änderungen sind zunächst ein **vorläufiger Entwurf** („Vorläufiger
 Entwurf · nicht gespeichert“). Dieser Entwurf existiert nur im aktuellen
 Browserfenster und ist **nicht** Teil von Speicherung oder Export.
 
-- **Anwenden** übernimmt den Entwurf in die Analyse; erst dann ist die
-  Korrektur Teil des gespeicherten Arbeitsstands.
+- **Anwenden** übernimmt die Korrektur in die Analyse. Prüfen Sie
+  anschließend anhand der Speicherstatusanzeige, ob der aktualisierte
+  Arbeitsstand erfolgreich lokal gespeichert wurde; erst dann ist die
+  Korrektur Teil des gespeicherten Arbeitsstands (zu Speicherfehlern siehe
+  [Arbeit unterbrechen und fortsetzen](c11-arbeit-fortsetzen.md)).
 - **Abbrechen** verwirft den Entwurf.
 - Ein veralteter Entwurf (wenn sich die zugrunde liegende Analyse
   zwischenzeitlich geändert hat) kann nicht angewendet werden.

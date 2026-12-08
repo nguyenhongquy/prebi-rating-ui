@@ -164,3 +164,51 @@ No application code, schemas, tests, research instruments, production
 configuration, screenshots, dependencies or C1 infrastructure were changed.
 No provider calls, pushes, merges, issue closures or deployments were
 performed.
+
+## 8. M10-C0-CORR01 targeted corrections (2026-12-08)
+
+Authority: M10-C0-CORR01 handoff on #52. Correction baseline verified:
+local branch `copilot/issue-52-m10-c0` clean at
+`acaa155c76a4a8da3b7bd19816ebdb32269ed8ab`, identical to the reverified
+remote head. The correction commit reference is reported in the activation
+response, not in this file, to avoid a circular self-reference.
+
+Changed files (within the approved five-file allowlist):
+`docs/user-guide/c02-reflexionen-vorbereiten.md`,
+`docs/user-guide/c04-analysen-pruefen.md`,
+`docs/user-guide/c12-datenschutz.md`, this report and
+`docs/design/m10-c0-content-traceability.md`.
+
+Disposition of blocking findings:
+
+- **C0-F01 — resolved (C02):** OCR/conversion and password-removal guidance
+  now requires datenschutzkonforme, institutionally approved, preferably
+  local procedures and warns against uploading identifiable PDFs to
+  non-approved services.
+- **C0-F02 — resolved (C04):** "Anwenden" übernimmt die Korrektur; durable
+  local persistence must be confirmed via the Speicherstatusanzeige
+  (`PersistenceStatus`, `src/WorkflowSupport.tsx`); the chapter links to the
+  storage-failure guidance in C11 and no longer implies persistence success
+  on apply.
+- **C0-F03 — resolved (C12):** mapping lifecycle verified against the source
+  at `14af9ff3…` (`src/preparationDraft.ts`: `pending_finalization.mapping`
+  persisted within the draft via `src/preparationPersistence.ts` under
+  `g1.1-preparation::draft`; `completeFinalization` removes it;
+  `src/g11Workspace.ts` export and `src/analyticsApi.ts`/`src/feedbackApi.ts`
+  payloads contain no mapping). C12 now distinguishes the active preparation
+  state (including the pending mapping) from the finalized analysis
+  workspace and its exports, and distinguishes local application persistence
+  from external processing with separate, unresolved backend/provider
+  retention conditions. No retention guarantees are stated.
+
+Verification: existing `npm run build` rerun (all pages, no MyST warnings;
+no application start or screenshot regeneration); affected chapters
+re-reviewed; scoped diff reviewed (allowlist only; assets and dependencies
+unchanged); research-neutrality scan of chapters, filenames and searchable
+content repeated with no findings; draft/candidate-dependent markings
+unchanged and intact.
+
+Nonblocking findings remain deferred as approved: N01 narrow overflow (C3),
+N02 maintenance separation (C1), N03 CDN/offline qualification (DOC10),
+N04 historical export distribution wording (C2). No final acceptance claim
+is made.

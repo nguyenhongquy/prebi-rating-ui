@@ -38,6 +38,15 @@ Ohne Zustimmung startet keine externe Verarbeitung. Ein Rückzug der
 Zustimmung pausiert ausstehende Anfragen; bereits übermittelte Anfragen kann
 er nicht zurückholen.
 
+:::{note} Lokale Speicherung und externe Verarbeitung sind zu unterscheiden
+Die Anwendung speichert den Arbeitsstand lokal im Browser. Davon zu
+unterscheiden ist die externe Verarbeitung durch die Analyse- und
+Feedbackdienste: Für diese Dienste gelten eigene Aufbewahrungs- und
+Datenschutzbedingungen, die gesondert zu beachten sind. Diese Anleitung
+trifft keine Aussage darüber, ob und wie lange übermittelte Inhalte dort
+gespeichert werden.
+:::
+
 :::{important} Pseudonymisierung bleibt Ihre Aufgabe
 Die Anwendung erkennt personenbezogene Angaben **nicht automatisch**. Alles,
 was Sie in der Vorbereitung nicht entfernen, ist Teil des Textes, der extern
@@ -48,12 +57,23 @@ verarbeitet wird (siehe
 ## Die vertrauliche Zuordnungsdatei
 
 Die Zuordnung zwischen Studierenden (ursprünglichen Dateinamen) und
-pseudonymisierten Reflexionskennungen steht **nur** in der vertraulichen
-Zuordnungsdatei aus der Vorbereitung. Sie ist **nicht** Teil des
-Arbeitsstands, der Sicherungsdateien oder der externen Verarbeitung.
-Bewahren Sie sie geschützt und getrennt von allen anderen Dateien auf. Ohne
-sie können Rückmeldungen später nicht mehr den Studierenden zugeordnet
-werden; mit ihr zusammen wären Sicherungen re-identifizierbar.
+pseudonymisierten Reflexionskennungen entsteht in der Vorbereitung. Dabei
+gilt:
+
+- **Während des laufenden Abschlusses der Vorbereitung** ist die Zuordnung
+  Teil des lokal in diesem Browser gespeicherten Vorbereitungsstands. Erst
+  mit dem erfolgreichen Abschluss (Übertragung oder bestätigter
+  JSON-Abschluss) wird sie aus dem lokalen Vorbereitungsstand entfernt.
+- **Danach** steht die Zuordnung nur noch in der heruntergeladenen
+  vertraulichen Zuordnungsdatei.
+- Die Zuordnung ist **nicht** Teil des Analyse-Arbeitsbereichs, seiner
+  Sicherungsdateien (Arbeitsstand-Exporte) oder der extern verarbeiteten
+  Inhalte.
+
+Bewahren Sie die Zuordnungsdatei geschützt und getrennt von allen anderen
+Dateien auf. Ohne sie können Rückmeldungen später nicht mehr den
+Studierenden zugeordnet werden; mit ihr zusammen wären Sicherungen
+re-identifizierbar.
 
 ## Was erhalten Studierende?
 
