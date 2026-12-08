@@ -116,23 +116,35 @@ async function assertQuestionnaire(page, questionnaire) {
   }
 }
 
-test('blinded comparison and selected baseline disclose only their permitted content and exact questions', async () => {
+for (const bit of [0, 1]) test(`blinded comparison and selected baseline with assignment ${bit} disclose only permitted content and exact questions`, async () => {
   const pair = confirmPair(createConfirmedSession({ text: 'Synthetic blinded reflection.' }))
-  const assigned = domain.initializeFeedbackReview(pair, now, () => 0)
+  const assigned = domain.initializeFeedbackReview(pair, now, () => bit)
   const ui = await open(assigned, null)
   const { page } = ui
   try {
     await page.getByRole('heading', { name: 'Verblindeter Vergleich' }).waitFor()
     await page.getByLabel('Kommentar zu Kandidat A').waitFor()
-    const rendered = await page.locator('.feedback-review-workbench').innerText()
-    assert.equal(rendered.includes(pair.feedback.conditions.G1.original.provenance.run_id), false)
-    assert.equal(rendered.includes(pair.feedback.conditions['G1.1'].original.provenance.run_id), false)
+    const assertNoInternalDisclosure = async () => {
+      const markup = await page.locator('.feedback-review-workbench').evaluate(node => node.outerHTML)
+      for (const marker of [
+        pair.feedback.conditions.G1.original.provenance.run_id,
+        pair.feedback.conditions['G1.1'].original.provenance.run_id,
+        pair.feedback.conditions.G1.original.provenance.rubric_artifact_sha256,
+        pair.feedback.conditions.G1.original.provenance.model_name,
+        pair.feedback.conditions.G1.original.provenance.backend_commit,
+        pair.session_id,
+        'provenance',
+      ]) assert.equal(markup.includes(marker), false, `Internal data in rendered DOM or attributes: ${marker}`)
+      assert.doesNotMatch(markup, /\bG1(?:\.1)?\b/)
+    }
+    await assertNoInternalDisclosure()
     assert.equal(await page.getByRole('tab', { name: 'Bewertung' }).count(), 0)
     assert.equal(await page.getByText('Rubrikanker und Bewertungshinweise').count(), 0)
     await page.getByRole('button', { name: 'Gesamte Bewertung ausdrücklich überspringen' }).click()
     await page.getByRole('button', { name: 'Kandidat A auswählen' }).click()
     await page.getByRole('heading', { name: 'Ausgangsbewertung der ausgewählten Originalfassung' }).waitFor()
     await assertQuestionnaire(page, baselineQuestionnaire)
+    await assertNoInternalDisclosure()
     assert.equal(await page.getByRole('tab', { name: 'Bewertung' }).count(), 0)
     assert.equal(await page.getByText('Rubrikanker und Bewertungshinweise').count(), 0)
     assert.equal((await durable(page)).feedback.review.selection.label, 'A')

@@ -20,6 +20,7 @@ let lastWrite
 let afterWrite
 let afterRead
 let sessionWrites = 0
+let sessionCommits = 0
 let replaceFailure
 const storage = {
   async readSession(key) {
@@ -33,12 +34,13 @@ const storage = {
       sessionWrites++
     }
     if (failure) throw failure
-    if (!drop) entries.set(key, structuredClone(value))
+    if (!drop) {
+      entries.set(key, structuredClone(value))
+      if (key.startsWith('g1.1::session::')) sessionCommits++
+    }
     drop = false
     afterWrite?.()
     afterWrite = undefined
-    afterRead = undefined
-    sessionWrites = 0
   },
   async writeSessionsAtomically(replacements) {
     if (failure) throw failure
@@ -70,6 +72,9 @@ afterEach(async () => {
   drop = false
   lastWrite = undefined
   afterWrite = undefined
+  afterRead = undefined
+  sessionWrites = 0
+  sessionCommits = 0
   replaceFailure = undefined
 })
 
@@ -390,9 +395,13 @@ test('WP4 context change after terminal write retains exact durable candidate fo
   assert.deepEqual(await workspace.readDurableSession(session.session_id), candidate)
   assert.equal(workflow.hasPendingRecovery, true)
   const writesBeforeRetry = sessionWrites
+  const commitsBeforeRetry = sessionCommits
+  assert.ok(writesBeforeRetry > 0)
+  assert.ok(commitsBeforeRetry > 0)
   setCurrent(session.session_id)
   assert.deepEqual(await workflow.retry(), candidate)
   assert.equal(sessionWrites, writesBeforeRetry)
+  assert.equal(sessionCommits, commitsBeforeRetry)
   assert.deepEqual(await workspace.readDurableSession(session.session_id), candidate)
   assert.equal(candidate.events.filter(event => event.type === 'feedback_approved').length, 1)
   assert.deepEqual(await workflow.approvedStudentContent(session.session_id), preview.content)

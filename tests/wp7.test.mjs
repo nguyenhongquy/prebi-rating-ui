@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { buildWp7WorkspaceExport } from './wp7/fixtures.mjs'
@@ -47,4 +48,13 @@ test('WP7 R001–R010 mixed-state workspace is valid, distinct, and semantically
 
   const parsed = domain.parseWorkspaceExport(JSON.parse(JSON.stringify(workspace)))
   assert.deepEqual(parsed, workspace)
+})
+
+test('WP7 supplied synthetic workspace file validates all ten sessions', () => {
+  const json = readFileSync(new URL('./wp7/synthetic-workspace.json', import.meta.url), 'utf8')
+  const workspace = domain.parseWorkspaceExport(JSON.parse(json))
+  assert.equal(workspace.schema_version, '1.4.0')
+  assert.equal(workspace.sessions.length, 10)
+  assert.deepEqual(workspace.sessions.map(session => session.reflection_label),
+    Array.from({ length: 10 }, (_, index) => `R${String(index + 1).padStart(3, '0')}`))
 })

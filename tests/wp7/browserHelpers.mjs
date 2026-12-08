@@ -16,6 +16,15 @@ export async function startWp7BrowserHarness(browser) {
     const context = existingContext ?? await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true })
     const errors = []
     const blockedRequests = []
+    let nextDialogDecision = true
+    context.on('page', currentPage => {
+      currentPage.on('pageerror', error => errors.push(error.message))
+      currentPage.on('dialog', dialog => {
+        const accept = nextDialogDecision
+        nextDialogDecision = true
+        return accept ? dialog.accept() : dialog.dismiss()
+      })
+    })
     if (!existingContext) {
       await context.route('**/*', route => {
         const url = new URL(route.request().url())
@@ -29,10 +38,12 @@ export async function startWp7BrowserHarness(browser) {
         const originalPut = IDBObjectStore.prototype.put
         const committed = new WeakSet()
         window.__wp7CommittedSessionWrites = 0
+        window.__wp7AttemptedSessionWrites = 0
         window.__wp7Fault = null
         IDBObjectStore.prototype.put = function (entry, ...args) {
           const value = entry?.value
           const isSession = typeof entry?.key === 'string' && entry.key.startsWith('g1.1::session::')
+          if (isSession) window.__wp7AttemptedSessionWrites++
           if (isSession && !committed.has(this.transaction)) {
             committed.add(this.transaction)
             this.transaction.addEventListener('complete', () => { window.__wp7CommittedSessionWrites++ }, { once: true })
@@ -48,10 +59,15 @@ export async function startWp7BrowserHarness(browser) {
             || fault === 'selected' && Boolean(value?.feedback?.review?.selection)
             || fault === 'baseline' && value?.evaluations?.some(item => item.questionnaire_id === 'feedback_baseline'
               && item.status !== 'draft')
+            || fault === 'final' && value?.evaluations?.some(item => item.questionnaire_id === 'feedback_final'
+              && item.status !== 'draft')
+            || fault === 'checkpoint' && revisions?.at(-1)?.trigger === 'field_blur'
             || fault === 'approved' && value?.stage === 'approved'
+            || fault === 'rejected' && value?.stage === 'feedback_rejected'
             || fault === 'restore' && value?.reflection_label === 'R101'
           if (isSession && shouldFail) {
             window.__wp7Fault = null
+            window.__wp7FailedCandidate = structuredClone(value)
             window.__wp7InjectedFaults = (window.__wp7InjectedFaults ?? 0) + 1
             throw new DOMException('Synthetic WP7 IndexedDB failure', 'QuotaExceededError')
           }
@@ -62,8 +78,6 @@ export async function startWp7BrowserHarness(browser) {
 
     const page = await context.newPage()
     page.setDefaultTimeout(7000)
-    page.on('pageerror', error => errors.push(error.message))
-    page.on('dialog', dialog => dialog.accept())
     await page.goto(`${origin}/?workflow=g1.1`)
     await page.getByRole('heading', { name: 'Reflexionsanalyse' }).waitFor()
     const setup = page.getByRole('heading', { name: 'Arbeitsbereich einrichten' })
@@ -86,6 +100,7 @@ export async function startWp7BrowserHarness(browser) {
     return {
       context,
       page,
+      dismissNextDialog() { nextDialogDecision = false },
       async close() {
         await context.close()
         assert.deepEqual(errors, [], 'Browser page errors')

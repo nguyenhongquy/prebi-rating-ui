@@ -322,7 +322,7 @@ try {
   const workflowArtifact = await workflowResponse.json()
   assert.equal(workflowArtifact.provenance.backend_commit, backendCommit)
   assert.equal(workflowResponse.headers()['x-prebi-backend-commit'], backendCommit)
-  await page.getByText('Bereit zum Rückmeldungsvergleich.', { exact: false }).first().waitFor({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Vergleich und Prüfung öffnen' }).waitFor({ timeout: 60_000 })
 
   async function persistedSessions(targetPage = page) {
     return targetPage.evaluate(async () => new Promise((resolvePromise, reject) => {
