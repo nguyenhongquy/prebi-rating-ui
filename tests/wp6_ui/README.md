@@ -12,6 +12,10 @@ coordinator and workspace with a cloned in-memory storage adapter. The adapter
 can delay or fail the next session write, exposes the attempted candidate and
 provides independent reads of stored snapshots. Tests interact through visible
 controls and assert stored state; external requests are blocked.
+Delay-and-fail injection also verifies that a pending tab intent remains blocked
+until exact recovery and checkpointing succeed, including a failed retry.
+Cross-component reset coverage exercises the assessment reset from the feedback
+editor while feedback input is changed during the pending reset.
 
 The navigation destination and emergency export callback are test harness
 stand-ins, not the parent workbench. The storage adapter is not IndexedDB and

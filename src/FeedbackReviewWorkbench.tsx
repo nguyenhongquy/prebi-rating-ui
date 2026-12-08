@@ -96,7 +96,9 @@ export default function FeedbackReviewWorkbench({
   const revisionRef = useRef(sessionProp.revision)
   const operationRef = useRef<Promise<void>>(Promise.resolve())
   const pendingOperations = useRef(0)
+  const blockingOperations = useRef(0)
   const [busy, setBusy] = useState(false)
+  const [blockingBusy, setBlockingBusy] = useState(false)
   const [error, setError] = useState('')
   const [disclosureEpoch, setDisclosureEpoch] = useState(0)
   const [comparison, setComparison] = useState<ComparisonDisclosure | null>(null)
@@ -141,6 +143,7 @@ export default function FeedbackReviewWorkbench({
   const flushRef = useRef<() => Promise<void>>(async () => {})
   const navigationActive = useRef(false)
   const [navigating, setNavigating] = useState(false)
+  const pendingTab = useRef<'feedback' | 'assessment' | 'synthesis' | 'finalization' | null>(null)
 
   const review = session.feedback?.format === 'paired_document_generation' ? session.feedback.review : undefined
   const selectedReview = review?.selected_review
@@ -238,8 +241,13 @@ export default function FeedbackReviewWorkbench({
 
   async function transition(
     action: (revision: number) => Promise<ResearchSession>,
+    allowNavigation = false,
   ): Promise<ResearchSession | undefined> {
     pendingOperations.current++
+    if (!allowNavigation) {
+      blockingOperations.current++
+      setBlockingBusy(true)
+    }
     setBusy(true)
     const operation = operationRef.current.then(async () => {
       setError('')
@@ -259,6 +267,10 @@ export default function FeedbackReviewWorkbench({
       return await operation
     } finally {
       pendingOperations.current--
+      if (!allowNavigation) {
+        blockingOperations.current--
+        if (!blockingOperations.current) setBlockingBusy(false)
+      }
       if (!pendingOperations.current) setBusy(false)
     }
   }
@@ -266,6 +278,7 @@ export default function FeedbackReviewWorkbench({
   async function retryExactCandidate() {
     await operationRef.current
     setBusy(true)
+    setBlockingBusy(true)
     setError('')
     try {
       const recovered = await workflow.retry()
@@ -273,12 +286,18 @@ export default function FeedbackReviewWorkbench({
         revisionRef.current = recovered.revision
         sessionRef.current = recovered
         setSession(recovered)
+        if (pendingTab.current) {
+          const target = pendingTab.current
+          await withNavigation(async () => { setTab(target) })
+          pendingTab.current = null
+        }
         setDisclosureEpoch(value => value + 1)
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Die exakte Änderung konnte nicht wiederhergestellt werden.')
     } finally {
       setBusy(false)
+      setBlockingBusy(false)
     }
   }
 
@@ -300,21 +319,23 @@ export default function FeedbackReviewWorkbench({
   async function persistContent(checkpoint: boolean) {
     if (!contentDirty.current || !contentRef.current) {
       if (checkpoint && selectedReview) {
-        const next = await transition(revision => workflow.checkpoint(session.session_id, revision, 'field_blur'))
+        const next = await transition(revision => workflow.checkpoint(session.session_id, revision, 'field_blur'), true)
         return Boolean(next)
       }
       return true
     }
     if (contentTimer.current) clearTimeout(contentTimer.current)
-    const version = contentVersion.current
-    const draft = structuredClone(contentRef.current)
-    const next = await transition(revision =>
-      workflow.updateSelectedDraft(session.session_id, revision, draft))
+    let version = contentVersion.current
+    const next = await transition(revision => {
+      if (!contentRef.current) throw new Error('Der Rückmeldungsentwurf ist nicht verfügbar.')
+      version = contentVersion.current
+      return workflow.updateSelectedDraft(session.session_id, revision, structuredClone(contentRef.current))
+    }, true)
     if (!next) return false
     if (version === contentVersion.current) contentDirty.current = false
     if (contentDirty.current) return persistContent(checkpoint)
     if (checkpoint) {
-      const saved = await transition(revision => workflow.checkpoint(session.session_id, revision, 'field_blur'))
+      const saved = await transition(revision => workflow.checkpoint(session.session_id, revision, 'field_blur'), true)
       if (!saved) return false
     }
     return true
@@ -510,14 +531,24 @@ export default function FeedbackReviewWorkbench({
     if (!window.confirm(`${component === 'assessment' ? 'Die Bewertung' : 'Die qualitative Rückmeldung'} auf das unveränderte Original zurücksetzen?`)) return
     if (!(await persistContent(true))) return
     const version = contentVersion.current
-    const next = await transition(revision => workflow.resetSelectedComponent(session.session_id, revision, component))
-    if (next && version === contentVersion.current) {
-      contentRef.current = next.feedback?.format === 'paired_document_generation'
-        ? next.feedback.review?.selected_review?.draft ?? null
-        : null
-      setContent(contentRef.current)
-      contentDirty.current = false
-    }
+    const before = contentRef.current && structuredClone(contentRef.current)
+    await transition(async revision => {
+      const next = await workflow.resetSelectedComponent(session.session_id, revision, component)
+      const reset = next.feedback?.format === 'paired_document_generation'
+        ? next.feedback.review?.selected_review?.draft : undefined
+      if (reset && before && contentRef.current) {
+        const current = contentRef.current
+        const merged = version === contentVersion.current
+          ? reset
+          : canonicalJson(current[component]) === canonicalJson(before[component])
+            ? { ...current, [component]: reset[component] }
+            : current
+        contentRef.current = merged
+        setContent(merged)
+        if (version === contentVersion.current) contentDirty.current = false
+      }
+      return next
+    })
   }
 
   async function showPreview() {
@@ -658,7 +689,9 @@ export default function FeedbackReviewWorkbench({
         <button type="button" disabled={busy} onClick={onEmergencyExport}>Notexport herunterladen</button>
       </>}
     </div>}
-    {busy && <p role="status" aria-live="polite">Änderung wird dauerhaft gespeichert …</p>}
+    <p role="status" aria-live="polite"><span style={{ visibility: busy ? 'visible' : 'hidden' }}>
+      Änderung wird dauerhaft gespeichert …
+    </span></p>
     {!review && <div className="feedback-review-step">
       <h3>Vergleich vorbereiten</h3>
       <p>Die Kandidaten werden erst nach dauerhafter, verblindeter Zuordnung angezeigt. Vor der Zuordnung bleiben beide Rückmeldungen verborgen.</p>
@@ -744,9 +777,14 @@ export default function FeedbackReviewWorkbench({
             ['synthesis', 'Evidenzsynthese'],
             ['finalization', 'Vorschau und Abschluss'],
           ] as const).map(([value, label]) => <button type="button" key={value} role="tab"
-            aria-selected={tab === value} disabled={disabled} onClick={() => {
-              void withNavigation(async () => { setTab(value) })
-                .catch(caught => setError(caught instanceof Error ? caught.message : 'Der Entwurf konnte nicht sicher gespeichert werden.'))
+            aria-selected={tab === value} disabled={!writable || !consent || navigating || blockingBusy || (workflow.hasPendingRecovery && !busy)} onClick={() => {
+              if (navigationActive.current || pendingTab.current) return
+              pendingTab.current = value
+              void withNavigation(async () => { setTab(value) }).then(() => { pendingTab.current = null })
+                .catch(caught => {
+                  if (!workflow.hasPendingRecovery) pendingTab.current = null
+                  setError(caught instanceof Error ? caught.message : 'Der Entwurf konnte nicht sicher gespeichert werden.')
+                })
             }}>{label}</button>)}
         </div>
         <div className="feedback-review-layout">
@@ -839,6 +877,8 @@ export default function FeedbackReviewWorkbench({
               <button type="button" disabled={disabled} onClick={() => setContentMode('original')}>Original und aktuelle Fassung vergleichen</button>
               {canonicalJson(content.feedback) !== canonicalJson(informed.original_content.feedback)
                 && <button type="button" disabled={disabled} onClick={() => void resetComponent('feedback')}>Qualitative Rückmeldung auf Original zurücksetzen</button>}
+              {canonicalJson(content.assessment) !== canonicalJson(informed.original_content.assessment)
+                && <button type="button" disabled={disabled} onClick={() => void resetComponent('assessment')}>Bewertung auf Original zurücksetzen</button>}
               <details><summary>Nicht ausgewähltes Original ansehen</summary>
                 <p>Kandidat {informed.unselected_original.label} (schreibgeschützt)</p>
                 {informed.unselected_original.qualitative_feedback.map(section => renderSection(section))}

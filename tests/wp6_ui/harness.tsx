@@ -9,7 +9,7 @@ declare global {
   interface Window {
     wp6Seed: ResearchSession
     wp6Harness: {
-      arm(mode: 'delay' | 'fail'): void
+      arm(mode: 'delay' | 'fail' | 'delay-fail'): void
       release(): void
       reached: boolean
       failedCandidate: unknown
@@ -22,7 +22,7 @@ declare global {
 }
 
 const values = new Map<string, unknown>()
-let mode: 'delay' | 'fail' | null = null
+let mode: 'delay' | 'fail' | 'delay-fail' | null = null
 let releaseWrite: (() => void) | undefined
 let releaseDestination: (() => void) | undefined
 
@@ -62,10 +62,8 @@ const storage = {
       mode = null
       controls.reached = true
       controls.failedCandidate = structuredClone(value)
-      if (current === 'fail') {
-        throw new Error('Synthetic persistence failure')
-      }
-      await new Promise<void>(resolve => { releaseWrite = resolve })
+      if (current !== 'fail') await new Promise<void>(resolve => { releaseWrite = resolve })
+      if (current !== 'delay') throw new Error('Synthetic persistence failure')
     }
     values.set(key, structuredClone(value))
   },
