@@ -20,7 +20,7 @@ try {
   if (reviewCompilation.status !== 0) throw new Error('Could not compile review contract for tests.')
   const reviewModulePath = join(temporaryDirectory, 'reviewContract.cjs')
   renameSync(join(temporaryDirectory, 'reviewContract.js'), reviewModulePath)
-  const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', 'src/researchContracts.ts', 'src/preparationDraft.ts', 'src/preparationReview.ts', 'src/preparationPersistence.ts', 'src/preparationFinalization.ts', 'src/analyticsCorrectionDomain.ts', 'src/analyticsSessionCorrection.ts', 'src/analyticsReviewDraft.ts', 'src/analyticsReviewCompletion.ts', 'src/analyticsReviewPresentation.ts', 'src/analyticsApi.ts', 'src/analyticsGeneration.ts', 'src/feedbackContracts.ts', 'src/studentFeedbackProjection.ts', 'src/feedbackReviewDisclosure.ts', 'src/feedbackReviewWorkflow.ts', 'src/feedbackApi.ts', 'src/feedbackGeneration.ts', 'src/feedbackGenerationPresentation.ts', 'src/generationLifecycle.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--resolveJsonModule', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--lib', 'ES2024,DOM', '--types', 'node', '--rootDir', 'src', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
+  const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', 'src/researchContracts.ts', 'src/preparationDraft.ts', 'src/preparationReview.ts', 'src/preparationPersistence.ts', 'src/preparationFinalization.ts', 'src/analyticsCorrectionDomain.ts', 'src/analyticsSessionCorrection.ts', 'src/analyticsReviewDraft.ts', 'src/analyticsReviewCompletion.ts', 'src/analyticsReviewPresentation.ts', 'src/analyticsApi.ts', 'src/analyticsGeneration.ts', 'src/feedbackContracts.ts', 'src/studentFeedbackProjection.ts', 'src/studentLetterPresentation.ts', 'src/feedbackReviewDisclosure.ts', 'src/feedbackReviewWorkflow.ts', 'src/feedbackApi.ts', 'src/feedbackGeneration.ts', 'src/feedbackGenerationPresentation.ts', 'src/generationLifecycle.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--resolveJsonModule', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--lib', 'ES2024,DOM', '--types', 'node', '--rootDir', 'src', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
   const testFiles = process.argv.includes('--wp7-export')
     ? ['tests/wp7/generateWorkspace.mjs']
@@ -36,6 +36,8 @@ try {
     ? ['tests/researchContracts.test.mjs', 'tests/studentFeedbackProjection.test.mjs', 'tests/g11Workspace.test.mjs', 'tests/feedbackContracts.test.mjs', 'tests/feedbackGeneration.test.mjs', 'tests/analyticsCorrectionDomain.test.mjs', 'tests/wp3.test.mjs', 'tests/wp4.test.mjs', 'tests/wp6.test.mjs']
     : process.argv.includes('--wp4')
     ? ['tests/wp4.test.mjs']
+    : process.argv.includes('--wp5')
+    ? ['tests/wp5.test.mjs']
     : process.argv.includes('--wp3')
     ? ['tests/wp3.test.mjs']
     : process.argv.includes('--wp6')
@@ -71,6 +73,7 @@ try {
       PREBI_FEEDBACK_REVIEW_DISCLOSURE_MODULE: join(temporaryDirectory, 'feedbackReviewDisclosure.js'),
       PREBI_FEEDBACK_REVIEW_WORKFLOW_MODULE: join(temporaryDirectory, 'feedbackReviewWorkflow.js'),
       PREBI_FEEDBACK_FINALIZATION_MODULE: join(temporaryDirectory, 'feedbackFinalization.js'),
+      PREBI_STUDENT_LETTER_PRESENTATION_MODULE: join(temporaryDirectory, 'studentLetterPresentation.js'),
       PREBI_FEEDBACK_API_MODULE: join(temporaryDirectory, 'feedbackApi.js'),
       PREBI_FEEDBACK_GENERATION_MODULE: join(temporaryDirectory, 'feedbackGeneration.js'),
       PREBI_FEEDBACK_GENERATION_PRESENTATION_MODULE: join(temporaryDirectory, 'feedbackGenerationPresentation.js'),
