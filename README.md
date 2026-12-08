@@ -133,6 +133,10 @@ HEAD; the rewritten ignored hidden npm lock had no extra or
 version-mismatched package entries versus the tracked lock. Those checks do
 not prove byte-identical installed files or hidden cache relative to the
 earlier A2 state. No install or unrelated upgrade occurred in the target.
+The evidence-only initial commit's `git diff --check` reported whitespace in
+the verbatim Figtree license copy (CRLF and an existing trailing space) and
+Noto Emoji license copy (an existing trailing space); the upstream license
+texts were retained unmodified.
 
 The checkpoint began no earlier than the 18:52:53 +0100 user handoff and
 failed at 18:56:37 (3m44s maximum elapsed); the 30-minute cap was not reset.
