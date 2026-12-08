@@ -49,6 +49,10 @@ export type GenerationLease = {
   generation: number
   ownership: number
 }
+export type WorkspaceExportContext = {
+  ownership: number
+  epoch: number
+}
 export type GenerationTaskKind = 'analytics' | 'feedback'
 export type GenerationRequestContext = GenerationLease & {
   taskKind: GenerationTaskKind
@@ -150,6 +154,15 @@ export class G11Workspace {
 
   get canEdit() { return this.writable }
   get generationActive() { return this.generationLease !== undefined }
+  captureExportContext(): WorkspaceExportContext {
+    this.assertWritable()
+    return { ownership: this.ownership, epoch: this.workspaceEpoch }
+  }
+  isExportContextCurrent(context: WorkspaceExportContext): boolean {
+    return this.writable && !this.closing
+      && this.ownership === context.ownership
+      && this.workspaceEpoch === context.epoch
+  }
 
   persistenceState(sessionId: string): PersistenceState {
     return this.persistence.get(sessionId) ?? 'saved'
@@ -563,6 +576,7 @@ export class G11Workspace {
       ...createdSessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
       { key: METADATA_KEY, value: nextMetadata },
     ]))
+    this.workspaceEpoch++
     const session = createdSessions[0]
     return { session, created: true }
   }
