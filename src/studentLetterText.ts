@@ -1,11 +1,11 @@
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' })
 
 export function letterText(source: string): string {
-  const display = source.split(/(\r\n|\r|\n)/).map((part, index) =>
+  const display = source.replace(/\r\n?/g, '\n').split(/(\n)/).map((part, index) =>
     index % 2 ? part : part.replace(/\u2003/g, ' ').replace(/[ \t]+/g, ' ').replace(/^ | $/g, ''),
   ).join('')
   for (const { segment } of graphemes.segment(display)) {
-    if (segment === '\n' || segment === '\r' || segment === '\r\n') continue
+    if (segment === '\n') continue
     const points = Array.from(segment)
     const allowedCombining = segment === 'e\u0301' || /^[aAoOuU]\u0308$/u.test(segment)
     const cp = points[0].codePointAt(0)!

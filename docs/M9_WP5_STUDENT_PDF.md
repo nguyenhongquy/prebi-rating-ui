@@ -26,7 +26,8 @@ authorization remains an upstream release obligation.
 
 The source snapshot is not modified. In temporary presentation text only,
 ASCII spaces and tabs are collapsed and trimmed per explicit line, and U+2003
-is replaced with an ordinary visible space. CR, CRLF and LF remain line breaks.
+is replaced with an ordinary visible space. CRLF and standalone CR are converted
+to LF for PDF presentation, preserving line-break counts; LF remains unchanged.
 No other characters are substituted. Unsupported graphemes are rejected before
 rendering; failure to load the font or generate a nonempty PDF also rejects.
 
@@ -59,7 +60,7 @@ multiple instances concurrently or use it when those paths contain user data.
 | Suite | Executed evidence |
 | --- | --- |
 | E01 | Expanded approved and synthetic annotation fixtures; all nine configuration fields, disclosure, literal text, duplicate/blank items and grayscale page image. |
-| E02 | German punctuation, symbols, composed/decomposed umlauts, realistic long word, CR/CRLF/LF, paragraphs and authorized spacing; earlier isolated typography PDF also checks the broader sampled symbols. |
+| E02 | German punctuation, symbols, composed/decomposed umlauts, realistic long word, CR/CRLF/LF, consecutive mixed line breaks, paragraphs and authorized spacing; earlier isolated typography PDF also checks the broader sampled symbols. |
 | E03 | 720 words once and in order over three A4 pages; repeated segment context, page numbers, extracted text bounds, long multi-page framing and rendered images. Automated bounds are not a complete overlap or accessibility audit. |
 | E04 | Four individually ordered links and exact named destinations, including a forced next-page boundary at `(page 2, x=48, y=793.890015)` and multipage segment context. |
 | E05 | Historical and expanded scope, revision zero and revised selection despite differing preference, stale/unapproved/rejected rejection; existing WP4 tests exercise durable guard and legacy cases. |
@@ -95,3 +96,16 @@ institutional asset authorization, upstream checks, other browser coverage and
 the WP6 durability/orchestration boundary remain open qualifications.
 No schema version, approval contract, WP6–WP8 implementation or research data
 was changed.
+
+## RC01 and RC02 correction
+
+RC01 found no extraneous segment headers in the sampled actual PDFs, but
+exposed a standalone CR rendered as a space in the original expanded fixture.
+Its strengthened regression checks both the preceding text and the following
+lines; the initial WP5 claim that all three line endings were preserved was
+incorrect. RC02 converts CRLF and standalone CR to LF in temporary PDF
+presentation text before validation. It does not change the stored source.
+The actual-PDF test checks the original four separate lines, consecutive and
+mixed line-break counts, unchanged browser inputs and the RC01 continuation,
+destination and ordered-content assertions. See the independent human review
+for broader layout, fidelity and remaining release qualifications.
