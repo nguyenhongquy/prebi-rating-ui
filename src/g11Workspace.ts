@@ -706,14 +706,25 @@ export class G11Workspace {
     const inMemory = emergency
       ? [...this.appliedSnapshots.values(), ...this.pending.values(), ...unsaved]
       : []
-    for (const session of inMemory) {
-      const parsed = validateForExport(() => parseResearchSession(session))
+    const revisions = new Map<string, Map<number, ResearchSession>>()
+    const remember = (session: ResearchSession) => {
+      const byRevision = revisions.get(session.session_id) ?? new Map<number, ResearchSession>()
+      const prior = byRevision.get(session.revision)
+      if (prior && canonicalJson(prior) !== canonicalJson(session)) {
+        throw new Error('Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten und wurden nicht zusammengeführt.')
+      }
+      byRevision.set(session.revision, session)
+      revisions.set(session.session_id, byRevision)
+    }
+    for (const session of stored) remember(session)
+    const candidates = inMemory.map(session => validateForExport(() => parseResearchSession(session)))
+    for (const session of candidates) remember(session)
+    candidates.sort((a, b) => a.revision - b.revision)
+    for (const parsed of candidates) {
       const storedSession = byId.get(parsed.session_id)
       if (!storedSession || parsed.revision > storedSession.revision) {
         if (storedSession) validateForExport(() => assertResearchSessionTransition(storedSession, parsed))
         byId.set(parsed.session_id, parsed)
-      } else if (parsed.revision === storedSession.revision && canonicalJson(parsed) !== canonicalJson(storedSession)) {
-        throw new Error('Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten und wurden nicht zusammengeführt.')
       }
     }
     const workspace = validateForExport(() => parseM3WorkspaceExport({

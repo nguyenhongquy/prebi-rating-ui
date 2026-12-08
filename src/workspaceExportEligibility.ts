@@ -15,7 +15,13 @@ const editableFeedback = ajv.compile({
 const analyticsModelIdentifiers = new Set(['gemini-3.5-flash-lite'])
 const analyticsSourceVersions = new Set(['gemini-3.5-flash-lite', '0.1.0', '0.2.0'])
 const analyticsPromptVersions = new Set(['1.0.0', '1.1.0', '1.2.0'])
+const analyticsSchemaVersions = new Set(['1.0.0'])
+const analyticsCodebookVersions = new Set(['0.1.0', '0.2.0'])
 const feedbackModelNames = new Set(['gemini-3.5-flash-lite'])
+const feedbackPromptVersions = new Map<string, readonly string[]>([
+  ['generation', ['3.0.0']],
+  ['generation_g11_confirmed_analytics', ['1.0.0']],
+])
 
 const errorCategories = new Set([
   'invalid_request', 'invalid_analytics', 'invalid_feedback', 'provider_failure',
@@ -83,6 +89,17 @@ function validateFeedbackProvenance(value: unknown, reject: (path: string) => ne
   if (!isRecord(value)) return reject(path)
   if (typeof value.model_name !== 'string' || !feedbackModelNames.has(value.model_name)) reject(`${path}.model_name`)
   validateParameters(value.generation_parameters, reject, `${path}.generation_parameters`)
+  if (value.rubric_id !== 'unterrichtsreflexion-expert') reject(`${path}.rubric_id`)
+  if (value.rubric_version !== '1.3.0') reject(`${path}.rubric_version`)
+  if (value.pipeline_version !== '2.0.0') reject(`${path}.pipeline_version`)
+  if (!Array.isArray(value.prompt_components)) return reject(`${path}.prompt_components`)
+  for (const [index, component] of value.prompt_components.entries()) {
+    const componentPath = `${path}.prompt_components[${index}]`
+    if (!isRecord(component)) return reject(componentPath)
+    const versions = typeof component.artifact_id === 'string' ? feedbackPromptVersions.get(component.artifact_id) : undefined
+    if (!versions) return reject(`${componentPath}.artifact_id`)
+    if (typeof component.version !== 'string' || !versions.includes(component.version)) reject(`${componentPath}.version`)
+  }
 }
 
 function validateHistoricalFeedback(value: unknown, reject: (path: string) => never, path: string): void {
@@ -162,6 +179,12 @@ export function validateWorkspaceExportEligibility(workspace: WorkspaceExport): 
         if (!isRecord(artifact)) return reject(`analytics.${name}.metadata`)
         const metadata = artifact.metadata
         if (!isRecord(metadata)) return reject(`analytics.${name}.metadata`)
+        if (typeof metadata.schema_version !== 'string' || !analyticsSchemaVersions.has(metadata.schema_version)) {
+          reject(`analytics.${name}.metadata.schema_version`)
+        }
+        if (typeof metadata.codebook_version !== 'string' || !analyticsCodebookVersions.has(metadata.codebook_version)) {
+          reject(`analytics.${name}.metadata.codebook_version`)
+        }
         if (typeof metadata.model_identifier !== 'string' || !analyticsModelIdentifiers.has(metadata.model_identifier)) {
           reject(`analytics.${name}.metadata.model_identifier`)
         }

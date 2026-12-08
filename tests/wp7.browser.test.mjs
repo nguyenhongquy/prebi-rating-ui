@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import { clickReviews, enterReviewWorkbench, readDurableSession, readWorkspaceState, startWp7BrowserHarness } from './wp7/browserHelpers.mjs'
-import { confirmPair, createConfirmedSession, createPairArtifacts, now } from './feedbackTestUtils.mjs'
+import { confirmPair, createConfirmedSession, createPairArtifacts, now, useEligibleHistoricalProvenance } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = createRequire(new URL('../docs/user-guide/package.json', import.meta.url))('playwright')
@@ -185,6 +185,54 @@ test('WP4 privacy-ineligible metadata blocks browser normal and emergency downlo
     await page.getByText(/provenance\.model_name/).waitFor()
     assert.equal(downloads, 0)
     assert.deepEqual(await readDurableSession(page, target.session_id), target)
+  } finally { await ui.close() }
+})
+
+test('WP4 CR-R01 checks version eligibility and lower-revision conflicts in actual IndexedDB', async () => {
+  const sample = domain.migrateWorkspaceExport(workspace)
+  const session = createConfirmedSession({ lecturerId: sample.lecturer_id })
+  sample.sessions = [session]
+  const ui = await harness.openWorkspace(sample)
+  try {
+    const outcome = await ui.page.evaluate(async original => {
+      const { G11Workspace } = await import('/src/g11Workspace.ts')
+      const workspace = new G11Workspace()
+      const newer = { ...original, revision: original.revision + 1, updated_at: '2026-12-01T10:01:00.000Z' }
+      const conflicting = { ...original, updated_at: '2026-12-01T10:02:00.000Z' }
+      const errors = []
+      for (const candidates of [[newer, conflicting], [conflicting, newer]]) {
+        try { await workspace.exportWorkspace(candidates, true); errors.push('accepted conflict') }
+        catch (error) { errors.push(error.message) }
+      }
+      const selected = (await workspace.exportWorkspace([newer, original], true)).sessions[0]
+      const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prebi-local-sessions', 1)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const altered = structuredClone(original)
+      for (const artifact of ['original', 'reviewed']) altered.analytics[artifact].metadata.schema_version = '1.0.0+private'
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction('sessions', 'readwrite')
+        transaction.objectStore('sessions').put({ key: `g1.1::session::${original.session_id}`, value: altered })
+        transaction.oncomplete = resolve
+        transaction.onabort = () => reject(transaction.error)
+      })
+      database.close()
+      for (const emergency of [false, true]) {
+        try { await workspace.exportWorkspace([], emergency); errors.push('accepted version') }
+        catch (error) { errors.push(error.message) }
+      }
+      return { errors, selected, altered }
+    }, session)
+    assert.match(outcome.errors[0], /Gleich revisionierte Arbeitsstände/)
+    assert.match(outcome.errors[1], /Gleich revisionierte Arbeitsstände/)
+    assert.equal(outcome.selected.revision, session.revision + 1)
+    for (const diagnostic of outcome.errors.slice(2)) {
+      assert.match(diagnostic, /analytics\.original\.metadata\.schema_version/)
+      assert.doesNotMatch(diagnostic, /1\.0\.0\+private/)
+    }
+    assert.deepEqual(await readDurableSession(ui.page, session.session_id), outcome.altered)
   } finally { await ui.close() }
 })
 
@@ -811,7 +859,7 @@ test('WP7 incomparable and historical single-generation records remain exportabl
     artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
     artifact.metadata.prompt_version = '1.1.0'
   }
-  historical.feedback.original.provenance.model_name = 'gemini-3.5-flash-lite'
+  useEligibleHistoricalProvenance(historical.feedback.original)
   const sample = domain.parseWorkspaceExport({
     ...workspace,
     sessions: [domain.parseResearchSession(incomparable), domain.migrateResearchSession(historical)],

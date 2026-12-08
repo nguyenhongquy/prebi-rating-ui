@@ -8,8 +8,16 @@ const domain = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE)
 const fixtureRoot = new URL('../schemas/g1.1/fixtures/feedback-generation/1.1.0/', import.meta.url)
 const g1Fixture = JSON.parse(readFileSync(new URL('g1-artifact.json', fixtureRoot), 'utf8'))
 const g11Fixture = JSON.parse(readFileSync(new URL('g11-artifact.json', fixtureRoot), 'utf8'))
+const historicalFixture = JSON.parse(readFileSync(new URL('../schemas/g1.1/fixtures/feedback-generation/1.0.0/artifact.json', import.meta.url), 'utf8'))
 
 export const now = '2026-12-01T10:00:00.000Z'
+
+export function useEligibleHistoricalProvenance(artifact) {
+  for (const field of ['prompt_components', 'rubric_id', 'rubric_version', 'pipeline_version']) {
+    artifact.provenance[field] = structuredClone(historicalFixture.provenance[field])
+  }
+  artifact.provenance.model_name = 'gemini-3.5-flash-lite'
+}
 
 export function createConfirmedSession({
   text = 'Synthetic reflection for paired generation.',

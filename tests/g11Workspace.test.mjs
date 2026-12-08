@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import test, { afterEach } from 'node:test'
-import { confirmPair, createArtifact, createConfirmedSession, now } from './feedbackTestUtils.mjs'
+import { confirmPair, createArtifact, createConfirmedSession, now, useEligibleHistoricalProvenance } from './feedbackTestUtils.mjs'
 import { buildWp7WorkspaceExport } from './wp7/fixtures.mjs'
 
 const require = createRequire(import.meta.url)
@@ -460,6 +460,47 @@ test('CR4 preserves recognized model metadata and rejects unknown values in both
   }
 })
 
+test('CR-R01 rejects unrecognized analytics schema and codebook versions without changing storage', async () => {
+  const workspace = await newWorkspace('synthetic-lecturer')
+  const session = createConfirmedSession()
+  const key = `g1.1::session::${session.session_id}`
+  entries.set(key, structuredClone(session))
+  for (const codebook of ['0.1.0', '0.2.0']) {
+    const candidate = structuredClone(session)
+    for (const artifact of ['original', 'reviewed']) candidate.analytics[artifact].metadata.codebook_version = codebook
+    entries.set(key, candidate)
+    for (const emergency of [false, true]) assert.deepEqual((await workspace.exportWorkspace([], emergency)).sessions[0], candidate)
+  }
+  for (const [field, value] of [
+    ['schema_version', '99.0.0'],
+    ['schema_version', '1.0.0-SYNTHETIC-PRIVATE'],
+    ['codebook_version', '99.0.0'],
+    ['codebook_version', '0.1.0-SYNTHETIC-PRIVATE'],
+  ]) {
+    const candidate = structuredClone(session)
+    for (const artifact of ['original', 'reviewed']) candidate.analytics[artifact].metadata[field] = value
+    assert.doesNotThrow(() => contracts.parseResearchSession(candidate))
+    entries.set(key, candidate)
+    const before = structuredClone([...entries])
+    for (const emergency of [false, true]) {
+      await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+        assert.ok(error.message.includes(`analytics.original.metadata.${field}`))
+        assert.ok(!error.message.includes(value))
+        return true
+      })
+      assert.deepEqual([...entries], before)
+    }
+  }
+  entries.set(key, session)
+  const imported = await workspace.exportWorkspace()
+  for (const artifact of ['original', 'reviewed']) imported.sessions[0].analytics[artifact].metadata.schema_version = '99.0.0'
+  assert.equal(await workspace.restore(imported, true), 'restored')
+  const stored = await workspace.load(session.session_id)
+  assert.equal(stored.analytics.original.metadata.schema_version, '99.0.0')
+  for (const emergency of [false, true]) await assert.rejects(workspace.exportWorkspace([], emergency), /WP4_PRIVACY/)
+  assert.deepEqual(await workspace.load(session.session_id), stored)
+})
+
 test('CR4 keeps unrecognized historical model identifiers importable and unchanged', async () => {
   const workspace = await newWorkspace()
   const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/examples/example-research-session-1.2.0.json', import.meta.url), 'utf8'))
@@ -482,7 +523,7 @@ test('CR3 permits recognized historical artifacts and rejects nested historical 
     artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
     artifact.metadata.prompt_version = '1.1.0'
   }
-  historical.feedback.original.provenance.model_name = 'gemini-3.5-flash-lite'
+  useEligibleHistoricalProvenance(historical.feedback.original)
   historical.feedback.original.provenance.generation_parameters = { temperature: 0.3, top_p: 0.8, top_k: 10, max_output_tokens: 100, seed: -1 }
   historical.feedback.revisions = [{ revision: 1, timestamp: now, trigger: 'field_blur', feedback: structuredClone(historical.feedback.draft) }]
   const imported = {
@@ -511,6 +552,81 @@ test('CR3 permits recognized historical artifacts and rejects nested historical 
       })
       assert.deepEqual(await workspace.load(historical.session_id), candidate)
     }
+  }
+})
+
+test('CR-R01 checks historical feedback technical provenance without changing imported data', async () => {
+  const workspace = await newWorkspace()
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/examples/example-research-session-1.2.0.json', import.meta.url), 'utf8'))
+  for (const artifact of [historical.analytics.original, historical.analytics.reviewed]) {
+    artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
+    artifact.metadata.prompt_version = '1.1.0'
+  }
+  useEligibleHistoricalProvenance(historical.feedback.original)
+  historical.feedback.draft = structuredClone(historical.feedback.original)
+  historical.feedback.revisions = [{ revision: 1, timestamp: now, trigger: 'field_blur', feedback: structuredClone(historical.feedback.original) }]
+  const imported = {
+    kind: 'prebi_workspace_export', schema_version: '1.2.0',
+    exported_at: now, lecturer_id: historical.lecturer_id, application_version: '0.1.0', sessions: [historical],
+  }
+  await workspace.restore(imported, true)
+  const stored = await workspace.load(historical.session_id)
+  for (const emergency of [false, true]) assert.deepEqual((await workspace.exportWorkspace([], emergency)).sessions[0], stored)
+  const key = `g1.1::session::${historical.session_id}`
+  for (const [location, select] of [
+    ['original', feedback => feedback.original],
+    ['draft', feedback => feedback.draft],
+    ['revisions[0].feedback', feedback => feedback.revisions[0].feedback],
+  ]) {
+    for (const [path, mutate, value] of [
+      ['rubric_id', provenance => { provenance.rubric_id = 'synthetic-private' }, 'synthetic-private'],
+      ['rubric_version', provenance => { provenance.rubric_version = '1.3.0+private' }, '1.3.0+private'],
+      ['pipeline_version', provenance => { provenance.pipeline_version = '99.0.0' }, '99.0.0'],
+      ['prompt_components[0].artifact_id', provenance => { provenance.prompt_components[0].artifact_id = 'synthetic-private' }, 'synthetic-private'],
+      ['prompt_components[0].version', provenance => { provenance.prompt_components[0].version = '3.0.0+private' }, '3.0.0+private'],
+    ]) {
+      const candidate = structuredClone(stored)
+      mutate(select(candidate.feedback).provenance)
+      assert.doesNotThrow(() => contracts.parseResearchSession(candidate))
+      entries.set(key, candidate)
+      const before = structuredClone([...entries])
+      for (const emergency of [false, true]) {
+        await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+          assert.ok(error.message.includes(`feedback.${location}.provenance.${path}`))
+          assert.ok(!error.message.includes(value))
+          return true
+        })
+        assert.deepEqual([...entries], before)
+      }
+    }
+  }
+  const unknown = structuredClone(imported)
+  unknown.sessions[0].feedback.original.provenance.pipeline_version = '99.0.0'
+  assert.equal(await workspace.restore(unknown, true), 'restored')
+  assert.equal((await workspace.load(historical.session_id)).feedback.original.provenance.pipeline_version, '99.0.0')
+  for (const emergency of [false, true]) await assert.rejects(workspace.exportWorkspace([], emergency), /WP4_PRIVACY/)
+})
+
+test('CR-R01 checks paired feedback rubric and pipeline provenance in both conditions', async () => {
+  const workspace = await newWorkspace('synthetic-lecturer')
+  for (const condition of ['G1', 'G1.1']) {
+    const confirmed = createConfirmedSession()
+    const attempt = `synthetic-${condition}`
+    const pending = contracts.beginPairedFeedbackRequest(confirmed, condition, attempt, now)
+    const artifact = createArtifact(confirmed, condition)
+    const session = contracts.finishPairedFeedbackRequest(pending, condition, attempt, 'succeeded', now, artifact, undefined, artifact.provenance.backend_commit)
+    const key = `g1.1::session::${session.session_id}`
+    for (const [field, value] of [['rubric_id', 'synthetic-private'], ['rubric_version', '9.0.0'], ['pipeline_version', '9.0.0']]) {
+      const candidate = structuredClone(session)
+      candidate.feedback.conditions[condition].original.provenance[field] = value
+      assert.doesNotThrow(() => contracts.parseResearchSession(candidate))
+      entries.set(key, candidate)
+      for (const emergency of [false, true]) {
+        await assert.rejects(workspace.exportWorkspace([], emergency), error =>
+          error.message.includes(`feedback.conditions.${condition}.original.provenance.${field}`) && !error.message.includes(value))
+      }
+    }
+    entries.delete(key)
   }
 })
 
@@ -590,7 +706,7 @@ test('populated v1.0 through v1.4 workspaces restore as exact established migrat
     artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
     artifact.metadata.prompt_version = '1.1.0'
   }
-  session12.feedback.original.provenance.model_name = 'gemini-3.5-flash-lite'
+  useEligibleHistoricalProvenance(session12.feedback.original)
   const migrated = contracts.migrateResearchSession(session12)
   const sources = [source10, source11, ...['1.2.0', '1.3.0', '1.4.0'].map(version => ({
     kind: 'prebi_workspace_export', schema_version: version, exported_at: now,
@@ -2357,4 +2473,32 @@ test('emergency export includes non-selected unsaved snapshots and rejects equal
   const stored = await workspace.load(imported.session.session_id)
   workspace.markUnsaved(imported.session.session_id, { ...stored, updated_at: '2026-11-29T12:00:14.000Z' })
   await assert.rejects(workspace.exportWorkspace([], true), /Gleich revisionierte Arbeitsstände/)
+})
+
+test('CR-R01 detects lower-revision conflicts regardless of emergency candidate order', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(55), crypto.randomUUID())
+  const newer = { ...session, revision: session.revision + 1, updated_at: '2026-11-29T12:00:13.000Z' }
+  const conflicting = { ...session, updated_at: '2026-11-29T12:00:14.000Z' }
+  for (const candidates of [[newer, conflicting], [conflicting, newer]]) {
+    await assert.rejects(workspace.exportWorkspace(candidates, true), /Gleich revisionierte Arbeitsstände/)
+  }
+  for (const candidates of [[newer, session], [session, newer]]) {
+    assert.deepEqual((await workspace.exportWorkspace(candidates, true)).sessions[0], newer)
+  }
+  const newest = { ...newer, revision: newer.revision + 1, updated_at: '2026-11-29T12:00:15.000Z' }
+  const conflictingNewer = { ...newer, updated_at: '2026-11-29T12:00:16.000Z' }
+  for (const candidates of [[newer, newest, conflictingNewer], [conflictingNewer, newer, newest]]) {
+    await assert.rejects(workspace.exportWorkspace(candidates, true), /Gleich revisionierte Arbeitsstände/)
+  }
+  for (const candidates of [[newest, newer, newer], [newer, newest, newer]]) {
+    assert.deepEqual((await workspace.exportWorkspace(candidates, true)).sessions[0], newest)
+  }
+  const invalidTransition = { ...newer, prepared_text: 'Changed immutable synthetic reflection.' }
+  for (const candidates of [[newest, invalidTransition], [invalidTransition, newest]]) {
+    await assert.rejects(workspace.exportWorkspace(candidates, true), /WP4_CONTRACT/)
+  }
+  workspace.markUnsaved(session.session_id, newer)
+  await assert.rejects(workspace.exportWorkspace([conflicting], true), /Gleich revisionierte Arbeitsstände/)
+  assert.deepEqual((await workspace.exportWorkspace([session], true)).sessions[0], newer)
 })
