@@ -64,8 +64,8 @@ Commands are run from `docs/user-guide` unless noted:
 | `npm test` | Passed: 9 tests, 0 failures, including capture guards, source-bound packaging, and refusal of dirty C2a evidence. |
 | `npm run build` | Passed: 14 HTML pages built without starting the PReBi application or capturing screenshots. MyST fetched its book-theme template on the first build. |
 | Temporary archive preflight | Passed extraction, manifest, all 12 chapter routes, internal links and anchors, representative search, desktop/narrow layout, and all 5 retained images. This preflight used synthetic build metadata and is not the deliverable archive. |
-| `npm run package` | Pending; it performs a fresh build and extracted-archive verification from committed source. |
-| `npm run verify:archive` | Pending against the committed deliverable archive. |
+| `npm run package` | Passed on committed source `55c9c5eaeef65a9709a9ff8a639729d5430cace0`: fresh build, actual ZIP creation, extracted-archive verification, and exact source provenance. The archive is regenerated after this report-only verification update. |
+| `npm run verify:archive` | Passed on the generated 0.2.0-draft archive; final archive verification is rerun after this report update. |
 | `git diff --check` | Passed. |
 | Complete chapter navigation, representative search, internal-link targets and narrow-screen layout | Passed via the temporary archive preflight. At 375px, the main article content fits; the MyST next-chapter footer link on C09 extends about 12px beyond the viewport. The verifier records this existing theme limitation and rejects other content overflow. |
 | Screenshot strategy | Deferred: no G1.1 isolation contract was established; existing legacy screenshots were not changed or promoted. |
