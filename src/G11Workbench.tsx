@@ -427,11 +427,11 @@ export default function G11Workbench() {
     setNotice(current => current.startsWith('Die Reflexionen wurden erfolgreich') ? '' : current)
     const previousId = selectedId.current
     const requestedId = id || null
-    refreshCoordinator.current.setIntendedSelection(requestedId)
     setBusy(true)
     try {
       await reviewFlush.current(async () => {
         await autosaver.current.flush()
+        refreshCoordinator.current.setIntendedSelection(requestedId)
         await workspace.current.select(requestedId)
         await refresh()
       })

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
 import { confirmPair, createConfirmedSession, now } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
@@ -61,7 +62,7 @@ function withChangedAssessment(session, value) {
   return domain.checkpointSelectedFeedback(domain.updateSelectedFeedbackDraft(session, content, now), 'field_blur', now)
 }
 
-async function open(session) {
+async function open(session, ready = 'Stärken 1') {
   const context = await browser.newContext({ serviceWorkers: 'block' })
   const errors = []
   const blockedRequests = []
@@ -77,7 +78,7 @@ async function open(session) {
   page.on('pageerror', error => errors.push(error.message))
   page.on('dialog', dialog => dialog.accept())
   await page.goto(`${origin}/tests/wp6_ui/harness.html`)
-  await page.getByLabel('Stärken 1').waitFor()
+  if (ready) await page.getByLabel(ready).waitFor()
   return {
     page,
     async close() {
@@ -87,6 +88,314 @@ async function open(session) {
     },
   }
 }
+
+const baselineQuestionnaire = JSON.parse(readFileSync(new URL('../questionnaires/g1.1/feedback-baseline-1.0.0.json', import.meta.url)))
+const finalQuestionnaire = JSON.parse(readFileSync(new URL('../questionnaires/g1.1/feedback-final-1.0.0.json', import.meta.url)))
+
+async function assertQuestionnaire(page, questionnaire) {
+  for (const item of questionnaire.items) {
+    const label = page.locator('label').filter({ hasText: item.label })
+      .filter({ has: page.locator(item.type === 'scale' ? 'select' : 'textarea') })
+    assert.equal(await label.count(), 1)
+    assert.equal(await label.evaluate(node => [...node.childNodes]
+      .filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('').trim()), item.label)
+    if (item.scale) {
+      assert.deepEqual(await label.locator('option').allTextContents(), [
+        'Nicht beantwortet',
+        ...Object.entries(item.scale.labels).map(([value, label]) => `${value} – ${label}`),
+      ])
+    }
+  }
+}
+
+test('blinded comparison and selected baseline disclose only their permitted content and exact questions', async () => {
+  const pair = confirmPair(createConfirmedSession({ text: 'Synthetic blinded reflection.' }))
+  const assigned = domain.initializeFeedbackReview(pair, now, () => 0)
+  const ui = await open(assigned, null)
+  const { page } = ui
+  try {
+    await page.getByRole('heading', { name: 'Verblindeter Vergleich' }).waitFor()
+    await page.getByLabel('Kommentar zu Kandidat A').waitFor()
+    const rendered = await page.locator('.feedback-review-workbench').innerText()
+    assert.equal(rendered.includes(pair.feedback.conditions.G1.original.provenance.run_id), false)
+    assert.equal(rendered.includes(pair.feedback.conditions['G1.1'].original.provenance.run_id), false)
+    assert.equal(await page.getByRole('tab', { name: 'Bewertung' }).count(), 0)
+    await page.getByRole('button', { name: 'Gesamte Bewertung ausdrücklich überspringen' }).click()
+    await page.getByRole('button', { name: 'Kandidat A auswählen' }).click()
+    await page.getByRole('heading', { name: 'Ausgangsbewertung der ausgewählten Originalfassung' }).waitFor()
+    await assertQuestionnaire(page, baselineQuestionnaire)
+    assert.equal(await page.getByRole('tab', { name: 'Bewertung' }).count(), 0)
+    assert.equal((await durable(page)).feedback.review.selection.label, 'A')
+    await page.getByRole('button', { name: 'Ausgangsbewertung ausdrücklich überspringen' }).click()
+    await page.getByLabel('Stärken 1').waitFor()
+    assert.equal((await durable(page)).evaluations.find(item => item.questionnaire_id === 'feedback_baseline').status, 'skipped')
+  } finally { await ui.close() }
+})
+
+test('keyboard editing, exact questionnaire and evidence destinations lead to durable approval', async () => {
+  const ui = await open(selectedSession())
+  const { page } = ui
+  try {
+    const editor = page.getByLabel('Stärken 1')
+    await editor.focus()
+    await page.keyboard.press('Meta+A')
+    await page.keyboard.insertText('Synthetic keyboard edit')
+    await editor.blur()
+    await waitForStrength(page, 'Synthetic keyboard edit')
+    const lecturerRef = page.locator('.feedback-review-editor').getByRole('button', { name: 'S1', exact: true }).first()
+    await lecturerRef.click()
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'feedback-review-lecturer-S1')
+    await page.getByRole('tab', { name: 'Vorschau und Abschluss' }).click()
+    await assertQuestionnaire(page, finalQuestionnaire)
+    await page.getByRole('button', { name: 'Fragebogen ausdrücklich überspringen' }).click()
+    const groups = page.locator('.feedback-review-editor fieldset')
+    await groups.filter({ has: page.locator('input[name="outcome-assessment"]') }).getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await page.waitForFunction(() => document.querySelector('input[name="outcome-assessment"]')?.checked)
+    await groups.filter({ has: page.locator('input[name="outcome-feedback"]') }).getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await page.waitForFunction(() => document.querySelector('input[name="outcome-feedback"]')?.checked)
+    await page.getByRole('button', { name: 'Exakte Vorschau laden' }).click()
+    const preview = page.locator('.feedback-review-preview')
+    await preview.waitFor()
+    await preview.getByRole('button', { name: 'S1', exact: true }).first().click()
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'feedback-review-preview-S1')
+    const approve = page.getByRole('button', { name: 'Annotierte Rückmeldung freigeben' })
+    await approve.waitFor({ state: 'visible' })
+    await approve.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('heading', { name: 'Rückmeldung freigegeben' }).waitFor({ timeout: 5000 })
+    const saved = await durable(page)
+    assert.equal(saved.stage, 'approved')
+    assert.equal(strength(saved), 'Synthetic keyboard edit')
+  } finally { await ui.close() }
+})
+
+test('empty feedback is not approved and can be rejected with a reason', async () => {
+  const ui = await open(selectedSession())
+  const { page } = ui
+  try {
+    await page.getByLabel('Stärken 1').fill('')
+    await page.getByRole('tab', { name: 'Vorschau und Abschluss' }).click()
+    await page.getByRole('button', { name: 'Fragebogen ausdrücklich überspringen' }).click()
+    const groups = page.locator('.feedback-review-editor fieldset')
+    await groups.filter({ has: page.locator('input[name="outcome-assessment"]') }).getByLabel('Ich stimme der aktuellen Fassung zu.').check()
+    await groups.filter({ has: page.locator('input[name="outcome-feedback"]') }).getByLabel('Ich stimme der aktuellen Fassung zu.').check()
+    await page.getByRole('button', { name: 'Exakte Vorschau laden' }).click()
+    await page.locator('.feedback-review-preview').waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Annotierte Rückmeldung freigeben' }).isDisabled(), true)
+    await page.getByLabel('Inhaltlich fehlerhaft').check()
+    await page.getByRole('button', { name: 'Rückmeldung mit Begründung ablehnen' }).click()
+    await page.getByRole('heading', { name: 'Rückmeldung abgelehnt' }).waitFor({ timeout: 5000 })
+    const saved = await durable(page)
+    assert.equal(saved.stage, 'feedback_rejected')
+    assert.equal(strength(saved), '')
+  } finally { await ui.close() }
+})
+
+async function openParent(sessions) {
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true })
+  const errors = []
+  await context.route('**/*', route =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  await context.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (entry, ...args) {
+      if (window.__wp6FailWrite && entry?.key?.startsWith('g1.1::session::')) {
+        window.__wp6FailWrite = false
+        window.__wp6FailedCandidate = structuredClone(entry.value)
+        throw new DOMException('Synthetic persistence failure', 'QuotaExceededError')
+      }
+      return put.call(this, entry, ...args)
+    }
+  })
+  const page = await context.newPage()
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('dialog', dialog => dialog.accept())
+  await page.goto(`${origin}/tests/wp6_ui/README.md`)
+  await page.evaluate(async items => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('prebi-local-sessions', 1)
+      request.onupgradeneeded = () => request.result.createObjectStore('sessions', { keyPath: 'key' })
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction('sessions', 'readwrite')
+      const store = transaction.objectStore('sessions')
+      store.put({ key: 'g1.1::workspace', value: {
+        lecturer_id: items[0].lecturer_id, selected_session_id: items[0].session_id,
+        last_exported_at: null, last_exported_revisions: {}, last_exported_schema_version: null,
+      } })
+      for (const session of items) store.put({ key: `g1.1::session::${session.session_id}`, value: session })
+      transaction.oncomplete = resolve
+      transaction.onerror = () => reject(transaction.error)
+    })
+    database.close()
+  }, sessions)
+  await page.goto(`${origin}/?workflow=g1.1`)
+  await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
+  await page.getByText('Ich stimme der Verwendung der ausgewählten Reflexion und Rückmeldungen', { exact: false }).click()
+  await page.getByLabel('Stärken 1').waitFor()
+  return {
+    page,
+    async close() {
+      await context.close()
+      assert.deepEqual(errors, [])
+    },
+  }
+}
+
+async function parentDurable(page, sessionId) {
+  return page.evaluate(async id => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('prebi-local-sessions', 1)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const value = await new Promise((resolve, reject) => {
+      const transaction = database.transaction('sessions', 'readonly')
+      const request = transaction.objectStore('sessions').get(`g1.1::session::${id}`)
+      request.onsuccess = () => resolve(request.result?.value)
+      request.onerror = () => reject(request.error)
+    })
+    database.close()
+    return value
+  }, sessionId)
+}
+
+test('parent session switch checkpoints an autosaved review draft', async () => {
+  const first = selectedSession()
+  const second = selectedSession()
+  second.reflection_label = 'R002'
+  const ui = await openParent([first, second])
+  const { page } = ui
+  try {
+    await page.getByLabel('Stärken 1').fill('Parent session switch edit')
+    await page.waitForFunction(async id => {
+      const database = await new Promise(resolve => {
+        const request = indexedDB.open('prebi-local-sessions', 1)
+        request.onsuccess = () => resolve(request.result)
+      })
+      const saved = await new Promise(resolve => {
+        const request = database.transaction('sessions').objectStore('sessions').get(`g1.1::session::${id}`)
+        request.onsuccess = () => resolve(request.result.value)
+      })
+      database.close()
+      return saved.feedback.review.selected_review.draft.feedback.strengths[0].message === 'Parent session switch edit'
+    }, first.session_id)
+    assert.equal((await parentDurable(page, first.session_id)).feedback.review.selected_review.revisions.length, 0)
+    await page.getByRole('button', { name: 'Reflexion R002 öffnen' }).click()
+    await page.locator('.g11-selected-reflection').getByRole('heading', { name: 'R002' }).waitFor()
+    const saved = await parentDurable(page, first.session_id)
+    assert.equal(saved.feedback.review.selected_review.revisions.at(-1).feedback.feedback.strengths[0].message, 'Parent session switch edit')
+  } finally { await ui.close() }
+})
+
+test('parent initiates an emergency download containing the exact failed candidate', async () => {
+  const first = selectedSession()
+  const ui = await openParent([first])
+  const { page } = ui
+  try {
+    await page.evaluate(() => { window.__wp6FailWrite = true })
+    await page.getByLabel('Stärken 1').fill('Parent emergency export candidate')
+    const button = page.getByRole('button', { name: 'Notexport herunterladen' })
+    await button.waitFor({ timeout: 5000 })
+    const failed = await page.evaluate(() => window.__wp6FailedCandidate)
+    assert.notDeepEqual(await parentDurable(page, first.session_id), failed)
+    const [download] = await Promise.all([page.waitForEvent('download'), button.click()])
+    const chunks = []
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+    const exported = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    assert.deepEqual(exported.sessions.find(item => item.session_id === first.session_id), failed)
+  } finally { await ui.close() }
+})
+
+test('parent normal export checkpoints review input and initiates a download', async () => {
+  const first = selectedSession()
+  const ui = await openParent([first])
+  const { page } = ui
+  try {
+    await page.getByText('Arbeitsbereich verwalten').click()
+    await page.getByLabel('Stärken 1').fill('Parent normal export edit')
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Arbeitsstand exportieren' }).click(),
+    ])
+    const chunks = []
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+    const saved = JSON.parse(Buffer.concat(chunks).toString('utf8')).sessions.find(item => item.session_id === first.session_id)
+    assert.equal(saved.feedback.review.selected_review.revisions.at(-1).feedback.feedback.strengths[0].message, 'Parent normal export edit')
+  } finally { await ui.close() }
+})
+
+test('parent task switch checkpoints the active review', async () => {
+  const first = selectedSession()
+  const ui = await openParent([first])
+  const { page } = ui
+  try {
+    await page.getByLabel('Stärken 1').fill('Parent task switch edit')
+    await page.getByRole('button', { name: 'Analytik', exact: true }).click()
+    await page.getByRole('heading', { name: 'Analyse starten' }).waitFor()
+    const saved = await parentDurable(page, first.session_id)
+    assert.equal(saved.feedback.review.selected_review.revisions.at(-1).feedback.feedback.strengths[0].message, 'Parent task switch edit')
+  } finally { await ui.close() }
+})
+
+for (const name of ['Reflexionspaket importieren', 'Arbeitsstand wiederherstellen']) {
+  test(`parent ${name} opens file chooser only after checkpointing`, async () => {
+    const first = selectedSession()
+    const ui = await openParent([first])
+    const { page } = ui
+    try {
+      await page.getByText('Arbeitsbereich verwalten').click()
+      await page.getByLabel('Stärken 1').fill('Parent file navigation edit')
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser', { timeout: 5000 }),
+        page.getByRole('button', { name }).click(),
+      ])
+      const saved = await parentDurable(page, first.session_id)
+      assert.equal(saved.feedback.review.selected_review.revisions.at(-1).feedback.feedback.strengths[0].message, 'Parent file navigation edit')
+      await chooser.setFiles([])
+    } finally { await ui.close() }
+  })
+}
+
+test('parent route change checkpoints the review before leaving', async () => {
+  const first = selectedSession()
+  const ui = await openParent([first])
+  const { page } = ui
+  try {
+    await page.getByLabel('Stärken 1').fill('Parent route navigation edit')
+    await page.getByRole('link', { name: 'Vorbereitung', exact: true }).click()
+    await page.waitForURL('**/?workflow=preparation', { timeout: 5000 })
+    const saved = await parentDurable(page, first.session_id)
+    assert.equal(saved.feedback.review.selected_review.revisions.at(-1).feedback.feedback.strengths[0].message, 'Parent route navigation edit')
+  } finally { await ui.close() }
+})
+
+test('parent permits switching away after durable approval', async () => {
+  const first = selectedSession()
+  const second = selectedSession()
+  second.reflection_label = 'R002'
+  const ui = await openParent([first, second])
+  const { page } = ui
+  try {
+    await page.getByRole('tab', { name: 'Vorschau und Abschluss' }).click()
+    await page.getByRole('button', { name: 'Fragebogen ausdrücklich überspringen' }).click()
+    const groups = page.locator('.feedback-review-editor fieldset')
+    await groups.filter({ has: page.locator('input[name="outcome-assessment"]') }).getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await page.waitForFunction(() => document.querySelector('input[name="outcome-assessment"]')?.checked, null, { timeout: 5000 })
+    await groups.filter({ has: page.locator('input[name="outcome-feedback"]') }).getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await page.waitForFunction(() => document.querySelector('input[name="outcome-feedback"]')?.checked, null, { timeout: 5000 })
+    await page.getByRole('button', { name: 'Exakte Vorschau laden' }).click()
+    await page.locator('.feedback-review-preview').waitFor()
+    await page.getByRole('button', { name: 'Annotierte Rückmeldung freigeben' }).click()
+    await page.getByRole('heading', { name: 'Rückmeldung freigegeben' }).waitFor({ timeout: 5000 })
+    assert.equal((await parentDurable(page, first.session_id)).stage, 'approved')
+    await page.getByRole('button', { name: 'Reflexion R002 öffnen' }).click()
+    await page.locator('.g11-selected-reflection').getByRole('heading', { name: 'R002' }).waitFor({ timeout: 5000 })
+    assert.equal((await parentDurable(page, first.session_id)).stage, 'approved')
+  } finally { await ui.close() }
+})
 
 const durable = page => page.evaluate(() => window.wp6Harness.durable())
 const arm = (page, mode) => page.evaluate(value => window.wp6Harness.arm(value), mode)

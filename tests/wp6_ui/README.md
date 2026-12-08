@@ -17,9 +17,9 @@ until exact recovery and checkpointing succeed, including a failed retry.
 Cross-component reset coverage exercises the assessment reset from the feedback
 editor while feedback input is changed during the pending reset.
 
-The navigation destination and emergency export callback are test harness
-stand-ins, not the parent workbench. The storage adapter is not IndexedDB and
-does not survive a browser reload. These tests therefore do not establish
-parent session-switch behavior, download behavior, cross-tab locking, or real
-IndexedDB durability. A failing assertion is retained as a regression test, not
-an expected pass.
+The component harness uses an in-memory adapter and stand-in navigation and
+export callbacks. Separate parent-workbench tests seed synthetic IndexedDB
+sessions, exercise session and task switching, terminal navigation, import
+and restore file chooser initiation, route changes, and normal and emergency
+downloads. They do not establish comprehensive real IndexedDB failure,
+cross-tab locking, or external backup behavior; these remain WP7 concerns.
