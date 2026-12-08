@@ -4,10 +4,9 @@ title: Rückmeldungen generieren
 
 # Rückmeldungen generieren
 
-:::{warning} Entwurfsstand (C0) – vorläufig abgenommener Quellstand
-Dieses Kapitel beschreibt einen Arbeitsstand, der bislang nur **vorläufig**
-abgenommen ist. Abläufe und Bezeichnungen können sich bis zur endgültigen
-Freigabe noch ändern (**Kandidatenabhängig**).
+:::{warning} Entwurfsstand (C2a)
+Dieses Kapitel beschreibt den provisionalen Frontend-Snapshot. Die
+Anwendungskompatibilität und Dokumentationsabnahme sind nicht qualifiziert.
 :::
 
 Für jede Reflexion mit bestätigter Analyse erzeugt die Anwendung **zwei

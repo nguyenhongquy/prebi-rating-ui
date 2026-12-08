@@ -1,8 +1,9 @@
 # User-guide maintenance
 
-This directory contains the German lecturer-facing draft and the isolated
-synthetic legacy-demo chapter. The draft is not qualified for a G1.1 release;
-the release manifest remains `draft`, `not_qualified`, and `pending`.
+This directory contains the German 0.2.0-draft lecturer guide and the
+separately labelled synthetic legacy-demo chapter. The guide references a
+provisional frontend commit only; it is not qualified for a G1.1 release.
+The release manifest must remain `draft`, `not_qualified`, and `pending`.
 
 ## Requirements and installation
 
@@ -79,9 +80,15 @@ Then open `http://127.0.0.1:5174/?workflow=lecturer`. This synthetic prototype
 reads no files and calls neither a backend nor a model; it is not the G1.1
 application.
 
+The G1.1 source-derived entry instructions in C01 use
+`?workflow=g1.1` and `?workflow=preparation`. Do not use the legacy screenshot
+command as G1.1 UI verification. C2a is text-first; it does not generate or
+promote new screenshots. Existing reviewed legacy images remain unchanged.
+
 ## Tests and local archive
 
-Run the Node built-in tests (including fail-closed local capture fixtures):
+Run the Node built-in tests (including fail-closed local capture fixtures,
+archive provenance, and C2a evidence cleanliness):
 
 ```bash
 npm test
@@ -95,24 +102,28 @@ npm run package
 npm run verify:archive
 ```
 
-The package command first requires clean, committed guide sources, removes any
-existing generated HTML, and runs a fresh `npm run build`. It rechecks source
-identity and cleanliness before creating a candidate archive, then verifies
-the extracted archive before publishing the local ZIP. A failed build or
-verification removes the candidate and does not leave a success-shaped
-archive. Metadata names the exact source commit used by the build. To view an
-extracted archive, bind the static server to loopback:
+The package command first requires clean, committed guide sources plus the
+C2a traceability and implementation reports, removes any existing generated
+HTML, and runs a fresh `npm run build`. It rechecks source identity and
+cleanliness before creating a candidate archive, then extracts and checks all
+chapter routes, internal links, representative search, narrow-screen layout,
+desktop layout, and retained images before publishing the local ZIP. A failed
+build or verification removes the candidate and does not leave a success-shaped
+archive. Metadata names the exact documentation source commit used by the
+build. To view an extracted archive, bind the static server to loopback:
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-The ignored archive is written to `dist/prebi-user-guide-0.1.0-draft.zip`. It
+The ignored archive is written to `dist/prebi-user-guide-0.2.0-draft.zip`. It
 contains `html/`, `release-manifest.json`, and the German `ANSEHEN.txt`; it is
 a local draft artifact, not a published release.
 
-Maintain the four states in `release-manifest.json` deliberately. Compatibility
-must remain `not_qualified` until an applicable integrated frontend/backend
-candidate is accepted. Documentation acceptance stays `pending` until its
-separate human decision. Do not turn this C1 package into a release, change
-chapter meaning, or replace screenshots as part of packaging.
+Maintain the independent draft states and provisional documentation
+references in `release-manifest.json` deliberately. The pinned frontend and
+historical backend reference do not establish a newly qualified
+frontend/backend combination. Compatibility must remain `not_qualified`;
+documentation acceptance stays `pending` until its separate human decision.
+Packaging never starts the PReBi application, calls a provider, captures
+screenshots, or publishes the archive.

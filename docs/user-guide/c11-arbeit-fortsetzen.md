@@ -4,10 +4,9 @@ title: Arbeit unterbrechen und fortsetzen
 
 # Arbeit unterbrechen und fortsetzen
 
-:::{warning} Entwurfsstand (C0)
-Dieses Kapitel ist ein Entwurf. Kandidatenspezifische Bedienelemente werden
-erst gegen den freigegebenen Anwendungsstand bestätigt
-(**Kandidatenabhängig**).
+:::{warning} Entwurfsstand (C2a)
+Dieses Kapitel beschreibt das Verhalten des provisionalen Frontend-Snapshots.
+Es ist keine Offline- oder Kompatibilitätsqualifikation.
 :::
 
 Sie müssen nicht alles in einer Sitzung erledigen. Dieses Kapitel beschreibt,

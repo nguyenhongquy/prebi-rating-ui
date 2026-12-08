@@ -4,11 +4,10 @@ title: Reflexionen vorbereiten
 
 # Reflexionen vorbereiten
 
-:::{warning} Entwurfsstand (C0)
+:::{warning} Entwurfsstand (C2a)
 Dieses Kapitel ist ein Entwurf. Die beschriebenen Abläufe sind durch den
-geprüften Quellstand belegt; endgültige Bezeichnungen einzelner Bedienelemente
-werden erst gegen den freigegebenen Anwendungsstand bestätigt
-(**Kandidatenabhängig**).
+geprüften Frontend-Snapshot belegt; daraus folgt keine endgültige
+Anwendungskompatibilität oder Freigabe.
 :::
 
 Im Vorbereitungsbereich lesen Sie Reflexions-PDFs ein, prüfen den

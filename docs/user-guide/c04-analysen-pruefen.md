@@ -4,11 +4,11 @@ title: Analysen prüfen und bestätigen
 
 # Analysen prüfen und bestätigen
 
-:::{warning} Entwurfsstand (C0)
+:::{warning} Entwurfsstand (C2a)
 Dieses Kapitel ist ein Entwurf. Die endgültigen Darstellungs- und
 Annotationskonventionen (zum Beispiel Farben sowie die Darstellung von
 Mehrfachzuordnung und Unsicherheit) sind noch nicht abschließend festgelegt
-(**Kandidatenabhängig**).
+und bedürfen weiterhin menschlicher Klärung.
 :::
 
 Jede erstellte Analyse muss von Ihnen geprüft und ausdrücklich bestätigt oder

@@ -6,8 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))
 const bookDirectory = resolve(scriptDirectory, '..')
 const repositoryDirectory = resolve(bookDirectory, '../..')
-const archiveName = 'prebi-user-guide-0.1.0-draft.zip'
-const archiveInstructions = `PReBi-Benutzerhandbuch 0.1.0 (Entwurf)
+const archiveName = 'prebi-user-guide-0.2.0-draft.zip'
+const archiveInstructions = `PReBi-Benutzerhandbuch 0.2.0 (Entwurf)
 
 Ansicht
 1. Entpacken Sie das ZIP-Archiv in einen lokalen Ordner.
@@ -90,6 +90,8 @@ function assertCleanSources(repositoryDirectory) {
     '--',
     'docs/user-guide',
     'docs/design/m10-c1-implementation-report.md',
+    'docs/design/m10-c2a-content-traceability.md',
+    'docs/design/m10-c2a-implementation-report.md',
   ], repositoryDirectory)
   if (changes) {
     throw new Error('Refusing to build/package uncommitted guide sources; commit the source first.')

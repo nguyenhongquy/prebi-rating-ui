@@ -1,6 +1,11 @@
 {
-  "guide_version": "0.1.0-draft",
+  "guide_version": "0.2.0-draft",
   "release_status": "draft",
+  "documentation_reference": {
+    "frontend_commit": "0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84",
+    "status": "provisional",
+    "historical_backend_commit": "52b9a55704a9f9219ab262f99f92012093c9d80f"
+  },
   "application_compatibility": {
     "status": "not_qualified",
     "frontend_commit": null,

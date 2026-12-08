@@ -4,11 +4,9 @@ title: Rückmeldungen freigeben oder ablehnen
 
 # Rückmeldungen freigeben oder ablehnen
 
-:::{warning} Entwurfsstand (C0) – vorläufig abgenommener Quellstand
-Dieses Kapitel beschreibt einen Arbeitsstand, der bislang nur **vorläufig**
-abgenommen ist. Die endgültige Freigabe-Interaktion und -Darstellung werden
-erst gegen den freigegebenen Anwendungsstand bestätigt
-(**Kandidatenabhängig**).
+:::{warning} Entwurfsstand (C2a)
+Dieses Kapitel beschreibt den provisionalen Frontend-Snapshot. Die
+Anwendungskompatibilität und Dokumentationsabnahme sind nicht qualifiziert.
 :::
 
 Der letzte Schritt der Prüfung ist die Entscheidung über die Rückmeldung in
