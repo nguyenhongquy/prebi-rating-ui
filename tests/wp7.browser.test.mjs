@@ -17,9 +17,29 @@ let workspace
 before(async () => {
   browser = await chromium.launch({ headless: true })
   harness = await startWp7BrowserHarness(browser)
-  workspace = domain.parseWorkspaceExport(JSON.parse(readFileSync(
-    new URL('./wp7/synthetic-workspace.json', import.meta.url), 'utf8',
-  )))
+  const synthetic = JSON.parse(readFileSync(new URL('./wp7/synthetic-workspace.json', import.meta.url), 'utf8'))
+  for (const session of synthetic.sessions) {
+    if (session.analytics) {
+      session.analytics.source_model_version = 'gemini-3.5-flash-lite'
+      for (const artifact of [session.analytics.original, session.analytics.reviewed]) {
+        if (artifact) artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
+      }
+    }
+    if (session.feedback?.format === 'paired_document_generation') {
+      for (const condition of ['G1', 'G1.1']) {
+        const state = session.feedback.conditions[condition]
+        if (state.original) {
+          state.original.provenance.model_name = 'gemini-3.5-flash-lite'
+          state.original.provenance.generation_parameters = { temperature: 0.3 }
+        }
+        if (state.request.safe_error_category === 'synthetic_failure') state.request.safe_error_category = 'provider_failure'
+      }
+    }
+    for (const event of session.events) {
+      if (event.details?.safe_error_category === 'synthetic_failure') event.details.safe_error_category = 'provider_failure'
+    }
+  }
+  workspace = domain.parseWorkspaceExport(synthetic)
 })
 
 after(async () => {
@@ -55,6 +75,165 @@ test('WP7 restores the validated mixed-state v1.4.0 workspace in actual IndexedD
       assert.deepEqual(stored[`g1.1::session::${session.session_id}`], session)
     }
     assert.equal((await ui.page.evaluate(() => window.__wp7CommittedSessionWrites)), 1)
+  } finally { await ui.close() }
+})
+
+test('WP4 actual IndexedDB export and restore preserve custom configuration and every research session', async () => {
+  const sample = domain.migrateWorkspaceExport(workspace)
+  sample.letter_configuration.title = 'Synthetischer Übertrag'
+  const ui = await harness.openWorkspace(sample)
+  try {
+    await ui.page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
+    const [download] = await Promise.all([
+      ui.page.waitForEvent('download'),
+      ui.page.getByRole('button', { name: 'Arbeitsstand exportieren' }).click(),
+    ])
+    const chunks = []
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+    const exported = domain.parseWorkspaceExport(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+    assert.deepEqual(exported.letter_configuration, sample.letter_configuration)
+    for (const session of sample.sessions) {
+      assert.deepEqual(exported.sessions.find(item => item.session_id === session.session_id), session)
+    }
+    const fresh = await harness.openWorkspace(exported)
+    try {
+      const restored = await readWorkspaceState(fresh.page)
+      assert.deepEqual(restored['g1.1::workspace'].letter_configuration, sample.letter_configuration)
+      for (const session of exported.sessions) assert.deepEqual(restored[`g1.1::session::${session.session_id}`], session)
+    } finally { await fresh.close() }
+  } finally { await ui.close() }
+})
+
+test('WP4 snapshot cannot mix an interleaved atomic metadata and session write', async () => {
+  const sample = domain.migrateWorkspaceExport(workspace)
+  sample.letter_configuration.title = 'Vorher'
+  const ui = await harness.openWorkspace(sample)
+  const { page } = ui
+  try {
+    const before = await readWorkspaceState(page)
+    const session = sample.sessions[0]
+    const later = structuredClone(session)
+    later.revision++
+    domain.parseResearchSession(later)
+    const metadata = structuredClone(before['g1.1::workspace'])
+    metadata.letter_configuration.title = 'Nachher'
+    await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
+    await page.evaluate(async ({ metadata, later }) => {
+      const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prebi-local-sessions', 1)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const original = IDBObjectStore.prototype.getAll
+      window.__wp4InterleavedWrite = new Promise((resolve, reject) => {
+        IDBObjectStore.prototype.getAll = function (...args) {
+          const result = original.apply(this, args)
+          if (this.name === 'sessions' && this.transaction.mode === 'readonly') {
+            IDBObjectStore.prototype.getAll = original
+            const transaction = database.transaction('sessions', 'readwrite')
+            const store = transaction.objectStore('sessions')
+            store.put({ key: 'g1.1::workspace', value: metadata })
+            store.put({ key: `g1.1::session::${later.session_id}`, value: later })
+            transaction.oncomplete = () => { database.close(); resolve() }
+            transaction.onabort = () => reject(transaction.error)
+          }
+          return result
+        }
+      })
+    }, { metadata, later })
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Arbeitsstand exportieren' }).click(),
+    ])
+    const chunks = []
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+    const exported = domain.parseWorkspaceExport(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+    await page.evaluate(() => window.__wp4InterleavedWrite)
+    assert.equal(exported.letter_configuration.title, 'Vorher')
+    assert.deepEqual(exported.sessions.find(item => item.session_id === session.session_id), session)
+    const after = await readWorkspaceState(page)
+    assert.equal(after['g1.1::workspace'].letter_configuration.title, 'Nachher')
+    assert.deepEqual(after[`g1.1::session::${session.session_id}`], later)
+  } finally { await ui.close() }
+})
+
+test('WP4 privacy-ineligible metadata blocks browser normal and emergency downloads', async () => {
+  const sample = structuredClone(workspace)
+  const target = sample.sessions.find(session => session.reflection_label === 'R010')
+  target.feedback.conditions.G1.original.provenance.model_name = 'SYNTHETIC_PRIVATE_FILENAME.pdf'
+  const ui = await harness.openWorkspace(sample)
+  const { page } = ui
+  let downloads = 0
+  page.on('download', () => { downloads++ })
+  try {
+    const before = await readWorkspaceState(page)
+    await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
+    await page.getByRole('button', { name: 'Arbeitsstand exportieren' }).click()
+    const alert = page.getByRole('alert')
+    await alert.waitFor()
+    const diagnostic = await alert.innerText()
+    assert.match(diagnostic, /provenance\.model_name/)
+    assert.doesNotMatch(diagnostic, /SYNTHETIC_PRIVATE_FILENAME/)
+    assert.deepEqual(await readWorkspaceState(page), before)
+    assert.equal(downloads, 0)
+    await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
+    await clickReviews(page, 'R001')
+    await enterReviewWorkbench(page)
+    await page.evaluate(() => { window.__wp7Fault = 'assigned' })
+    await page.getByRole('button', { name: 'Verblindeten Vergleich dauerhaft starten' }).click()
+    await page.getByRole('button', { name: 'Notexport herunterladen' }).click()
+    await page.getByText(/provenance\.model_name/).waitFor()
+    assert.equal(downloads, 0)
+    assert.deepEqual(await readDurableSession(page, target.session_id), target)
+  } finally { await ui.close() }
+})
+
+test('WP4 oversized browser emergency download remains available with a persistent restore warning', async () => {
+  const ui = await harness.openWorkspace(workspace)
+  const { page } = ui
+  page.setDefaultTimeout(30000)
+  try {
+    const target = workspace.sessions.find(session => session.reflection_label === 'R005')
+    await page.evaluate(async id => {
+      const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prebi-local-sessions', 1)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction('sessions', 'readwrite')
+        const store = transaction.objectStore('sessions')
+        const request = store.get(`g1.1::session::${id}`)
+        request.onsuccess = () => {
+          const entry = request.result
+          entry.value.feedback.review.selected_review.draft.assessment.component_assessments[0].justification = 'ä'.repeat(25_000_000)
+          store.put(entry)
+        }
+        transaction.oncomplete = () => resolve()
+        transaction.onabort = () => reject(transaction.error)
+      })
+      database.close()
+    }, target.session_id)
+    await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
+    await page.getByRole('button', { name: 'Arbeitsstand exportieren' }).click()
+    await page.getByText(/überschreitet die Wiederherstellungsgrenze/).waitFor()
+    await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
+    await clickReviews(page, 'R001')
+    await enterReviewWorkbench(page)
+    await page.evaluate(() => { window.__wp7Fault = 'assigned' })
+    await page.getByRole('button', { name: 'Verblindeten Vergleich dauerhaft starten' }).click()
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 30000 }),
+      page.getByRole('button', { name: 'Notexport herunterladen' }).click(),
+    ])
+    const chunks = []
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+    const bytes = Buffer.concat(chunks)
+    assert.ok(bytes.byteLength > 50_000_000)
+    const exported = JSON.parse(bytes.toString('utf8'))
+    assert.equal(exported.sessions.find(item => item.session_id === target.session_id)
+      .feedback.review.selected_review.draft.assessment.component_assessments[0].justification.length, 25_000_000)
+    await page.getByText(/Der Notexport überschreitet 50\.000\.000 Bytes/).waitFor()
   } finally { await ui.close() }
 })
 
@@ -623,16 +802,19 @@ test('WP7 incomparable and historical single-generation records remain exportabl
   const source = createConfirmedSession({ lecturerId: workspace.lecturer_id })
   source.reflection_label = 'R101'
   const pair = createPairArtifacts(source)
-  pair['G1.1'].provenance.model_name = 'synthetic-different-model'
+  pair['G1.1'].provenance.generation_parameters = { temperature: 0.4 }
   const incomparable = confirmPair(source, pair)
-  const historical = createConfirmedSession({ lecturerId: workspace.lecturer_id })
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/examples/example-research-session-1.2.0.json', import.meta.url), 'utf8'))
+  historical.lecturer_id = workspace.lecturer_id
   historical.reflection_label = 'R102'
-  historical.stage = 'feedback_review'
-  historical.analytics.locked_at = historical.analytics.confirmed_at
-  historical.feedback = { format: 'document_generation', original: { content: 'synthetic historical feedback' } }
+  for (const artifact of [historical.analytics.original, historical.analytics.reviewed]) {
+    artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
+    artifact.metadata.prompt_version = '1.1.0'
+  }
+  historical.feedback.original.provenance.model_name = 'gemini-3.5-flash-lite'
   const sample = domain.parseWorkspaceExport({
     ...workspace,
-    sessions: [domain.parseResearchSession(incomparable), domain.parseResearchSession(historical)],
+    sessions: [domain.parseResearchSession(incomparable), domain.migrateResearchSession(historical)],
   })
   const ui = await harness.openWorkspace(sample)
   const { page } = ui

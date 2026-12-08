@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { AppShell } from './AppShell'
-import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, parseWorkspaceExport, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, MAX_WORKSPACE_EXPORT_BYTES, parseWorkspaceExport, serializeWorkspaceExport, WorkspaceExportTooLargeError, workspaceExportByteLength, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
+import { WorkspaceExportEligibilityError } from './workspaceExportEligibility'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
 import { PairedFeedbackGenerationCoordinator, type FeedbackEligibility, type FeedbackGenerationProgress } from './feedbackGeneration'
 import {
@@ -178,6 +179,7 @@ export default function G11Workbench() {
   const [writable, setWritable] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [exportSizeWarning, setExportSizeWarning] = useState('')
   const [busy, setBusy] = useState(false)
 
   const registerReviewFlush = useCallback((callback: (action: () => Promise<void>) => Promise<void>) => {
@@ -950,14 +952,20 @@ export default function G11Workbench() {
     try {
       try { await autosaver.current.flush() }
       catch (caught) { if (!emergency) throw caught }
-      const exported = parseWorkspaceExport(await workspace.current.exportWorkspace([], emergency))
+      const exported = await workspace.current.exportWorkspace([], emergency)
+      const oversized = workspaceExportByteLength(exported) > MAX_WORKSPACE_EXPORT_BYTES
       downloadJson(exported)
+      setExportSizeWarning(oversized
+        ? 'Der Notexport überschreitet 50.000.000 Bytes und kann nicht über die normale Wiederherstellung importiert werden.'
+        : '')
       refreshCoordinator.current.invalidate()
       await workspace.current.recordExport(exported)
       await refresh()
-      setNotice(emergency ? 'Notexport initiiert. Prüfen Sie die heruntergeladene Datei; die externe Sicherung ist nicht verifiziert.' : 'Export initiiert. Prüfen Sie die heruntergeladene Datei; die externe Sicherung ist nicht verifiziert.')
+      setNotice(emergency
+        ? 'Notexport initiiert. Nicht gespeicherte Arbeitsstände sind möglicherweise nicht dauerhaft gespeichert. Prüfen Sie die heruntergeladene Datei; die externe Sicherung ist nicht verifiziert.'
+        : 'Export initiiert. Prüfen Sie die heruntergeladene Datei; die externe Sicherung ist nicht verifiziert.')
     } catch (caught) {
-      setError(generationTask === 'feedback'
+      setError(generationTask === 'feedback' && !(caught instanceof WorkspaceExportEligibilityError) && !(caught instanceof WorkspaceExportTooLargeError)
         ? 'Der Feedbackarbeitsstand konnte nicht sicher exportiert werden. Prüfen Sie den Speicherstatus und versuchen Sie den Notexport erneut.'
         : message(caught))
     }
@@ -971,7 +979,7 @@ export default function G11Workbench() {
     refreshCoordinator.current.invalidate()
     setBusy(true)
     try {
-      if (file.size > 50_000_000) throw new Error('Der Arbeitsbereichsexport ist zu groß.')
+      if (file.size > MAX_WORKSPACE_EXPORT_BYTES) throw new Error('Der Arbeitsbereichsexport ist zu groß.')
       const imported = parseWorkspaceExport(JSON.parse(await file.text()))
       await autosaver.current.flush()
       let outcome: 'restored' | 'identical'
@@ -1955,6 +1963,7 @@ export default function G11Workbench() {
           </div>
         </section>
       </div>}
+      {exportSizeWarning && <p className="g11-error" role="alert">{exportSizeWarning}</p>}
       {notice && <p className="g11-notice" role="status">{notice}</p>}
       {error && <p className="g11-error" role="alert">{error}</p>}
     </main>
@@ -1986,7 +1995,7 @@ function EvaluationSummary({ evaluation, index }: { evaluation: Evaluation; inde
 }
 
 function downloadJson(value: WorkspaceExport) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }))
+  const url = URL.createObjectURL(new Blob([serializeWorkspaceExport(value)], { type: 'application/json' }))
   const link = document.createElement('a')
   const stamp = new Date().toISOString().replace('T', '_').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z')
   link.href = url

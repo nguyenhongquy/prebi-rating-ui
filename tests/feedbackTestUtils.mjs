@@ -53,7 +53,7 @@ export function createConfirmedSession({
       schema_version: '1.0.0',
       codebook_version: '0.1.0',
       prompt_version: '1.1.0',
-      model_identifier: 'synthetic-model',
+      model_identifier: 'gemini-3.5-flash-lite',
       analysis_timestamp: now,
     },
     next_segment_number: 2,
@@ -65,7 +65,7 @@ export function createConfirmedSession({
     locked_at: null,
     rejection: null,
     source_schema_version: '1.0.0',
-    source_model_version: 'synthetic-model',
+    source_model_version: 'gemini-3.5-flash-lite',
     source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
     generation_backend_commit: '1'.repeat(40),
   }
@@ -87,6 +87,8 @@ export function createArtifact(session, condition, overrides = {}) {
   fixture.provenance.run_id = randomUUID()
   fixture.provenance.backend_commit = 'b'.repeat(40)
   fixture.provenance.generation_timestamp = now
+  fixture.provenance.model_name = 'gemini-3.5-flash-lite'
+  fixture.provenance.generation_parameters = { temperature: 0.3 }
   Object.assign(fixture, overrides)
   return fixture
 }

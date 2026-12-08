@@ -75,7 +75,7 @@ require.cache[compiledLocalModule] = {
     replaceSessions: storage.replaceSessions,
   },
 }
-const { G11Workspace, createAutosaver, createLatestRequestGuard, createWorkspaceRefreshCoordinator, hasChangesSinceWorkspaceExport, parseWorkspaceExport } = require(modulePath)
+const { G11Workspace, MAX_WORKSPACE_EXPORT_BYTES, createAutosaver, createLatestRequestGuard, createWorkspaceRefreshCoordinator, hasChangesSinceWorkspaceExport, parseWorkspaceExport, serializeWorkspaceExport, workspaceExportByteLength } = require(modulePath)
 const contracts = require(contractsPath)
 const { defaultFeedbackLetterConfiguration } = require(`${modulePath.slice(0, modulePath.lastIndexOf('/') + 1)}feedbackLetterConfiguration.js`)
 const feedbackContracts = require(process.env.PREBI_FEEDBACK_CONTRACTS_MODULE)
@@ -136,7 +136,7 @@ function completedAnalytics(session, attemptId = 'wp5-guarded-apply-attempt') {
         schema_version: '1.0.0',
         codebook_version: '0.2.0',
         prompt_version: '1.1.0',
-        model_identifier: 'synthetic-wp5-test',
+        model_identifier: 'gemini-3.5-flash-lite',
         analysis_timestamp: timestamp,
       },
       next_segment_number: 2,
@@ -145,7 +145,7 @@ function completedAnalytics(session, attemptId = 'wp5-guarded-apply-attempt') {
     confirmed_at: null,
     locked_at: null,
     source_schema_version: '1.0.0',
-    source_model_version: 'synthetic-wp5-test',
+    source_model_version: 'gemini-3.5-flash-lite',
     source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
     generation_backend_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
   }
@@ -225,6 +225,399 @@ test('letter configuration saves durably, isolates callers, resets, and tracks t
   assert.equal(metadata.last_exported_letter_configuration.title, 'Version A')
   await workspace.releaseEditing()
   await assert.rejects(workspace.saveLetterConfiguration(configurationB), /schreibgeschützt/)
+})
+
+test('workspace export reads metadata and sessions together and validates their relationship', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(50), crypto.randomUUID())
+  const listSessions = storage.listSessions
+  const readSession = storage.readSession
+  const reads = []
+  storage.listSessions = async prefix => {
+    reads.push(prefix)
+    return listSessions(prefix)
+  }
+  storage.readSession = async key => {
+    reads.push(key)
+    return readSession(key)
+  }
+  try {
+    const snapshot = await workspace.exportWorkspace()
+    assert.deepEqual(reads, ['g1.1::'])
+    assert.deepEqual(snapshot.sessions, [session])
+    const metadataKey = 'g1.1::workspace'
+    entries.set(metadataKey, { ...entries.get(metadataKey), lecturer_id: 'different-lecturer' })
+    await assert.rejects(workspace.exportWorkspace(), /WP4_CONTRACT/)
+  } finally {
+    storage.listSessions = listSessions
+    storage.readSession = readSession
+  }
+})
+
+test('generation completion after the snapshot boundary belongs to the next export', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(54), crypto.randomUUID())
+  const timestamp = '2026-12-01T10:00:00.000Z'
+  const pending = contracts.beginAnalyticsRequest(session, 'snapshot-attempt', timestamp)
+  await workspace.save(pending)
+  const completed = completedAnalytics(session, 'snapshot-attempt')
+  const originalList = storage.listSessions
+  let interleaved = false
+  storage.listSessions = async prefix => {
+    const snapshot = await originalList(prefix)
+    if (prefix === 'g1.1::' && !interleaved) {
+      interleaved = true
+      entries.set(`g1.1::session::${session.session_id}`, structuredClone(completed))
+    }
+    return snapshot
+  }
+  try {
+    assert.deepEqual((await workspace.exportWorkspace()).sessions[0], pending)
+    assert.deepEqual((await workspace.exportWorkspace()).sessions[0], completed)
+  } finally { storage.listSessions = originalList }
+})
+
+test('export freshness detects removed sessions as well as added and revised sessions', () => {
+  const configuration = defaultFeedbackLetterConfiguration()
+  const one = { session_id: 'one', revision: 1 }
+  const two = { session_id: 'two', revision: 2 }
+  const revisions = { one: 1, two: 2 }
+  const changed = sessions => hasChangesSinceWorkspaceExport(sessions, revisions, '1.5.0', configuration, configuration)
+  assert.equal(changed([one, two]), false)
+  assert.equal(changed([one]), true)
+  assert.equal(changed([one, two, { session_id: 'three', revision: 0 }]), true)
+  assert.equal(changed([one, { ...two, revision: 3 }]), true)
+})
+
+test('CR2 preserves empty historical analytics representations during export', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(51), crypto.randomUUID())
+  const analyzed = completedAnalytics(session)
+  await workspace.save(analyzed)
+  const key = `g1.1::session::${session.session_id}`
+  for (const fields of [
+    {},
+    { uncertainty_explanations: null },
+    { uncertainty_explanations: {}, segment_edit_history: [] },
+  ]) {
+    const stored = structuredClone(analyzed)
+    Object.assign(stored.analytics, fields)
+    entries.set(key, stored)
+    for (const emergency of [false, true]) {
+      const exported = await workspace.exportWorkspace([], emergency)
+      assert.deepEqual(exported.sessions[0], stored)
+    }
+  }
+})
+
+test('CR2 rejects populated historical analytics fields without changing storage or export status', async () => {
+  const workspace = await newWorkspace()
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session.json', import.meta.url), 'utf8'))
+  const imported = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export.json', import.meta.url), 'utf8'))
+  imported.sessions = [historical]
+  historical.analytics.uncertainty_explanations = { s1: { provider_log: 'SYNTHETIC_SECRET' } }
+  historical.analytics.segment_edit_history = [{ original_filename: 'SYNTHETIC_SECRET.pdf' }]
+  assert.equal(await workspace.restore(imported, true), 'restored')
+  const key = `g1.1::session::${historical.session_id}`
+  const stored = await storage.readSession(key)
+  assert.deepEqual(stored.analytics.uncertainty_explanations, historical.analytics.uncertainty_explanations)
+  assert.deepEqual(stored.analytics.segment_edit_history, historical.analytics.segment_edit_history)
+  for (const [field, otherField] of [
+    ['uncertainty_explanations', 'segment_edit_history'],
+    ['segment_edit_history', 'uncertainty_explanations'],
+  ]) {
+    const candidate = structuredClone(stored)
+    delete candidate.analytics[otherField]
+    entries.set(key, candidate)
+    const before = structuredClone([...entries])
+    for (const emergency of [false, true]) {
+      await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+        assert.match(error.message, new RegExp(`analytics\\.${field}`))
+        assert.ok(error.message.includes(historical.session_id))
+        assert.ok(!error.message.includes('SYNTHETIC_SECRET'))
+        return true
+      })
+      assert.deepEqual([...entries], before)
+    }
+  }
+})
+
+test('CR1 rejects unrecognized event metadata in both export modes without disclosing values', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(52), crypto.randomUUID())
+  const exported = await workspace.exportWorkspace()
+  await workspace.recordExport(exported)
+  const key = `g1.1::session::${session.session_id}`
+  const stored = structuredClone(session)
+  stored.events[0].details.original_filename = 'SYNTHETIC_PRIVATE_ORIGINAL.pdf'
+  stored.events[0].details.provider_log = 'SYNTHETIC_PROVIDER_LOG'
+  assert.doesNotThrow(() => contracts.parseResearchSession(stored))
+  entries.set(key, stored)
+  const before = structuredClone([...entries])
+  for (const emergency of [false, true]) {
+    await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+      assert.match(error.message, /events\[0\]\.details\.\[unbekannt\]/)
+      assert.match(error.message, /reflection_prepared/)
+      assert.ok(error.message.includes(session.session_id))
+      assert.ok(!error.message.includes('original_filename'))
+      assert.ok(!error.message.includes('provider_log'))
+      assert.ok(!error.message.includes('SYNTHETIC_PRIVATE_ORIGINAL'))
+      assert.ok(!error.message.includes('SYNTHETIC_PROVIDER_LOG'))
+      return true
+    })
+    assert.deepEqual([...entries], before)
+  }
+})
+
+test('complete contract validation precedes privacy eligibility without exposing validator details', async () => {
+  const workspace = await newWorkspace()
+  const { session } = await workspace.importBundle(bundle(55), crypto.randomUUID())
+  const key = `g1.1::session::${session.session_id}`
+  const invalid = structuredClone(session)
+  invalid.events[0].details.SYNTHETIC_PRIVATE_KEY = 'SYNTHETIC_SECRET'
+  invalid.lecturer_id = 'different-lecturer'
+  entries.set(key, invalid)
+  for (const emergency of [false, true]) {
+    await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+      assert.match(error.message, /WP4_CONTRACT/)
+      assert.ok(!error.message.includes('SYNTHETIC_PRIVATE'))
+      assert.ok(!error.message.includes('different-lecturer'))
+      return true
+    })
+  }
+})
+
+test('export excludes unrelated local records while preserving filename-like research text', async () => {
+  const workspace = await newWorkspace()
+  const researchText = 'Synthetische Reflexion über beispiel.pdf.'
+  const input = contracts.createReflectionBundle([{ reflection_label: 'R001', prepared_text: researchText }])
+  const { session } = await workspace.importBundle(input, crypto.randomUUID())
+  entries.set('preparation::private', { filename: 'SYNTHETIC_PRIVATE_ORIGINAL.pdf' })
+  entries.set('g1.1::private-mapping', { log: 'SYNTHETIC_PROVIDER_LOG' })
+  const exported = await workspace.exportWorkspace()
+  assert.equal(exported.sessions.find(item => item.session_id === session.session_id).prepared_text, researchText)
+  assert.doesNotMatch(JSON.stringify(exported), /SYNTHETIC_PRIVATE_ORIGINAL|SYNTHETIC_PROVIDER_LOG/)
+})
+
+test('unknown technical error categories block both modes without value disclosure', async () => {
+  const workspace = await newWorkspace()
+  await workspace.restore(buildWp7WorkspaceExport(), true)
+  const session = (await workspace.list()).find(item => item.reflection_label === 'R010')
+  const event = session.events.find(item => item.type === 'feedback_failed')
+  session.feedback.conditions['G1.1'].request.safe_error_category = 'SYNTHETIC_PRIVATE_ERROR'
+  event.details.safe_error_category = 'SYNTHETIC_PRIVATE_ERROR'
+  assert.doesNotThrow(() => contracts.parseResearchSession(session))
+  entries.set(`g1.1::session::${session.session_id}`, session)
+  for (const emergency of [false, true]) {
+    await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+      assert.match(error.message, /safe_error_category/)
+      assert.ok(!error.message.includes('SYNTHETIC_PRIVATE_ERROR'))
+      return true
+    })
+  }
+})
+
+test('CR4 preserves recognized model metadata and rejects unknown values in both export modes', async () => {
+  const workspace = await newWorkspace()
+  await workspace.restore(buildWp7WorkspaceExport(), true)
+  const snapshot = await workspace.exportWorkspace()
+  await workspace.recordExport(snapshot)
+  const session = snapshot.sessions[0]
+  assert.equal(session.analytics.original.metadata.model_identifier, 'gemini-3.5-flash-lite')
+  assert.equal(session.feedback.conditions.G1.original.provenance.model_name, 'gemini-3.5-flash-lite')
+  const key = `g1.1::session::${session.session_id}`
+  const scenarios = [
+    [candidate => {
+      candidate.analytics.original.metadata.model_identifier = 'SYNTHETIC_PRIVATE_FILENAME.pdf'
+      candidate.analytics.reviewed.metadata.model_identifier = 'SYNTHETIC_PRIVATE_FILENAME.pdf'
+    }, 'analytics.original.metadata.model_identifier'],
+    [candidate => { candidate.analytics.source_model_version = 'SYNTHETIC_PRIVATE_LOG' }, 'analytics.source_model_version'],
+    [candidate => {
+      candidate.analytics.original.metadata.prompt_version = '99.0.0'
+      candidate.analytics.reviewed.metadata.prompt_version = '99.0.0'
+    }, 'analytics.original.metadata.prompt_version'],
+    [candidate => {
+      candidate.feedback.conditions.G1.original.provenance.model_name = 'unrecognized-model'
+      candidate.feedback.conditions['G1.1'].original.provenance.model_name = 'unrecognized-model'
+    }, 'feedback.conditions.G1.original.provenance.model_name'],
+  ]
+  for (const [modify, path] of scenarios) {
+    const candidate = structuredClone(session)
+    modify(candidate)
+    assert.doesNotThrow(() => contracts.parseResearchSession(candidate))
+    entries.set(key, candidate)
+    const before = structuredClone([...entries])
+    for (const emergency of [false, true]) {
+      await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+        assert.ok(error.message.includes(path))
+        assert.ok(!error.message.includes('SYNTHETIC_PRIVATE'))
+        assert.ok(!error.message.includes('unrecognized-model'))
+        assert.ok(!error.message.includes('99.0.0'))
+        return true
+      })
+      assert.deepEqual([...entries], before)
+    }
+  }
+})
+
+test('CR4 keeps unrecognized historical model identifiers importable and unchanged', async () => {
+  const workspace = await newWorkspace()
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/examples/example-research-session-1.2.0.json', import.meta.url), 'utf8'))
+  const imported = {
+    kind: 'prebi_workspace_export', schema_version: '1.2.0',
+    exported_at: now, lecturer_id: historical.lecturer_id, application_version: '0.1.0', sessions: [historical],
+  }
+  assert.equal(await workspace.restore(imported, true), 'restored')
+  const stored = await workspace.load(historical.session_id)
+  assert.equal(stored.analytics.original.metadata.model_identifier, historical.analytics.original.metadata.model_identifier)
+  assert.equal(stored.feedback.original.provenance.model_name, historical.feedback.original.provenance.model_name)
+  for (const emergency of [false, true]) await assert.rejects(workspace.exportWorkspace([], emergency), /WP4_PRIVACY/)
+  assert.deepEqual(await workspace.load(historical.session_id), stored)
+})
+
+test('CR3 permits recognized historical artifacts and rejects nested historical metadata', async () => {
+  const workspace = await newWorkspace()
+  const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/examples/example-research-session-1.2.0.json', import.meta.url), 'utf8'))
+  for (const artifact of [historical.analytics.original, historical.analytics.reviewed]) {
+    artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
+    artifact.metadata.prompt_version = '1.1.0'
+  }
+  historical.feedback.original.provenance.model_name = 'gemini-3.5-flash-lite'
+  historical.feedback.original.provenance.generation_parameters = { temperature: 0.3, top_p: 0.8, top_k: 10, max_output_tokens: 100, seed: -1 }
+  historical.feedback.revisions = [{ revision: 1, timestamp: now, trigger: 'field_blur', feedback: structuredClone(historical.feedback.draft) }]
+  const imported = {
+    kind: 'prebi_workspace_export', schema_version: '1.2.0',
+    exported_at: now, lecturer_id: historical.lecturer_id, application_version: '0.1.0', sessions: [historical],
+  }
+  assert.equal(await workspace.restore(imported, true), 'restored')
+  const stored = await workspace.load(historical.session_id)
+  for (const emergency of [false, true]) assert.deepEqual((await workspace.exportWorkspace([], emergency)).sessions[0], stored)
+  const key = `g1.1::session::${historical.session_id}`
+  for (const [modify, path] of [
+    [candidate => { candidate.feedback.original.provenance.generation_parameters.SYNTHETIC_PRIVATE_KEY = 'SYNTHETIC_SECRET' }, 'feedback.original.provenance.generation_parameters'],
+    [candidate => { candidate.feedback.draft.SYNTHETIC_PRIVATE_KEY = 'SYNTHETIC_SECRET' }, 'feedback.draft'],
+    [candidate => { candidate.feedback.revisions[0].feedback.SYNTHETIC_PRIVATE_KEY = 'SYNTHETIC_SECRET' }, 'feedback.revisions[0].feedback'],
+  ]) {
+    const candidate = structuredClone(stored)
+    modify(candidate)
+    assert.doesNotThrow(() => contracts.parseResearchSession(candidate))
+    entries.set(key, candidate)
+    for (const emergency of [false, true]) {
+      await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+        assert.ok(error.message.includes(path))
+        assert.ok(!error.message.includes('SYNTHETIC_PRIVATE_KEY'))
+        assert.ok(!error.message.includes('SYNTHETIC_SECRET'))
+        return true
+      })
+      assert.deepEqual(await workspace.load(historical.session_id), candidate)
+    }
+  }
+})
+
+test('CR3 validates paired generation parameter domains without changing artifacts', async () => {
+  const workspace = await newWorkspace()
+  await workspace.restore(buildWp7WorkspaceExport(), true)
+  const session = (await workspace.exportWorkspace()).sessions[0]
+  const key = `g1.1::session::${session.session_id}`
+  for (const parameters of [
+    { temperature: -0.1 }, { top_p: 1.1 }, { top_k: 0 },
+    { seed: '1' }, { SYNTHETIC_PRIVATE_KEY: { log: 'SYNTHETIC_SECRET' } },
+  ]) {
+    const candidate = structuredClone(session)
+    for (const condition of ['G1', 'G1.1']) candidate.feedback.conditions[condition].original.provenance.generation_parameters = parameters
+    assert.doesNotThrow(() => contracts.parseResearchSession(candidate))
+    entries.set(key, candidate)
+    for (const emergency of [false, true]) {
+      await assert.rejects(workspace.exportWorkspace([], emergency), error => {
+        assert.match(error.message, /generation_parameters/)
+        assert.ok(!error.message.includes('SYNTHETIC_PRIVATE_KEY'))
+        assert.ok(!error.message.includes('SYNTHETIC_SECRET'))
+        return true
+      })
+    }
+  }
+})
+
+test('recording an old export after replacement cannot mark the replacement as exported', async () => {
+  const workspace = await newWorkspace()
+  await workspace.importBundle(bundle(53), crypto.randomUUID())
+  const previous = await workspace.exportWorkspace()
+  const replacement = structuredClone(previous)
+  replacement.sessions[0].prepared_text = 'Replacement with the same session ID and revision.'
+  assert.equal(await workspace.restore(replacement, true), 'restored')
+  const before = await workspace.metadata()
+  await assert.rejects(workspace.recordExport(previous), /nicht mehr zum aktuellen Arbeitsbereich/)
+  assert.deepEqual(await workspace.metadata(), before)
+})
+
+test('workspace byte measurement uses the exact UTF-8 download serialization', () => {
+  const workspace = {
+    kind: 'prebi_workspace_export', schema_version: '1.5.0', exported_at: now,
+    lecturer_id: 'L03', application_version: 'ä', sessions: [], letter_configuration: defaultFeedbackLetterConfiguration(),
+  }
+  assert.equal(workspaceExportByteLength(workspace), Buffer.byteLength(serializeWorkspaceExport(workspace), 'utf8'))
+  const overhead = workspaceExportByteLength({ ...workspace, application_version: '' })
+  workspace.application_version = 'ä'.repeat((MAX_WORKSPACE_EXPORT_BYTES - overhead) / 2)
+    + 'a'.repeat((MAX_WORKSPACE_EXPORT_BYTES - overhead) % 2)
+  assert.equal(workspaceExportByteLength(workspace), MAX_WORKSPACE_EXPORT_BYTES)
+  workspace.application_version += 'a'
+  assert.equal(workspaceExportByteLength(workspace), MAX_WORKSPACE_EXPORT_BYTES + 1)
+})
+
+test('oversized normal export fails without loss while emergency export preserves the complete artifact', async () => {
+  const workspace = await newWorkspace()
+  await workspace.restore(buildWp7WorkspaceExport(), true)
+  const target = (await workspace.list()).find(item => item.reflection_label === 'R005')
+  target.feedback.review.selected_review.draft.assessment.component_assessments[0].justification = 'ä'.repeat(25_000_000)
+  assert.doesNotThrow(() => contracts.parseResearchSession(target))
+  const key = `g1.1::session::${target.session_id}`
+  entries.set(key, target)
+  const before = await workspace.metadata()
+  await assert.rejects(workspace.exportWorkspace(), /50\.000\.000 Bytes/)
+  assert.deepEqual(await workspace.metadata(), before)
+  const emergency = await workspace.exportWorkspace([], true)
+  assert.ok(workspaceExportByteLength(emergency) > MAX_WORKSPACE_EXPORT_BYTES)
+  assert.deepEqual(emergency.sessions.find(item => item.session_id === target.session_id), target)
+  assert.deepEqual(await workspace.metadata(), before)
+  console.log(`WP4 synthetic 10-session oversized emergency: ${workspaceExportByteLength(emergency)} UTF-8 bytes`)
+})
+
+test('populated v1.0 through v1.4 workspaces restore as exact established migrations', async () => {
+  const source10 = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export.json', import.meta.url), 'utf8'))
+  const source11 = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-workspace-export-1.1.0.json', import.meta.url), 'utf8'))
+  const session12 = JSON.parse(readFileSync(new URL('../schemas/g1.1/examples/example-research-session-1.2.0.json', import.meta.url), 'utf8'))
+  for (const artifact of [session12.analytics.original, session12.analytics.reviewed]) {
+    artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
+    artifact.metadata.prompt_version = '1.1.0'
+  }
+  session12.feedback.original.provenance.model_name = 'gemini-3.5-flash-lite'
+  const migrated = contracts.migrateResearchSession(session12)
+  const sources = [source10, source11, ...['1.2.0', '1.3.0', '1.4.0'].map(version => ({
+    kind: 'prebi_workspace_export', schema_version: version, exported_at: now,
+    lecturer_id: session12.lecturer_id, application_version: '0.1.0',
+    sessions: [version === '1.2.0' ? session12 : { ...migrated, schema_version: version }],
+  }))]
+  const workspace = await newWorkspace()
+  for (const source of sources) {
+    const expected = contracts.migrateWorkspaceExport(source)
+    assert.ok(['restored', 'identical'].includes(await workspace.restore(source, true)))
+    assert.deepEqual(await workspace.list(), expected.sessions)
+    if (source.schema_version === '1.0.0' || source.schema_version === '1.1.0') {
+      await assert.rejects(workspace.exportWorkspace(), /WP4_PRIVACY/)
+    } else {
+      assert.deepEqual((await workspace.exportWorkspace()).sessions, expected.sessions)
+    }
+  }
+})
+
+test('representative mixed synthetic workspace remains below the recovery limit', async () => {
+  const workspace = await newWorkspace()
+  await workspace.restore(buildWp7WorkspaceExport(), true)
+  const exported = await workspace.exportWorkspace()
+  const bytes = workspaceExportByteLength(exported)
+  assert.equal(exported.sessions.length, 10)
+  assert.ok(bytes < MAX_WORKSPACE_EXPORT_BYTES)
+  console.log(`WP4 synthetic mixed 10-session workspace: ${bytes} UTF-8 bytes`)
 })
 
 test('empty customized workspace requires confirmation before historical restore and rolls back failures', async () => {
@@ -691,7 +1084,7 @@ test('WP2-T19–T20: applied, saved, queued and emergency boundaries reject inva
   invalid.revision++
   assert.throws(() => workspace.markUnsaved(invalid.session_id, invalid), /exactly one revision event/)
   await assert.rejects(workspace.save(invalid), /exactly one revision event/)
-  await assert.rejects(workspace.exportWorkspace([invalid], true), /exactly one revision event/)
+  await assert.rejects(workspace.exportWorkspace([invalid], true), /WP4_CONTRACT/)
   await workspace.save(initial)
 
   const draft1 = contracts.currentSelectedFeedbackDraft(initial)
@@ -733,7 +1126,7 @@ test('WP5 applied corrections autosave, reload, and export without persisting th
         schema_version: '1.0.0',
         codebook_version: '0.2.0',
         prompt_version: '1.1.0',
-        model_identifier: 'synthetic-wp5-test',
+        model_identifier: 'gemini-3.5-flash-lite',
         analysis_timestamp: timestamp,
       },
       next_segment_number: 2,
@@ -742,7 +1135,7 @@ test('WP5 applied corrections autosave, reload, and export without persisting th
     confirmed_at: null,
     locked_at: null,
     source_schema_version: '1.0.0',
-    source_model_version: 'synthetic-wp5-test',
+    source_model_version: 'gemini-3.5-flash-lite',
     source_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
     generation_backend_commit: '25cf9c5f3de3ef4b7d1da72fece8f93dc991ba98',
   }

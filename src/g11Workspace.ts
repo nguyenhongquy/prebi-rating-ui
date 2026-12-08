@@ -1,6 +1,7 @@
 import { listSessions, readSession, replaceSessions, writeSession, writeSessionsAtomically } from './localSessions'
 import { canonicalJson } from './ratingValidation'
 import { defaultFeedbackLetterConfiguration, parseFeedbackLetterConfiguration, type FeedbackLetterConfiguration } from './feedbackLetterConfiguration'
+import { validateWorkspaceExportEligibility } from './workspaceExportEligibility'
 import {
   brandId,
   brandUUID,
@@ -19,6 +20,7 @@ import {
 } from './researchContracts'
 
 export const G11_PREFIX = 'g1.1::'
+export const MAX_WORKSPACE_EXPORT_BYTES = 50_000_000
 const METADATA_KEY = `${G11_PREFIX}workspace`
 const LOCK_NAME = 'prebi:g1.1:workspace'
 const SESSION_PREFIX = `${G11_PREFIX}session::`
@@ -36,6 +38,12 @@ export type WorkspaceMetadata = {
 }
 
 export type PersistenceState = 'unsaved' | 'saving' | 'saved' | 'failed'
+export class WorkspaceExportTooLargeError extends Error {
+  constructor() {
+    super('Der Arbeitsbereichsexport überschreitet die Wiederherstellungsgrenze von 50.000.000 Bytes.')
+    this.name = 'WorkspaceExportTooLargeError'
+  }
+}
 export type GenerationLease = {
   token: string
   generation: number
@@ -74,6 +82,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function identifier(value: unknown, message: string): asserts value is string {
   requireThat(typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value), message)
+}
+
+function validateForExport<T>(validate: () => T): T {
+  try { return validate() }
+  catch { throw new Error('Der Arbeitsstand entspricht nicht dem Forschungsdatenvertrag (WP4_CONTRACT).') }
 }
 
 export function parseReflectionBundle(value: unknown): ReflectionBundle {
@@ -127,6 +140,8 @@ export class G11Workspace {
   private activeRequest: GenerationRequestContext | undefined
   private workspaceOperation: symbol | undefined
   private workspaceWrite: Promise<void> | undefined
+  private workspaceEpoch = 0
+  private readonly exportSnapshots = new WeakMap<WorkspaceExport, { ownership: number; epoch: number; content: string }>()
 
   constructor(
     private readonly storage: Pick<typeof import('./localSessions'), 'readSession' | 'writeSession' | 'listSessions' | 'replaceSessions' | 'writeSessionsAtomically'> = { readSession, writeSession, listSessions, replaceSessions, writeSessionsAtomically },
@@ -676,40 +691,59 @@ export class G11Workspace {
   async exportWorkspace(unsaved: ResearchSession[] = [], emergency = false): Promise<WorkspaceExport> {
     try { await this.flush() }
     catch (error) { if (!emergency) throw error }
-    const stored = await this.list()
+    const epoch = this.workspaceEpoch
+    const ownership = this.ownership
+    const entries = await this.storage.listSessions<unknown>(G11_PREFIX)
+    const metadataEntry = entries.find(entry => entry.key === METADATA_KEY)
+    requireThat(metadataEntry, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
+    const metadata = parseMetadata(metadataEntry.value)
+    const stored = entries.filter(entry => entry.key.startsWith(SESSION_PREFIX)).map(entry => {
+      const session = validateForExport(() => parseResearchSession(entry.value))
+      requireThat(entry.key === this.sessionKey(session.session_id), 'Die gespeicherte Sitzungskennung stimmt nicht überein.')
+      return session
+    })
     const byId = new Map(stored.map(session => [session.session_id, session]))
     const inMemory = emergency
       ? [...this.appliedSnapshots.values(), ...this.pending.values(), ...unsaved]
-      : unsaved
+      : []
     for (const session of inMemory) {
-      const parsed = parseResearchSession(session)
+      const parsed = validateForExport(() => parseResearchSession(session))
       const storedSession = byId.get(parsed.session_id)
       if (!storedSession || parsed.revision > storedSession.revision) {
-        if (storedSession) assertResearchSessionTransition(storedSession, parsed)
+        if (storedSession) validateForExport(() => assertResearchSessionTransition(storedSession, parsed))
         byId.set(parsed.session_id, parsed)
       } else if (parsed.revision === storedSession.revision && canonicalJson(parsed) !== canonicalJson(storedSession)) {
         throw new Error('Versionskonflikt: Gleich revisionierte Arbeitsstände enthalten unterschiedliche Daten und wurden nicht zusammengeführt.')
       }
     }
-    const metadata = await this.metadata()
-    requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
-    return {
+    const workspace = validateForExport(() => parseM3WorkspaceExport({
       kind: 'prebi_workspace_export',
       schema_version: '1.5.0',
       exported_at: new Date().toISOString(),
       lecturer_id: brandId(metadata.lecturer_id),
       application_version: '0.1.0',
       letter_configuration: metadata.letter_configuration,
-      sessions: [...byId.values()].map(parseResearchSession),
+      sessions: orderResearchSessions([...byId.values()]),
+    }))
+    validateWorkspaceExportEligibility(workspace)
+    if (!emergency && workspaceExportByteLength(workspace) > MAX_WORKSPACE_EXPORT_BYTES) {
+      throw new WorkspaceExportTooLargeError()
     }
+    this.exportSnapshots.set(workspace, { ownership, epoch, content: canonicalJson(workspace) })
+    return workspace
   }
 
   async recordExport(workspace: WorkspaceExport, at = new Date().toISOString()): Promise<void> {
+    const exported = this.exportSnapshots.get(workspace)
+    requireThat(exported && exported.ownership === this.ownership && exported.epoch === this.workspaceEpoch
+      && exported.content === canonicalJson(workspace), 'Der exportierte Arbeitsstand gehört nicht mehr zum aktuellen Arbeitsbereich.')
     const snapshot = parseM3WorkspaceExport(workspace)
     const operation = this.claimWorkspaceOperation(true)
     try {
       const metadata = await this.metadata()
       requireThat(operation.isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+      requireThat(exported.epoch === this.workspaceEpoch && exported.ownership === this.ownership,
+        'Der exportierte Arbeitsstand gehört nicht mehr zum aktuellen Arbeitsbereich.')
       requireThat(metadata, 'Der Arbeitsbereich wurde noch nicht initialisiert.')
       await this.commitWorkspaceWrite(operation.isCurrent, () => this.storage.writeSession(METADATA_KEY, {
         ...metadata,
@@ -752,6 +786,7 @@ export class G11Workspace {
       { key: METADATA_KEY, value: metadata },
       ...workspace.sessions.map(session => ({ key: this.sessionKey(session.session_id), value: session })),
     ]))
+    this.workspaceEpoch++
     this.appliedSnapshots.clear()
     this.pending.clear()
     this.persistence.clear()
@@ -836,6 +871,14 @@ export function parseWorkspaceExport(value: unknown): WorkspaceExport {
   return parseM3WorkspaceExport(value)
 }
 
+export function serializeWorkspaceExport(workspace: WorkspaceExport): string {
+  return JSON.stringify(workspace, null, 2)
+}
+
+export function workspaceExportByteLength(workspace: WorkspaceExport): number {
+  return new TextEncoder().encode(serializeWorkspaceExport(workspace)).byteLength
+}
+
 export function hasChangesSinceWorkspaceExport(
   sessions: Pick<ResearchSession, 'session_id' | 'revision'>[],
   exportedRevisions: Record<string, number>,
@@ -846,6 +889,7 @@ export function hasChangesSinceWorkspaceExport(
   return exportedSchemaVersion !== '1.5.0'
     || exportedConfiguration === null
     || canonicalJson(configuration) !== canonicalJson(exportedConfiguration)
+    || sessions.length !== Object.keys(exportedRevisions).length
     || sessions.some(session => exportedRevisions[session.session_id] !== session.revision)
 }
 

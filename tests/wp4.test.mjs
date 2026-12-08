@@ -956,8 +956,12 @@ test('WP4-CR2 approved and rejected sessions reject all terminal mutation paths'
   }
 })
 
-test('WP4-CR2 historical terminal export restores durably without modern approval provenance', async () => {
+test('WP4-CR2 historical terminal restore preserves opaque feedback but export fails closed', async () => {
   const historical = JSON.parse(readFileSync(new URL('../schemas/g1.1/example-research-session.json', import.meta.url), 'utf8'))
+  for (const artifact of [historical.analytics.original, historical.analytics.reviewed]) {
+    artifact.metadata.model_identifier = 'gemini-3.5-flash-lite'
+    artifact.metadata.prompt_version = '1.0.0'
+  }
   assert.equal(historical.stage, 'approved')
   const exported = {
     kind: 'prebi_workspace_export', schema_version: historical.schema_version, exported_at: now,
@@ -974,8 +978,10 @@ test('WP4-CR2 historical terminal export restores durably without modern approva
   assert.deepEqual(migrated.evaluations, historical.evaluations)
   assert.deepEqual(migrated.feedback, { ...historical.feedback, format: 'legacy' })
   assert.throws(() => finalization.resolveApprovedStudentContent(migrated))
-  const reexported = await workspace.exportWorkspace()
-  assert.deepEqual(reexported.sessions[0], migrated)
+  for (const emergency of [false, true]) {
+    await assert.rejects(workspace.exportWorkspace([], emergency), /feedback\.original/)
+    assert.deepEqual(await workspace.readDurableSession(historical.session_id), migrated)
+  }
 })
 
 test('WP4-CR2 interrupted atomic restore does not grant eligibility before durable replacement', async () => {

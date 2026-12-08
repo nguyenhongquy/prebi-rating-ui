@@ -142,7 +142,7 @@ export function buildWp7Sessions() {
   r010 = domain.finishPairedFeedbackRequest(r010, 'G1', g1Attempt, 'succeeded', now, g1, undefined, g1.provenance.backend_commit)
   const g11Attempt = `wp7-incomplete-${randomUUID()}`
   r010 = domain.beginPairedFeedbackRequest(r010, 'G1.1', g11Attempt, now)
-  r010 = domain.finishPairedFeedbackRequest(r010, 'G1.1', g11Attempt, 'failed', now, undefined, 'synthetic_failure', g1.provenance.backend_commit)
+  r010 = domain.finishPairedFeedbackRequest(r010, 'G1.1', g11Attempt, 'failed', now, undefined, 'provider_failure', g1.provenance.backend_commit)
   sessions.push(r010)
 
   for (const [index, session] of sessions.entries()) {
