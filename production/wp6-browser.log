@@ -1,0 +1,41 @@
+
+> prebi-rating-ui@0.1.0 test:wp6-browser
+> node tests/run.mjs --wp6-browser
+
+✔ blinded comparison and selected baseline with assignment 0 disclose only permitted content and exact questions (757.383458ms)
+✔ blinded comparison and selected baseline with assignment 1 disclose only permitted content and exact questions (321.974167ms)
+✔ selected artifact provenance resolves the exact approved rubric anchors and scoring rules (318.279ms)
+✔ mismatched rubric rubric_id never displays scoring guidance (252.369958ms)
+✔ mismatched rubric rubric_version never displays scoring guidance (234.079667ms)
+✔ mismatched rubric rubric_artifact_sha256 never displays scoring guidance (255.2215ms)
+✔ rubric digest failure explicitly withholds guidance (261.428917ms)
+✔ rubric digest mismatch explicitly withholds guidance (249.676958ms)
+✔ keyboard editing, exact questionnaire and evidence destinations lead to durable approval (773.900208ms)
+✔ empty feedback is not approved and can be rejected with a reason (652.777ms)
+✔ parent session switch checkpoints an autosaved review draft (1392.721875ms)
+✔ parent initiates an emergency download containing the exact failed candidate (1899.857ms)
+✔ parent normal export checkpoints review input and initiates a download (1231.3075ms)
+✔ parent task switch checkpoints the active review (1281.727459ms)
+✔ parent Reflexionspaket importieren opens file chooser only after checkpointing (1274.967458ms)
+✔ parent Arbeitsstand wiederherstellen opens file chooser only after checkpointing (1271.968792ms)
+✔ parent route change checkpoints the review before leaving (1282.209209ms)
+✔ parent permits switching away after durable approval (1683.151666ms)
+✔ rapid edits and concurrent blur persistence retain the latest durable input (752.996542ms)
+✔ reset completion cannot erase a newer edit made while reset is pending (791.076333ms)
+✔ assessment reset preserves a newer edit to feedback while resetting the assessment (295.611292ms)
+✔ historical submitted final questionnaire does not carry into a new revision (298.166666ms)
+✔ historical skipped final questionnaire does not carry into a new revision (300.262458ms)
+✔ tab navigation completes when its blur checkpoint is delayed (265.987875ms)
+✔ tab click is not suppressed between pointerdown and pointerup by blur persistence (260.421209ms)
+✔ keyboard tab activation waits for an in-flight blur checkpoint (224.577208ms)
+✔ navigation keeps input disabled through the asynchronous destination and checkpoints the draft (785.586834ms)
+✔ failed pending tab navigation resumes only after exact retry and checkpoint (400.684083ms)
+✔ emergency export and retry preserve the exact failed candidate (827.708125ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 20842.93525
