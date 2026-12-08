@@ -8,7 +8,8 @@ provided separately by the user. The governing records are
 [CR-01](https://github.com/nguyenhongquy/prebi-rating-ui/issues/45#issuecomment-7518263685),
 [CR-02](https://github.com/nguyenhongquy/prebi-rating-ui/issues/45#issuecomment-7518673874),
 [CR-03](https://github.com/nguyenhongquy/prebi-rating-ui/issues/45#issuecomment-7519217786),
-and [CR-04](https://github.com/nguyenhongquy/prebi-rating-ui/issues/45#issuecomment-7519637491).
+[CR-04](https://github.com/nguyenhongquy/prebi-rating-ui/issues/45#issuecomment-7519637491),
+and [CR-R01](https://github.com/nguyenhongquy/prebi-rating-ui/issues/45#issuecomment-7520853462).
 Amendments qualify historical export compatibility and emergency backup
 availability; they do not invalidate or alter stored research records.
 
@@ -17,13 +18,21 @@ Repository `nguyenhongquy/prebi-rating-ui`, branch `m5-uat-improvements`:
 - Baseline: `7bc0161a9a726b829e623af7c2f0325cfafc88f6`; repository, exact
   branch, baseline and clean worktree were verified before editing.
 - Implementation: `c74102ada7e00f733397fff9a74b12cb616a2231`.
-- This report is committed separately; its commit is the one containing this
-  file. A commit cannot include its own final hash in its contents.
+- Initial implementation report: `85ba7720dcf94184420231e03b5104a943f7c2b8`.
+- Correction implementation: `81a6b8d080b65800020487b690e942381332012e`,
+  based on `85ba7720dcf94184420231e03b5104a943f7c2b8`. Repository, branch,
+  exact baseline and clean worktree were verified before correction edits.
+- This updated report is committed separately; its commit is the one containing
+  this file. A commit cannot include its own final hash in its contents.
 - Changed implementation files: `src/g11Workspace.ts`,
   `src/G11Workbench.tsx`, `src/workspaceExportEligibility.ts`,
   `tests/g11Workspace.test.mjs`, `tests/feedbackTestUtils.mjs`,
   `tests/wp4.test.mjs`, `tests/wp7.browser.test.mjs`, and
   `tests/wp7/fixtures.mjs`. This report is the only additional file.
+- Correction implementation and tests changed `src/g11Workspace.ts`,
+  `src/workspaceExportEligibility.ts`, `tests/feedbackTestUtils.mjs`,
+  `tests/g11Workspace.test.mjs`, and `tests/wp7.browser.test.mjs`; this report
+  records the correction separately.
 
 WorkspaceExport remains v1.5.0 and ResearchSession remains v1.4.0. No schema,
 backend, object store, dependency, research semantics or approval scope was
@@ -39,6 +48,10 @@ boundary belongs to the next backup. An emergency export attempts the same
 flush but can overlay applied, pending and supplied recoverable snapshots;
 equal-revision conflicts fail instead of selecting a winner. Transient unapplied
 drafts are not exported. Emergency export is not proof of durable persistence.
+CR-R01 compares every durable/applied/pending/supplied candidate for each
+session and revision before selection. It then processes candidates in
+increasing revision order, retaining transition validation and selecting the
+latest valid recoverable state. A newer candidate cannot hide an older conflict.
 
 The exact downloaded JSON serialization determines the UTF-8 byte count. The
 shared limit is 50,000,000 bytes: normal export is blocked above it; an
@@ -129,13 +142,13 @@ omitted. Eligible objects are serialized unchanged.
 | Surface | Authoritative boundary / export disposition |
 |---|---|
 | Workspace, identity, reflection, sessions, request state, review, decisions, evaluations, references and paired feedback | Existing workspace/session and feedback schemas and `researchContracts.ts` validate closed structures and cross-field relationships. Legitimate research content is preserved; original source PDFs, preparation records and mapping records are not workspace members. |
-| ReflectionAnalytics original/reviewed | Existing ReflectionAnalytics validator and schemas validate the artifact; model identifier and prompt version additionally use the exact registries below. Analytics source version has its own registry. |
+| ReflectionAnalytics original/reviewed | Existing ReflectionAnalytics validator and schemas validate the artifact; schema, codebook, model and prompt versions/identifiers additionally use the exact registries below. Analytics source version has its own registry. Runtime session validation requires reviewed metadata to preserve original metadata. |
 | Historical `uncertainty_explanations`, `segment_edit_history` | CR-02: absence, null where contract-valid, `{}` and `[]` as applicable are retained exactly; populated values fail both modes. They remain valid historical research data where accepted by the existing contract. No authoritative populated nested producer was established. |
 | Historical feedback original, draft, revisions | Schema-valid FeedbackGeneration v1.0/v1.1 artifacts are checked as their actual artifact version and provenance; closed modern editable content uses the session schema definition. Null/absent drafts remain unchanged. Other populated objects fail closed, including opaque legacy fixtures; schemas and stored originals remain unchanged. Historical nonpaired containers themselves have generic artifact slots; this check does not assert an undocumented producer or rewrite historical format. |
-| Paired originals and historical artifact provenance | Existing FeedbackGeneration schemas validate closed artifact structure; model names and generation parameters additionally use the exact domains below. Production-incompatible `fixture_mode` is not accepted merely because a contract fixture contains it. |
+| Paired originals and historical artifact provenance | Existing FeedbackGeneration schemas validate closed artifact structure; model name, rubric, pipeline and prompt component identifiers/versions and generation parameters additionally use the exact domains below. For paired artifacts runtime validation also checks condition-specific ordered components. Production-incompatible `fixture_mode` is not accepted merely because a contract fixture contains it. |
 | Event details | Closed, event-specific keys and domains in `workspaceExportEligibility.ts`: manual preparation; attempt/run identifiers; condition; locked analytics reference; revision and producer-backed trigger; artifact reference and reason codes; A/B order, paired status, selection, and questionnaire identity/version/reference. Optional historical details remain optional. Unknown keys or nested structures fail closed. |
 | Request and event error categories | Null where valid, or only the enumerated producer-backed categories in `workspaceExportEligibility.ts`; unknown categories fail, never become `unknown_error` automatically. |
-| Technical identifiers and versions | Contract UUIDs, attempt/run IDs, event/condition enums, UTC timestamps, hashes and schema/codebook/prompt-component/rubric/pipeline versions retain their existing contract constraints. Configurable analytics model/source/prompt and feedback model strings require field-specific exact registries. `application_version` is generated as `0.1.0`. Edit-history actor is a research pseudonym, not a model identifier; legitimate research text and pseudonymous actors are not semantically scanned or anonymized. |
+| Technical identifiers and versions | See the corrected scalar audit below. Syntax alone is not a trusted domain for configurable model, codebook, schema, rubric, pipeline or prompt values. Generated research IDs, timestamps and references are distinguished from configurable technical metadata. |
 | UI and external state | Temporary UI state, preparation drafts, credentials, PDF binaries/filenames, rendered prompts, provider logs and unrelated local records are not exported as independent artifacts. Unknown generic metadata that cannot be established safe blocks export rather than being filtered. |
 
 Event and category domains are enumerated in the implementation and derived
@@ -153,9 +166,14 @@ Unknown keys, nested objects, arrays and unsupported values fail closed.
 | Field | Recognized exact values |
 |---|---|
 | Analytics original/reviewed `metadata.model_identifier` | `gemini-3.5-flash-lite` |
+| Analytics original/reviewed `metadata.schema_version` | `1.0.0` |
+| Analytics original/reviewed `metadata.codebook_version` | `0.1.0`, `0.2.0` |
 | `analytics.source_model_version` | `gemini-3.5-flash-lite`, `0.1.0`, `0.2.0` |
 | Analytics original/reviewed `metadata.prompt_version` | `1.0.0`, `1.1.0`, `1.2.0` |
 | Historical and paired feedback `provenance.model_name` | `gemini-3.5-flash-lite` |
+| Historical and paired feedback `provenance.rubric_id` / `rubric_version` | `unterrichtsreflexion-expert` / `1.3.0` |
+| Historical and paired feedback `provenance.pipeline_version` | `2.0.0` |
+| Historical and paired feedback prompt component `artifact_id` / `version` | `generation` / `3.0.0`; `generation_g11_confirmed_analytics` / `1.0.0` |
 
 Evidence: accepted backend commit `52b9a55704a9f9219ab262f99f92012093c9d80f`,
 its `src/prebi_g1/analytics_service.py`, `feedback_service.py`, documented
@@ -170,6 +188,67 @@ environment variables, imports or synthetic fixtures. Future additions require
 field-specific authoritative nonconfidential producer/configuration evidence
 or explicit human approval for otherwise unsupported deployment identifiers,
 with updated tests and this inventory.
+
+CR-R01 source-level evidence at accepted backend
+`52b9a55704a9f9219ab262f99f92012093c9d80f`:
+
+- [`analytics_service.py` lines 39–44, 208 and 346–356](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/prebi_g1/analytics_service.py#L39)
+  sets schema `1.0.0`, default model, and records the resolved codebook/prompt.
+  The checked-in
+  [codebook manifest](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/reflection_assessment_feedback/resources/codebooks/manifest.json)
+  registers the source `0.2.0` and operational `0.1.0`; the
+  [analytics adapter](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/reflection_assessment_feedback/analytics_adapter.py#L16)
+  requires schema `1.0.0` and operational `0.1.0` for paired feedback.
+- [`feedback_service.py` lines 47, 85 and 217–249](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/prebi_g1/feedback_service.py#L217)
+  pins the rubric and records the run provenance for both artifact versions;
+  [`generator.py` lines 376–385 and 397–412](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/reflection_assessment_feedback/generator.py#L376)
+  resolves the named prompt components;
+  [`models.py` line 34](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/reflection_assessment_feedback/models.py#L34)
+  defines pipeline `2.0.0`. The
+  [prompt](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/reflection_assessment_feedback/resources/prompts/manifest.json)
+  and [rubric manifests](https://github.com/nguyenhongquy/prebi-g1-backend/blob/52b9a55704a9f9219ab262f99f92012093c9d80f/src/reflection_assessment_feedback/resources/rubrics/manifest.json)
+  register those versions. Historical public feedback producer commit
+  `f79999e` also pins rubric `1.3.0`, emits artifact v1.0 and uses pipeline
+  `2.0.0`. Other manifest resources exist but are not evidence that the public
+  feedback artifact producer used them; they are not added speculatively.
+
+### CR-R01 technical scalar audit
+
+| Surface | Actual contract and eligibility disposition |
+|---|---|
+| Workspace/ResearchSession and FeedbackGeneration schema versions | Workspace/session runtime dispatch and schemas recognize explicit supported versions; feedback validator dispatches v1.0/v1.1. Export emits workspace v1.5.0 and migrated sessions v1.4.0, unchanged. Analytics `source_schema_version` runtime requires `1.0.0`; embedded analytics metadata schema now independently requires exact `1.0.0`. |
+| Analytics codebook, prompt, source model, model | ReflectionAnalytics schema permits strings; `researchContracts.ts` requires semver syntax for embedded schema/codebook and equality of original/reviewed metadata, but syntax is not an authoritative domain. Exact field-specific eligibility registries above apply to both embedded artifacts and the source model. |
+| Feedback rubric, pipeline and prompt components | Feedback schemas constrain identifier syntax, semver and hashes but do not establish known resource values for historical generic objects. Both historical and paired artifacts use the exact producer-backed rubric, pipeline and component ID/version domains above. Paired runtime validation additionally requires exact ordered condition composition. Hashes retain their fixed-length hexadecimal contract, not treated as configurable free text. |
+| Other protocol/questionnaire versions | Paired review requires `m8_paired_feedback_review` / `1.0.0`; questionnaire identities and allowed versions are checked together in `researchContracts.ts` and events by the eligibility boundary. These are closed protocol domains, not configurable model metadata. |
+| Application version | Imports retain their existing contract. Export constructs the constant `0.1.0` in `g11Workspace.ts`; it is not copied from imported application metadata. |
+| Commits, hashes, IDs and references | Source commit is constrained to the frontend's accepted backend schema commit; generation/backend commits and SHA-256 digests have existing fixed-length lowercase hex validation. Session, reflection, bundle and feedback run IDs are schema-constrained UUIDs; segment IDs and references use existing structural and relationship checks; attempt IDs use the existing bounded identifier domain. These identify generated research activity, not configurable resource versions. |
+| Timestamps, enums, numeric values and research content | Existing UTC, enum, relationship and numeric constraints apply. Reflection text, feedback, evaluation comments and edit-history actors are legitimate research content/pseudonyms, not technical registry values. This boundary does not semantically scan or anonymize them. |
+
+Unknown contract-valid technical metadata is preserved by import and storage,
+but blocks both export modes without echoing the value. The original historical
+schema fixture remains unchanged; synthetic exportable variants use recognized
+producer-compatible provenance in memory. This limits backup compatibility and
+does not prove an actual pilot's identifiers are covered.
+
+### CR-R01 correction traceability
+
+| Criterion | Evidence |
+|---|---|
+| FIX-AC01 | Scalar audit and precise backend sources above; model, schema, codebook, rubric, pipeline and prompt component domains reconciled with runtime validators. |
+| FIX-AC02 | `tests/g11Workspace.test.mjs` verifies both accepted codebooks and schema on original/reviewed analytics, unchanged in both modes. |
+| FIX-AC03 | Same tests reject unknown semver and semver suffixes, and unknown historical/paired rubric, pipeline and component metadata; both modes. Paired ordered component values are also constrained by existing runtime validation. |
+| FIX-AC04 | Tests assert value-free field diagnostics, unchanged records and backup metadata after rejection, and preservation of unknown values through restoration. |
+| FIX-AC05 | Before correction, the synthetic regression reproduced missing rejection when a newer revision preceded a conflicting durable revision. Tests now exercise both orders and conflicts between two non-durable lower-revision candidates, plus the applied/supplied boundary. |
+| FIX-AC06 | Tests exercise identical duplicates and different candidate orders, select the latest snapshot, and retain transition rejection. The Chromium IndexedDB test exercises conflict and latest selection. |
+| FIX-AC07 | Sequential regression, build, cross-repository and browser results below. |
+| FIX-AC08 | This correction traceability, scalar inventory and source-level registry evidence. |
+
+Before correction the focused run had 179 passes and two expected failures:
+both the unknown analytics version and hidden equal-revision conflict were
+incorrectly accepted. The initial corrected browser run exposed a synthetic
+historical fixture with non-producer provenance; its in-memory export variant
+was updated to producer-compatible values, while the original schema fixture
+and import/storage compatibility remain unchanged. The rerun passed.
 
 CR-01's synthetic filename/provider-log event probe and CR-04's model
 identifier probes were reproduced against contract-valid data. Both modes
@@ -201,14 +280,14 @@ the runner shares temporary schema directories. Browser: Chromium
 
 | Command | Result |
 |---|---|
-| `npm test` | 530/530 passed |
+| `npm test` | 534/534 passed |
 | `npm run test:wp3` | 11/11 passed |
 | `npm run test:wp4` | 36/36 passed |
-| `npm run test:cr01` | 306/306 passed |
+| `npm run test:cr01` | 310/310 passed |
 | `npm run test:wp6-browser` | 29/29 passed |
 | `npm run test:wp7` | 2/2 passed |
-| `npm run test:wp7-browser` | 23/23 passed |
-| `node tests/run.mjs --letter-configuration` | 179/179 passed |
+| `npm run test:wp7-browser` | 24/24 passed |
+| `node tests/run.mjs --letter-configuration` | 183/183 passed |
 | `PREBI_G1_BACKEND_PATH=../prebi-g1-backend node tests/m7_wp7/run_cross_repo.mjs` | 4/4 passed |
 | `npm run build` | Passed; existing Vite chunk-size warning remains. |
 | `git diff --check` | Passed for implementation changes. |
@@ -218,7 +297,9 @@ Oversized synthetic emergency artifact: **50,272,541 bytes**, downloadable with
 warning. Exact boundary and multibyte cases were tested. These measurements do
 not establish capacity or compatibility for an actual pilot; no pilot data was
 inspected. Escalate an insufficient limit or legitimate ineligible pilot data
-before affected pilot use.
+before affected pilot use. Serialization, validation, canonical comparison and
+Blob creation can temporarily hold multiple copies near the limit; peak memory
+and browser-specific resource limits were not measured.
 
 ## Limitations and retained obligations
 
