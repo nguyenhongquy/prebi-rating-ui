@@ -19,10 +19,12 @@ async function createCommittedGuideFixture(t) {
   await writeFile(join(bookDirectory, 'README.md'), 'committed guide source\n')
   await writeFile(join(bookDirectory, '.gitignore'), '_build/\n')
   await writeFile(join(repositoryDirectory, 'docs', 'design', 'm10-c1-implementation-report.md'), 'committed report\n')
+  await writeFile(join(repositoryDirectory, 'docs', 'design', 'm10-c2a-content-traceability.md'), 'committed traceability\n')
+  await writeFile(join(repositoryDirectory, 'docs', 'design', 'm10-c2a-implementation-report.md'), 'committed report\n')
   execFileSync('git', ['init', '-q'], { cwd: repositoryDirectory })
   execFileSync('git', ['config', 'user.name', 'Guide Test'], { cwd: repositoryDirectory })
   execFileSync('git', ['config', 'user.email', 'guide-test@example.invalid'], { cwd: repositoryDirectory })
-  execFileSync('git', ['add', 'docs/user-guide/README.md', 'docs/user-guide/.gitignore', 'docs/design/m10-c1-implementation-report.md'], {
+  execFileSync('git', ['add', 'docs/user-guide/README.md', 'docs/user-guide/.gitignore', 'docs/design/m10-c1-implementation-report.md', 'docs/design/m10-c2a-content-traceability.md', 'docs/design/m10-c2a-implementation-report.md'], {
     cwd: repositoryDirectory,
   })
   execFileSync('git', ['commit', '-qm', 'test guide source'], { cwd: repositoryDirectory })
@@ -40,7 +42,7 @@ test('missing build output fails explicitly before archive creation', async t =>
     createGuideArchive({
       htmlDirectory,
       archivePath,
-      manifest: { guide_version: '0.1.0-draft' },
+      manifest: { guide_version: '0.2.0-draft' },
     }),
     /Built HTML output is missing or incomplete/,
   )
@@ -59,7 +61,12 @@ test('archive contains built HTML, generated metadata, and German viewing guidan
     htmlDirectory,
     archivePath,
     manifest: {
-      guide_version: '0.1.0-draft',
+      guide_version: '0.2.0-draft',
+      documentation_reference: {
+        frontend_commit: '0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84',
+        status: 'provisional',
+        historical_backend_commit: '52b9a55704a9f9219ab262f99f92012093c9d80f',
+      },
       build_metadata: { documentation_source_commit: 'a'.repeat(40) },
     },
   })
@@ -78,6 +85,7 @@ test('archive contains built HTML, generated metadata, and German viewing guidan
   const manifest = JSON.parse(await readFile(join(extracted, 'release-manifest.json'), 'utf8'))
   const instructions = await readFile(join(extracted, 'ANSEHEN.txt'), 'utf8')
   assert.equal(manifest.build_metadata.documentation_source_commit, 'a'.repeat(40))
+  assert.equal(manifest.documentation_reference.status, 'provisional')
   assert.match(instructions, /python3 -m http\.server 8000 --bind 127\.0\.0\.1/)
 })
 
@@ -127,4 +135,22 @@ test('packaging refuses source changes made during the fresh build', async t => 
     }),
     /uncommitted guide sources/,
   )
+})
+
+test('packaging refuses uncommitted C2a evidence sources', async t => {
+  for (const filename of ['m10-c2a-content-traceability.md', 'm10-c2a-implementation-report.md']) {
+    const { repositoryDirectory, bookDirectory } = await createCommittedGuideFixture(t)
+    await writeFile(join(repositoryDirectory, 'docs', 'design', filename), 'uncommitted evidence\n')
+
+    await assert.rejects(
+      buildCommittedGuideHtml({
+        repositoryDirectory,
+        bookDirectory,
+        runCommand: async () => {
+          throw new Error('build must not run for dirty C2a evidence')
+        },
+      }),
+      /uncommitted guide sources/,
+    )
+  }
 })

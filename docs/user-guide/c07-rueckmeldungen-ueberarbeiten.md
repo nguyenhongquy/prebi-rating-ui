@@ -4,11 +4,9 @@ title: Rückmeldungen prüfen und überarbeiten
 
 # Rückmeldungen prüfen und überarbeiten
 
-:::{warning} Entwurfsstand (C0) – vorläufig abgenommener Quellstand
-Dieses Kapitel beschreibt einen Arbeitsstand, der bislang nur **vorläufig**
-abgenommen ist. Endgültige Bezeichnungen und Bedienelemente der Überarbeitung
-werden erst gegen den freigegebenen Anwendungsstand bestätigt
-(**Kandidatenabhängig**).
+:::{warning} Entwurfsstand (C2a)
+Dieses Kapitel beschreibt den provisionalen Frontend-Snapshot. Die
+Anwendungskompatibilität und Dokumentationsabnahme sind nicht qualifiziert.
 :::
 
 Nach der Auswahl eines Kandidaten (siehe

@@ -4,10 +4,10 @@ title: Datenschutz und häufige Fragen
 
 # Datenschutz und häufige Fragen
 
-:::{warning} Entwurfsstand (C0)
-Dieses Kapitel ist ein Entwurf. Noch offene betriebliche und
-datenschutzbezogene Festlegungen werden erst mit dem freigegebenen
-Anwendungsstand ergänzt (**Kandidatenabhängig**).
+:::{warning} Entwurfsstand (C2a)
+Dieses Kapitel beschreibt den provisionalen Frontend-Snapshot. Die
+betrieblichen und datenschutzbezogenen Bedingungen externer Dienste sind
+nicht durch diese Anleitung qualifiziert.
 :::
 
 ## Wo liegen die Daten?
@@ -15,8 +15,10 @@ Anwendungsstand ergänzt (**Kandidatenabhängig**).
 - Alle Arbeitsstände (vorbereitete Reflexionen, Analysen, Bewertungen,
   Rückmeldungen, Freigaben) werden **lokal in Ihrem Browser** auf Ihrem Gerät
   gespeichert.
-- Es gibt **keine Anmeldung, keine Serverablage und keine
-  Cloud-Synchronisierung**. Sicherungen erstellen Sie selbst als Datei
+- Es gibt für den Arbeitsbereich **keine Anmeldung oder
+  Cloud-Synchronisierung**. Das sagt nichts über die Aufbewahrung von
+  Inhalten aus, die nach Zustimmung an externe Dienste übermittelt werden.
+  Sicherungen erstellen Sie selbst als Datei
   (siehe
   [Forschungsdaten sichern und wiederherstellen](c10-forschungsdaten-sichern.md)).
 - Auf gemeinsam genutzten Geräten sind Browserdaten nicht privat. Verwenden
@@ -75,14 +77,15 @@ Dateien auf. Ohne sie können Rückmeldungen später nicht mehr den
 Studierenden zugeordnet werden; mit ihr zusammen wären Sicherungen
 re-identifizierbar.
 
-## Was erhalten Studierende?
+## Weitergabe an Studierende
 
-Studierendengerichtete Briefe enthalten nur die freigegebene Rückmeldung und
-– bei erweiterten Freigaben – den bestätigten Reflexionstext mit
-Belegstellen. **Nicht enthalten** sind Bewertungszahlen, interne
-Forschungsangaben und Angaben zur Herkunft der Rückmeldung (siehe
-[Rückmeldungen exportieren](c09-rueckmeldungen-exportieren.md)). Die
-Weitergabe erfolgt ausschließlich manuell durch Sie.
+Ein Studierendenexport ist im referenzierten Stand nicht verfügbar. Für einen
+künftigen, genehmigten Briefexport gelten die in
+[Rückmeldungen exportieren](c09-rueckmeldungen-exportieren.md) beschriebenen
+Grenzen: keine Bewertungszahlen, internen Forschungsangaben oder Angaben zur
+Herkunft der Rückmeldung; die Weitergabe wäre manuell durch Sie. Die dort
+wiedergegebene studentenseitige Offenlegung ist eine genehmigte Anforderung,
+kein Nachweis, dass sie bereits in einem Brief erscheint.
 
 ## Häufige Fragen
 

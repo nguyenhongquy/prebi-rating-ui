@@ -9,7 +9,7 @@ import { chromium } from 'playwright'
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))
 const bookDirectory = resolve(scriptDirectory, '..')
-const defaultArchive = resolve(bookDirectory, 'dist/prebi-user-guide-0.1.0-draft.zip')
+const defaultArchive = resolve(bookDirectory, 'dist/prebi-user-guide-0.2.0-draft.zip')
 const archivePath = resolve(process.argv[2] || defaultArchive)
 const pageFiles = [
   'index.html',
@@ -27,6 +27,20 @@ const pageFiles = [
   'c12-datenschutz/index.html',
   'lecturer-demo/index.html',
   'myst.search.json',
+]
+const chapterLinks = [
+  ['Anwendung starten', 'c01-anwendung-starten', 'Anwendung starten'],
+  ['Reflexionen vorbereiten', 'c02-reflexionen-vorbereiten', 'Reflexionen vorbereiten'],
+  ['Reflexionsanalysen erstellen', 'c03-reflexionsanalysen-erstellen', 'Reflexionsanalysen erstellen'],
+  ['Analysen prüfen und bestätigen', 'c04-analysen-pruefen', 'Analysen prüfen und bestätigen'],
+  ['Rückmeldungen generieren', 'c05-rueckmeldungen-generieren', 'Rückmeldungen generieren'],
+  ['Rückmeldungen vergleichen', 'c06-rueckmeldungen-vergleichen', 'Rückmeldungen vergleichen'],
+  ['Rückmeldungen prüfen und überarbeiten', 'c07-rueckmeldungen-ueberarbeiten', 'Rückmeldungen prüfen und überarbeiten'],
+  ['Rückmeldungen freigeben oder ablehnen', 'c08-rueckmeldungen-freigeben', 'Rückmeldungen freigeben oder ablehnen'],
+  ['Rückmeldungen exportieren', 'c09-rueckmeldungen-exportieren', 'Rückmeldungen exportieren'],
+  ['Forschungsdaten sichern und wiederherstellen', 'c10-forschungsdaten-sichern', 'Forschungsdaten sichern und wiederherstellen'],
+  ['Arbeit unterbrechen und fortsetzen', 'c11-arbeit-fortsetzen', 'Arbeit unterbrechen und fortsetzen'],
+  ['Datenschutz und häufige Fragen', 'c12-datenschutz', 'Datenschutz und häufige Fragen'],
 ]
 const contentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
@@ -146,8 +160,13 @@ async function verify() {
     for (const pageFile of pageFiles) await access(join(archiveRoot, pageFile))
 
     const manifest = JSON.parse(await readFile(join(temporaryDirectory, 'release-manifest.json'), 'utf8'))
-    assert.equal(manifest.guide_version, '0.1.0-draft')
+    assert.equal(manifest.guide_version, '0.2.0-draft')
     assert.equal(manifest.release_status, 'draft')
+    assert.deepEqual(manifest.documentation_reference, {
+      frontend_commit: '0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84',
+      status: 'provisional',
+      historical_backend_commit: '52b9a55704a9f9219ab262f99f92012093c9d80f',
+    })
     assert.deepEqual(manifest.application_compatibility, {
       status: 'not_qualified',
       frontend_commit: null,
@@ -191,9 +210,42 @@ async function verify() {
     assert.equal(response.status(), 200)
     await page.getByRole('heading', { name: 'PReBi-Benutzerhandbuch' }).waitFor()
 
-    await page.getByRole('link', { name: 'Anwendung starten' }).first().click()
-    await page.waitForURL(/\/c01-anwendung-starten\/?$/)
-    await page.getByRole('heading', { name: /Anwendung starten/ }).waitFor()
+    const internalTargets = new Map()
+    for (const [label, slug, heading] of chapterLinks) {
+      await page.goto(`${localServer.origin}/`, { waitUntil: 'networkidle' })
+      await page.getByRole('link', { name: label, exact: true }).first().click()
+      await page.waitForURL(new RegExp(`/${slug}/?$`))
+      await page.getByRole('heading', { name: heading, exact: true }).first().waitFor()
+      const desktopDimensions = await page.evaluate(() => ({
+        clientWidth: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      }))
+      assert.ok(
+        desktopDimensions.scrollWidth <= desktopDimensions.clientWidth + 1,
+        `Unexpected desktop horizontal overflow at ${slug}: ${desktopDimensions.scrollWidth}px > ${desktopDimensions.clientWidth}px`,
+      )
+    }
+
+    for (const pageFile of pageFiles.filter(file => file.endsWith('/index.html') || file === 'index.html')) {
+      const pathname = pageFile === 'index.html' ? '/' : `/${pageFile.replace(/\/index\.html$/, '/')}`
+      await page.goto(`${localServer.origin}${pathname}`, { waitUntil: 'networkidle' })
+      const hrefs = await page.locator('a[href]').evaluateAll(links => links.map(link => link.href))
+      for (const href of hrefs) {
+        const target = new URL(href)
+        if (target.origin !== localServer.origin) continue
+        assert.ok(await staticFileExists(archiveRoot, target.pathname), `Missing internal link target: ${href}`)
+        if (target.hash) {
+          const targets = internalTargets.get(target.pathname) || new Set()
+          targets.add(decodeURIComponent(target.hash.slice(1)))
+          internalTargets.set(target.pathname, targets)
+        }
+      }
+    }
+    for (const [pathname, hashes] of internalTargets) {
+      await page.goto(`${localServer.origin}${pathname}`, { waitUntil: 'networkidle' })
+      const ids = await page.locator('[id]').evaluateAll(elements => elements.map(element => element.id))
+      for (const hash of hashes) assert.ok(ids.includes(hash), `Missing internal anchor #${hash} in ${pathname}`)
+    }
 
     await page.keyboard.press('Meta+k')
     const searchInput = page.locator(
@@ -209,6 +261,48 @@ async function verify() {
     await page.waitForURL(/\/c02-reflexionen-vorbereiten(?:\/|#|$)/)
     await page.getByRole('heading', { name: /Reflexionen vorbereiten/ }).waitFor()
 
+    await page.keyboard.press('Meta+k')
+    await searchInput.fill('Arbeitsstand exportieren')
+    const backupResult = page.locator('[role="dialog"] a[href*="c10-forschungsdaten-sichern"]').first()
+    await backupResult.waitFor({ state: 'visible', timeout: 10000 })
+    await backupResult.click()
+    await page.waitForURL(/\/c10-forschungsdaten-sichern(?:\/|#|$)/)
+    await page.getByRole('heading', { name: /Forschungsdaten sichern/ }).waitFor()
+
+    for (const pathname of [
+      '/',
+      '/c02-reflexionen-vorbereiten/',
+      '/c09-rueckmeldungen-exportieren/',
+      '/c10-forschungsdaten-sichern/',
+      '/c12-datenschutz/',
+    ]) {
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.goto(`${localServer.origin}${pathname}`, { waitUntil: 'networkidle' })
+      const dimensions = await page.evaluate(() => ({
+        viewportWidth: window.innerWidth,
+        contentClientWidth: document.querySelector('.myst-fm-block')?.clientWidth,
+        contentScrollWidth: document.querySelector('.myst-fm-block')?.scrollWidth,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        outsideElements: [...document.querySelectorAll('body *')]
+          .filter(element => element.getBoundingClientRect().right > window.innerWidth + 1)
+          .map(element => ({
+            isNextChapterLink: Boolean(element.closest('.myst-footer-link-next')),
+            right: element.getBoundingClientRect().right,
+          })),
+      }))
+      assert.ok(
+        dimensions.contentClientWidth !== undefined
+          && dimensions.contentScrollWidth <= dimensions.contentClientWidth + 1,
+        `Main article overflows at ${pathname}: ${dimensions.contentScrollWidth}px > ${dimensions.contentClientWidth}px`,
+      )
+      assert.ok(
+        dimensions.documentScrollWidth <= dimensions.viewportWidth + 16
+          && dimensions.outsideElements.every(element => element.isNextChapterLink),
+        `Unexpected narrow-screen overflow at ${pathname}: ${JSON.stringify(dimensions)}`,
+      )
+    }
+    await page.setViewportSize({ width: 1280, height: 900 })
+
     await page.goto(`${localServer.origin}/lecturer-demo`, { waitUntil: 'networkidle' })
     await page.getByRole('heading', { name: /Synthetischen Dozierenden-Workflow durchlaufen/ }).waitFor()
     const images = page.locator('img')
@@ -221,7 +315,7 @@ async function verify() {
     assert.deepEqual(blockedLocalRequests, [])
     assert.deepEqual(blockedWebSockets, [])
     assert.deepEqual(pageErrors, [])
-    console.log(`Verified extracted archive via ${localServer.origin}: navigation, search, and ${await images.count()} images passed.`)
+    console.log(`Verified extracted archive via ${localServer.origin}: 12 chapter routes, internal links, search, desktop/narrow-screen layout, and ${await images.count()} images passed.`)
     console.log(`Blocked external viewing-time origins: ${[...externalOrigins].sort().join(', ') || '(none)'}`)
   } finally {
     try {

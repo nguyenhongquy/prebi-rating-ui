@@ -4,15 +4,19 @@ title: PReBi-Benutzerhandbuch
 
 # PReBi-Benutzerhandbuch
 
-Dieses Handbuch enthält einen Entwurf der G1.1-Anleitung für Dozierende und
-einen davon getrennten Wegweiser zur synthetischen Legacy-Demo.
+Dieses Handbuch enthält den deutschen Entwurf 0.2.0-draft der
+G1.1-Anleitung für Dozierende und einen davon getrennten Wegweiser zur
+synthetischen Legacy-Demo.
 
-:::{warning} Entwurfsstand (C0)
-Die G1.1-Kapitel sind ein Entwurf. Sie wurden noch nicht gegen den
-endgültigen, freigegebenen Anwendungsstand geprüft und sind nicht als
-Freigabe- oder Abnahmedokumentation zu verstehen. Mit **Kandidatenabhängig**
-markierte Inhalte werden erst in einem späteren Schritt ergänzt oder
-bestätigt.
+:::{warning} Entwurfsstand (C2a)
+Die Anleitung wurde gegen den vorläufigen Frontend-Snapshot
+`0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84` geprüft. Dieser Referenzstand ist
+nicht mit einem integrierten, qualifizierten Frontend-/Backend-Kandidaten
+gleichzusetzen. Die Anwendungskompatibilität ist nicht qualifiziert; die
+Dokumentationsabnahme steht aus. Die Kapitel 01–12 sind Arbeitsanweisungen
+für diesen Entwicklungsstand, keine Freigabe- oder
+Abnahmedokumentation. Nicht verfügbare Funktionen sind ausdrücklich als
+nicht verfügbar gekennzeichnet.
 :::
 
 ## G1.1-Anleitung (Entwurf)
@@ -31,8 +35,8 @@ bestätigt.
 12. [Datenschutz und häufige Fragen](c12-datenschutz.md)
 
 Nutzen Sie die Kapitel über die Navigation oder die Suche.
-Kandidatenabhängig markierte Inhalte sind Hinweise zum Entwurfsstand und
-keine verbindlichen Anwendungsschritte.
+Hinweise zu provisionalen oder noch nicht qualifizierten Inhalten sind keine
+Aussage über einen späteren Anwendungsstand.
 
 ## Legacy-Demo (keine G1.1-Anleitung)
 

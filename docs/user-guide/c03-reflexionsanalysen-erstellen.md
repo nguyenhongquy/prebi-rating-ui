@@ -4,11 +4,9 @@ title: Reflexionsanalysen erstellen
 
 # Reflexionsanalysen erstellen
 
-:::{warning} Entwurfsstand (C0)
-Dieses Kapitel ist ein Entwurf. Die beschriebenen Abläufe sind durch den
-geprüften Quellstand belegt; endgültige Bezeichnungen einzelner Bedienelemente
-werden erst gegen den freigegebenen Anwendungsstand bestätigt
-(**Kandidatenabhängig**).
+:::{warning} Entwurfsstand (C2a)
+Dieses Kapitel beschreibt den provisionalen Frontend-Snapshot. Die
+Anwendungskompatibilität und Dokumentationsabnahme sind nicht qualifiziert.
 :::
 
 Im Analyse-Arbeitsbereich lassen Sie vorbereitete Reflexionen durch den

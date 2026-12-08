@@ -4,10 +4,9 @@ title: Rückmeldungen vergleichen
 
 # Rückmeldungen vergleichen
 
-:::{warning} Entwurfsstand (C0) – vorläufig abgenommener Quellstand
-Dieses Kapitel beschreibt einen Arbeitsstand, der bislang nur **vorläufig**
-abgenommen ist. Die endgültige Darstellung wird erst gegen den freigegebenen
-Anwendungsstand bestätigt (**Kandidatenabhängig**).
+:::{warning} Entwurfsstand (C2a)
+Dieses Kapitel beschreibt den provisionalen Frontend-Snapshot. Die
+Anwendungskompatibilität und Dokumentationsabnahme sind nicht qualifiziert.
 :::
 
 Liegen für eine Reflexion beide Rückmeldungen vor, vergleichen Sie sie in
