@@ -192,6 +192,122 @@ test('WP7 tied paired evaluation preserves candidate B selection and original re
     assert.equal(selected.feedback.review.selection.condition, 'G1.1')
     assert.equal(selected.feedback.review.selected_review.baseline_reference, undefined)
     assert.deepEqual(selected.feedback.conditions, seed.feedback.conditions)
+    const originalFeedback = selected.feedback.conditions['G1.1'].original.output.feedback
+    await page.getByRole('button', { name: 'Ausgangsbewertung ausdrücklich überspringen' }).click()
+    await page.getByRole('tab', { name: 'Qualitative Rückmeldung' }).waitFor()
+    const strength = page.getByLabel('Stärken 1')
+    await strength.fill('Temporäre Änderung vor dem Zurücksetzen.')
+    await strength.blur()
+    await page.waitForFunction(async id => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prebi-local-sessions', 1)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const saved = await new Promise((resolve, reject) => {
+        const request = db.transaction('sessions').objectStore('sessions').get(`g1.1::session::${id}`)
+        request.onsuccess = () => resolve(request.result?.value)
+        request.onerror = () => reject(request.error)
+      })
+      db.close()
+      return saved.feedback.review.selected_review.draft.feedback.strengths[0].message
+        === 'Temporäre Änderung vor dem Zurücksetzen.'
+    }, seed.session_id)
+    await page.locator('.g11-save-status').getByText('Lokal gespeichert', { exact: true }).waitFor()
+    const writesBeforeReset = await page.evaluate(() => window.__wp7CommittedSessionWrites)
+    await page.getByRole('button', { name: 'Qualitative Rückmeldung auf Original zurücksetzen' }).click()
+    await page.waitForFunction(() => window.__wp7LastResetCandidate !== undefined)
+    const resetCandidate = await page.evaluate(() => window.__wp7LastResetCandidate)
+    assert.deepEqual(resetCandidate.feedback.review.selected_review.draft.feedback, originalFeedback)
+    await page.waitForFunction(expected => window.__wp7CommittedSessionWrites > expected, writesBeforeReset)
+    await page.locator('.g11-save-status').getByText('Lokal gespeichert', { exact: true }).waitFor()
+    const reset = await readDurableSession(page, seed.session_id)
+    assert.deepEqual(reset.feedback.review.selected_review.draft.feedback, originalFeedback)
+  } finally { await ui.close() }
+})
+
+test('WP7 preference A may select and revise B before approval', async () => {
+  const ui = await harness.openWorkspace(workspace)
+  const { page } = ui
+  const seed = workspace.sessions[1]
+  try {
+    await clickReviews(page, 'R002')
+    await enterReviewWorkbench(page)
+    const submit = page.getByRole('button', { name: 'Vergleichsbewertung dauerhaft einreichen' })
+    assert.equal(await submit.isDisabled(), true)
+    await page.getByLabel('Freigabebereitschaft').nth(1).selectOption('ready')
+    await page.getByLabel('Kandidat A', { exact: true }).check()
+    await submit.click()
+    await page.getByRole('button', { name: 'Kandidat B auswählen' }).waitFor()
+    await page.getByRole('button', { name: 'Kandidat B auswählen' }).click()
+    await page.getByRole('heading', { name: 'Ausgangsbewertung der ausgewählten Originalfassung' }).waitFor()
+    await page.getByRole('button', { name: 'Ausgangsbewertung ausdrücklich überspringen' }).click()
+    await page.getByRole('tab', { name: 'Qualitative Rückmeldung' }).waitFor()
+    const strength = page.getByLabel('Stärken 1')
+    await strength.fill('Überarbeitete Rückmeldung für den ausgewählten Kandidaten B.')
+    await strength.blur()
+    await page.waitForFunction(async id => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prebi-local-sessions', 1)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const saved = await new Promise((resolve, reject) => {
+        const request = db.transaction('sessions').objectStore('sessions').get(`g1.1::session::${id}`)
+        request.onsuccess = () => resolve(request.result?.value)
+        request.onerror = () => reject(request.error)
+      })
+      db.close()
+      return saved.feedback.review.selected_review.draft.feedback.strengths[0].message
+        === 'Überarbeitete Rückmeldung für den ausgewählten Kandidaten B.'
+    }, seed.session_id)
+    await page.getByRole('tab', { name: 'Vorschau und Abschluss' }).click()
+    await page.getByRole('button', { name: 'Fragebogen ausdrücklich überspringen' }).click()
+    const groups = page.locator('.feedback-review-editor fieldset')
+    await groups.filter({ has: page.locator('input[name="outcome-assessment"]') })
+      .getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await groups.filter({ has: page.locator('input[name="outcome-feedback"]') })
+      .getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await page.getByRole('button', { name: 'Exakte Vorschau laden' }).click()
+    await page.locator('.feedback-review-preview').getByText(
+      'Überarbeitete Rückmeldung für den ausgewählten Kandidaten B.',
+      { exact: true },
+    ).waitFor()
+    await page.getByRole('button', { name: 'Annotierte Rückmeldung freigeben' }).click()
+    await page.getByRole('heading', { name: 'Rückmeldung freigegeben' }).waitFor()
+    const approved = await readDurableSession(page, seed.session_id)
+    assert.equal(approved.feedback.review.paired_evaluation.preference, 'A')
+    assert.equal(approved.feedback.review.selection.label, 'B')
+    assert.equal(approved.stage, 'approved')
+  } finally { await ui.close() }
+})
+
+test('WP7 historical final evaluation is re-resolved for the current revision before approval', async () => {
+  const ui = await harness.openWorkspace(workspace)
+  const { page } = ui
+  const seed = workspace.sessions[5]
+  try {
+    const historicalRevision = seed.evaluations.find(item => item.questionnaire_id === 'feedback_final').artifact.revision
+    await clickReviews(page, 'R006')
+    await enterReviewWorkbench(page)
+    await page.getByRole('tab', { name: 'Vorschau und Abschluss' }).click()
+    await page.getByRole('button', { name: 'Fragebogen ausdrücklich überspringen' }).click()
+    const groups = page.locator('.feedback-review-editor fieldset')
+    await groups.filter({ has: page.locator('input[name="outcome-assessment"]') })
+      .getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await groups.filter({ has: page.locator('input[name="outcome-feedback"]') })
+      .getByLabel('Ich stimme der aktuellen Fassung zu.').click()
+    await page.getByRole('button', { name: 'Exakte Vorschau laden' }).click()
+    await page.locator('.feedback-review-preview').waitFor()
+    await page.getByRole('button', { name: 'Annotierte Rückmeldung freigeben' }).click()
+    await page.getByRole('heading', { name: 'Rückmeldung freigegeben' }).waitFor()
+    const approved = await readDurableSession(page, seed.session_id)
+    const latestRevision = approved.feedback.review.selected_review.revisions.at(-1).revision
+    const resolvedEvaluation = approved.evaluations.find(item => item.questionnaire_id === 'feedback_final'
+      && item.artifact.revision === latestRevision)
+    assert.ok(historicalRevision < latestRevision)
+    assert.ok(resolvedEvaluation)
+    assert.equal(approved.feedback.review.selected_review.decision.artifact.revision, latestRevision)
   } finally { await ui.close() }
 })
 
@@ -233,6 +349,25 @@ test('WP7 restored approved terminal is read-only and retains exact historical d
     assert.equal(before.stage, 'approved')
     const after = await readDurableSession(page, seed.session_id)
     assert.deepEqual(after, before)
+  } finally { await ui.close() }
+})
+
+test('WP7 incomplete historical pair remains exportable but cannot enter modern review', async () => {
+  const ui = await harness.openWorkspace(workspace)
+  const { page } = ui
+  const seed = workspace.sessions[9]
+  try {
+    await page.getByRole('button', { name: 'Reflexion R010 öffnen' }).click()
+    await page.locator('.g11-selected-reflection').getByRole('heading', { name: 'R010' }).waitFor()
+    const task = page.getByRole('button', { name: 'Rückmeldungen', exact: true })
+    if (await task.getAttribute('aria-pressed') !== 'true') await task.click()
+    await page.getByRole('heading', { name: 'Rückmeldungen generieren' }).waitFor()
+    assert.equal(await page.locator('.feedback-review-workbench').count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Vergleich und Prüfung öffnen' }).count(), 0)
+    const incomplete = await readDurableSession(page, seed.session_id)
+    assert.equal(incomplete.feedback.review, undefined)
+    assert.equal(incomplete.feedback.conditions['G1.1'].request.state, 'failed')
+    assert.deepEqual(incomplete, seed)
   } finally { await ui.close() }
 })
 

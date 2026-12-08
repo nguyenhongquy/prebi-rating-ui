@@ -21,7 +21,7 @@
 | R009 | Migrated historical feedback-only approval. |
 | R010 | Incomplete pair with one successful and one failed generation record. |
 
-Run `npm run test:wp7-browser` for the actual-interface walkthrough. It imports the synthetic workspace through the UI, performs R001's progression and durable failure/retry checkpoints, reloads R005, exercises R003 tie/candidate-B selection and R004 rejection, checks the consent-gated approved R007 projection, downloads an export and restores it in a fresh browser context, injects a failed workspace replacement and retries, transfers real same-origin Web Lock ownership, imports a valid bundle, and exercises keyboard focus/evidence navigation at a 390px viewport. `npm run test:wp7` validates the fixture and historical/projection contracts. The workspace is generated programmatically rather than stored as a potentially stale JSON snapshot.
+Run `npm run test:wp7-browser` for the actual-interface walkthrough. It imports the synthetic workspace through the UI, performs R001's progression and durable failure/retry checkpoints, reloads R005, exercises R002 preference-A/select-B/revise/approve, R003 tie/select/revise/reset, R004 rejection and R006 questionnaire re-resolution, checks the consent-gated approved R007 projection, downloads an export and restores it in a fresh browser context, injects a failed workspace replacement and retries, transfers real same-origin Web Lock ownership, imports a valid bundle, and exercises keyboard focus/evidence navigation at a 390px viewport. `npm run test:wp7` validates the fixture and historical/projection contracts. The workspace is generated programmatically rather than stored as a potentially stale JSON snapshot.
 
 ## Implemented corrections
 
@@ -42,7 +42,7 @@ No new dependency, production test hook, schema change, persistence architecture
 | `npm run test:cr01` | **279 passed, 0 failed** |
 | `npm run test:wp6-browser` | **28 passed, 0 failed** |
 | `npm run test:wp7` | **1 passed, 0 failed** |
-| `npm run test:wp7-browser` | **11 passed, 0 failed** |
+| `npm run test:wp7-browser` | **14 passed, 0 failed** |
 | `npm run build` | Passed; TypeScript check and Vite 8.3.2 production build. Existing chunk-size warning remains. |
 | `git diff --check` | Passed |
 
@@ -52,7 +52,7 @@ Runtime: Node `v26.13.1`, Playwright `1.65.1` with the repository's existing ins
 
 | Requirement | Evidence and status |
 |---|---|
-| R01 / AC01 — integrated trajectories | **Partial.** Actual R001 UI covers assignment, paired evaluation, selection, baseline, final outcomes and approval; R003 covers tie with candidate B selection; R004 covers skip and rejection. R002–R010 provide validated mixed-state cases. The full seven-trajectory set (including reset, blank-feedback rejection, all revision/re-resolution permutations and interrupted-request boundaries) is not all executed as real browser journeys. |
+| R01 / AC01 — integrated trajectories | **Partial.** Actual R001 UI covers assignment, paired evaluation, selection, baseline, final outcomes and approval; R002 covers preference A/select B/revise/approve; R003 covers tie/select/revise/reset; R004 covers baseline/final skip and rejection; R006 covers historical questionnaire re-resolution. R005–R010 provide reload, terminal and migration cases; R010's incomplete pair is verified in the UI as ineligible for modern review. The T04 blank-feedback rejection and explicit paired-skip path, T06 interrupted-request-before/after-selection journey, and T07 UI blocking of incomparable/historical single-generation pairs remain incomplete. |
 | R02 / AC02 — exact artifacts, revisions and disclosure | R001 preview/approval is tied to the durable selected checkpoint; R005 reload preserves the durable draft and baseline reference; R006 fixture covers stale questionnaire revision history. Domain, WP3, WP4 and WP6 regressions pass. |
 | R03 / AC02 — disclosure guards and accessible content | R001 injected failures block premature transition/disclosure; the R007 approved view preserves both labels and exact segment text. Full matrix of DOM/ARIA disclosure permutations is not established by this WP7 suite. |
 | R04 / AC03 — immutable originals and locked analytics | R001 compares original paired artifacts and analytics before/after actual review and approval. |
@@ -64,7 +64,7 @@ Runtime: Node `v26.13.1`, Playwright `1.65.1` with the repository's existing ins
 | R11 — complete bundle import | Actual valid bundle file import succeeds and pre-existing review records remain unchanged. |
 | R12–R13 / AC07–AC08 — workspace restore and atomicity | Actual v1.4.0 mixed-state restore; injected `put` failure leaves the prior workspace unchanged; a subsequent restore is confirmed by a committed-write count and the R101 session. |
 | R14 / AC09 — export and fresh-context recovery | Actual approval export is downloaded, parsed and restored into a separate browser context; the durable approved session and decision artifact compare exactly. |
-| R15 / AC10 — historical compatibility | R009 migration to feedback-only scope is asserted by domain tests and is present in the mixed-state workspace; historical content is not reinterpreted as annotated reflection. |
+| R15 / AC10 — historical compatibility | R009 migration to feedback-only scope is asserted by domain tests and is present in the mixed-state workspace; historical content is not reinterpreted as annotated reflection. R010's incomplete pair remains exportable and cannot enter modern review through the UI. |
 | R16 / AC11 — exact preview and two-label projection | Actual R001 preview and approval are exported/restored; R007 rendering and projection retain both `SW` and `UA` and the exact reflection text. R003 also exercises a tie and candidate B. |
 | R17 / AC12 — keyboard/accessibility | Browser test verifies focus, Tab navigation and evidence-reference focus destination. Existing WP6 browser checks exercise keyboard editing and finalization. This is not a comprehensive WCAG audit. |
 | R18 / AC12 — responsive UI | Browser verifies no horizontal overflow and a usable focus target at 390px. Broader viewport/device coverage remains for Gate B review. |
@@ -72,7 +72,7 @@ Runtime: Node `v26.13.1`, Playwright `1.65.1` with the repository's existing ins
 | R20 — bounded corrections | Only the demonstrated confirmation-message and consent-gated terminal-loading defects were changed. |
 | R21 / AC15 — traceability | This table maps all R01–R25; inherited requirements and human-only criteria are identified separately rather than claimed as passed. |
 | R22 / AC14 — regressions | Full, targeted WP3/WP4/CR-01/WP6-browser and WP7-browser, build and diff checks are reported separately. |
-| R23 / AC15 — examples and walkthrough | The v1.4.0 synthetic builder and nine actual browser journeys are reusable. A manually conducted lecturer walkthrough remains a Gate B activity. |
+| R23 / AC15 — examples and walkthrough | The v1.4.0 synthetic builder and fourteen actual browser journeys are reusable. A manually conducted lecturer walkthrough remains a Gate B activity. |
 | R24 / AC15 — reproducibility | Commands, baseline, fixture version, test counts and known boundaries are recorded here. Exact candidate commit and runtime versions are added after local commit/final checks. |
 | R25 — research semantics | Fixtures retain distinct paired evaluation, selection, baseline, informed review, revision, final outcome and terminal decision states; existing domain tests enforce transition contracts. |
 

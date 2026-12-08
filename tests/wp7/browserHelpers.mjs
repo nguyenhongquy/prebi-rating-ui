@@ -38,6 +38,10 @@ export async function startWp7BrowserHarness(browser) {
             this.transaction.addEventListener('complete', () => { window.__wp7CommittedSessionWrites++ }, { once: true })
           }
           const fault = window.__wp7Fault
+          const revisions = value?.feedback?.review?.selected_review?.revisions
+          if (isSession && revisions?.at(-1)?.trigger === 'component_reset') {
+            window.__wp7LastResetCandidate = structuredClone(value)
+          }
           const shouldFail = fault === 'assigned' && value?.feedback?.review?.protocol_id === 'm8_paired_feedback_review'
             && !value.feedback.review.paired_evaluation
             || fault === 'paired-submitted' && value?.feedback?.review?.paired_evaluation?.status === 'submitted'
