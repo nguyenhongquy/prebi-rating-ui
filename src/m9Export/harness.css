@@ -94,3 +94,69 @@ body {
 .error {
   color: #9b1c1c;
 }
+
+.m9-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 16px 0;
+}
+
+.m9-tabs button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #002d20;
+  border-radius: 4px;
+  background: #fff;
+  color: #002d20;
+  font: inherit;
+}
+
+.m9-tabs button[aria-pressed='true'] {
+  background: #002d20;
+  color: #fff;
+}
+
+.m9-batch {
+  max-width: 760px;
+}
+
+.m9-batch h2 {
+  margin: 8px 0 0;
+  color: #002d20;
+  font-size: 19px;
+}
+
+.batch-controls {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #c5cec8;
+  border-radius: 6px;
+}
+
+.batch-selection {
+  display: grid;
+  max-height: 240px;
+  gap: 8px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #c5cec8;
+}
+
+.batch-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400 !important;
+}
+
+.batch-progress-list {
+  display: grid;
+  max-height: 260px;
+  gap: 6px;
+  overflow: auto;
+  padding-left: 22px;
+  line-height: 1.45;
+}
