@@ -1,0 +1,25 @@
+Stage A evidence copied before A.1 experiments; the matching original files remain untouched.
+Source and fixtures: wp5-stage-a-browser.mjs and wp5-stage-a-browser-module.mjs;
+  wp5-stage-a-probe.mjs; wp5-stage-a-whitespace.mjs.
+Prior browser command:
+  node <session>/files/wp5-stage-a-browser.mjs
+Prior result: Chromium 159.0.8154.6, React-PDF 4.9.2, 4-page PDF,
+  S1/S2 distinct on page 1; S3 start on page 2; S4 page 4;
+  four named links; S3 context on continuations; 720 synthetic words.
+  PDF.js reported source lines with 4, 0 and 1 leading spaces starting
+  at the same x=48, and a tab immediately before TAB with zero advance.
+Prior file hashes:
+  navigation PDF 4b6511f94f9098b6a06be57e9400ff113789ac2cd0fd331caf9449f2a8deae5a
+  whitespace PDF b0260bae86ce0199de8d8dbfb310f4c8ae9341ac1962bf2b80cff614383282a3
+Prior Node command:
+  node <session>/files/wp5-stage-a-whitespace.mjs
+  Default Text loses leading indentation; uniform textIndent moves all
+  paragraphs equally, not their distinct original indentation.
+Prior audit commands: npm audit --omit=dev --json (baseline);
+  npm --prefix <feasibility-worktree> audit --omit=dev --json (candidate).
+Both reported one moderate advisory on fast-uri@3.1.8 via ajv@8.20.0.
+Advisories: GHSA-w74x-v6f9-j3xg, GHSA-xhq7-xmqj-769h,
+  GHSA-wjr9-j795-jxcr, GHSA-333x-w4r6-6crp.
+The transcripts were observed in the prior conversation; separate raw command
+logs for those runs were not retained. The copied scripts and PDFs are the
+original local evidence, not reconstructions.

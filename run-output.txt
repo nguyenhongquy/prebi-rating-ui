@@ -1,0 +1,77 @@
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+{
+  "browser": "159.0.8154.6",
+  "pdfjs": "6.5.438",
+  "navigation": {
+    "bytes": 13681,
+    "pages": 4,
+    "destinations": {
+      "S1": {
+        "page": 1,
+        "x": 48,
+        "y": 777.690018
+      },
+      "S2": {
+        "page": 1,
+        "x": 48,
+        "y": 745.290016
+      },
+      "S3": {
+        "page": 2,
+        "x": 48,
+        "y": 793.890015
+      },
+      "S4": {
+        "page": 4,
+        "x": 48,
+        "y": 567.090027
+      }
+    },
+    "links": [
+      "S1",
+      "S2",
+      "S3",
+      "S4"
+    ],
+    "words": 720
+  },
+  "adaptedNavigation": {
+    "bytes": 14012,
+    "pages": 4,
+    "destinations": {
+      "S1": {
+        "page": 1,
+        "x": 48,
+        "y": 777.690018
+      },
+      "S2": {
+        "page": 1,
+        "x": 48,
+        "y": 745.290016
+      },
+      "S3": {
+        "page": 2,
+        "x": 48,
+        "y": 793.890015
+      },
+      "S4": {
+        "page": 4,
+        "x": 48,
+        "y": 534.690002
+      }
+    },
+    "links": [
+      "S1",
+      "S2",
+      "S3",
+      "S4"
+    ],
+    "words": 720
+  },
+  "whitespace": {
+    "bytes": 20308,
+    "pages": 13
+  },
+  "externalRequests": []
+}

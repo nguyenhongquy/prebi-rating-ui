@@ -1,0 +1,4863 @@
+{
+  "browser": "159.0.8154.6",
+  "pdfjs": "6.5.438",
+  "navigation": {
+    "bytes": 13681,
+    "pages": 4,
+    "destinations": {
+      "S1": {
+        "page": 1,
+        "x": 48,
+        "y": 777.690018
+      },
+      "S2": {
+        "page": 1,
+        "x": 48,
+        "y": 745.290016
+      },
+      "S3": {
+        "page": 2,
+        "x": 48,
+        "y": 793.890015
+      },
+      "S4": {
+        "page": 4,
+        "x": 48,
+        "y": 567.090027
+      }
+    },
+    "links": [
+      "S1",
+      "S2",
+      "S3",
+      "S4"
+    ],
+    "words": 720,
+    "textItems": [
+      [
+        {
+          "text": "Synthetischer Stage-A-Test",
+          "x": 48,
+          "y": 782.490015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 768.190018
+        },
+        {
+          "text": "S1 · Im Fokus · SW",
+          "x": 48,
+          "y": 768.190018
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 750.090017
+        },
+        {
+          "text": "Erster kurzer Abschnitt.",
+          "x": 48,
+          "y": 750.090017
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 735.7900169999999
+        },
+        {
+          "text": "S2 · Außerhalb des Fokus · UA",
+          "x": 48,
+          "y": 735.7900169999999
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 717.6900159999999
+        },
+        {
+          "text": "Zweiter kurzer Abschnitt.",
+          "x": 48,
+          "y": 717.6900159999999
+        }
+      ],
+      [
+        {
+          "text": "S3 · Im Fokus · SW",
+          "x": 48,
+          "y": 784.390015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 766.2900139999999
+        },
+        {
+          "text": "Testwort0 Testwort1 Testwort2 Testwort3 Testwort4 Testwort5 Testwort6 Testwort7",
+          "x": 48,
+          "y": 766.2900139999999
+        },
+        {
+          "text": "Testwort8 Testwort9 Testwort10 Testwort11 Testwort12 Testwort13 Testwort14 Testwort15",
+          "x": 48,
+          "y": 750.0900139999999
+        },
+        {
+          "text": "Testwort16 Testwort17 Testwort18 Testwort19 Testwort20 Testwort21 Testwort22 Testwort23",
+          "x": 48,
+          "y": 733.890014
+        },
+        {
+          "text": "Testwort24 Testwort25 Testwort26 Testwort27 Testwort28 Testwort29 Testwort30",
+          "x": 48,
+          "y": 717.6900139999999
+        },
+        {
+          "text": "Testwort31 Testwort32 Testwort33 Testwort34 Testwort35 Testwort36 Testwort37 Testwort38",
+          "x": 48,
+          "y": 701.4900139999999
+        },
+        {
+          "text": "Testwort39 Testwort40 Testwort41 Testwort42 Testwort43 Testwort44 Testwort45",
+          "x": 48,
+          "y": 685.2900139999999
+        },
+        {
+          "text": "Testwort46 Testwort47 Testwort48 Testwort49 Testwort50 Testwort51 Testwort52",
+          "x": 48,
+          "y": 669.0900139999999
+        },
+        {
+          "text": "Testwort53 Testwort54 Testwort55 Testwort56 Testwort57 Testwort58 Testwort59",
+          "x": 48,
+          "y": 652.890014
+        },
+        {
+          "text": "Testwort60 Testwort61 Testwort62 Testwort63 Testwort64 Testwort65 Testwort66",
+          "x": 48,
+          "y": 636.6900139999999
+        },
+        {
+          "text": "Testwort67 Testwort68 Testwort69 Testwort70 Testwort71 Testwort72 Testwort73",
+          "x": 48,
+          "y": 620.490014
+        },
+        {
+          "text": "Testwort74 Testwort75 Testwort76 Testwort77 Testwort78 Testwort79 Testwort80",
+          "x": 48,
+          "y": 604.2900139999999
+        },
+        {
+          "text": "Testwort81 Testwort82 Testwort83 Testwort84 Testwort85 Testwort86 Testwort87",
+          "x": 48,
+          "y": 588.0900139999999
+        },
+        {
+          "text": "Testwort88 Testwort89 Testwort90 Testwort91 Testwort92 Testwort93 Testwort94",
+          "x": 48,
+          "y": 571.8900139999998
+        },
+        {
+          "text": "Testwort95 Testwort96 Testwort97 Testwort98 Testwort99 Testwort100 Testwort101",
+          "x": 48,
+          "y": 555.6900139999999
+        },
+        {
+          "text": "Testwort102 Testwort103 Testwort104 Testwort105 Testwort106 Testwort107 Testwort108",
+          "x": 48,
+          "y": 539.490014
+        },
+        {
+          "text": "Testwort109 Testwort110 Testwort111 Testwort112 Testwort113 Testwort114 Testwort115",
+          "x": 48,
+          "y": 523.2900139999999
+        },
+        {
+          "text": "Testwort116 Testwort117 Testwort118 Testwort119 Testwort120 Testwort121 Testwort122",
+          "x": 48,
+          "y": 507.0900139999999
+        },
+        {
+          "text": "Testwort123 Testwort124 Testwort125 Testwort126 Testwort127 Testwort128 Testwort129",
+          "x": 48,
+          "y": 490.8900139999999
+        },
+        {
+          "text": "Testwort130 Testwort131 Testwort132 Testwort133 Testwort134 Testwort135 Testwort136",
+          "x": 48,
+          "y": 474.6900139999999
+        },
+        {
+          "text": "Testwort137 Testwort138 Testwort139 Testwort140 Testwort141 Testwort142 Testwort143",
+          "x": 48,
+          "y": 458.4900139999999
+        },
+        {
+          "text": "Testwort144 Testwort145 Testwort146 Testwort147 Testwort148 Testwort149 Testwort150",
+          "x": 48,
+          "y": 442.2900139999999
+        },
+        {
+          "text": "Testwort151 Testwort152 Testwort153 Testwort154 Testwort155 Testwort156 Testwort157",
+          "x": 48,
+          "y": 426.0900139999999
+        },
+        {
+          "text": "Testwort158 Testwort159 Testwort160 Testwort161 Testwort162 Testwort163 Testwort164",
+          "x": 48,
+          "y": 409.8900139999999
+        },
+        {
+          "text": "Testwort165 Testwort166 Testwort167 Testwort168 Testwort169 Testwort170 Testwort171",
+          "x": 48,
+          "y": 393.6900139999999
+        },
+        {
+          "text": "Testwort172 Testwort173 Testwort174 Testwort175 Testwort176 Testwort177 Testwort178",
+          "x": 48,
+          "y": 377.4900139999999
+        },
+        {
+          "text": "Testwort179 Testwort180 Testwort181 Testwort182 Testwort183 Testwort184 Testwort185",
+          "x": 48,
+          "y": 361.2900139999999
+        },
+        {
+          "text": "Testwort186 Testwort187 Testwort188 Testwort189 Testwort190 Testwort191 Testwort192",
+          "x": 48,
+          "y": 345.0900139999999
+        },
+        {
+          "text": "Testwort193 Testwort194 Testwort195 Testwort196 Testwort197 Testwort198 Testwort199",
+          "x": 48,
+          "y": 328.89001399999984
+        },
+        {
+          "text": "Testwort200 Testwort201 Testwort202 Testwort203 Testwort204 Testwort205 Testwort206",
+          "x": 48,
+          "y": 312.6900139999999
+        },
+        {
+          "text": "Testwort207 Testwort208 Testwort209 Testwort210 Testwort211 Testwort212 Testwort213",
+          "x": 48,
+          "y": 296.490014
+        },
+        {
+          "text": "Testwort214 Testwort215 Testwort216 Testwort217 Testwort218 Testwort219 Testwort220",
+          "x": 48,
+          "y": 280.2900139999999
+        },
+        {
+          "text": "Testwort221 Testwort222 Testwort223 Testwort224 Testwort225 Testwort226 Testwort227",
+          "x": 48,
+          "y": 264.0900139999999
+        },
+        {
+          "text": "Testwort228 Testwort229 Testwort230 Testwort231 Testwort232 Testwort233 Testwort234",
+          "x": 48,
+          "y": 247.89001399999995
+        },
+        {
+          "text": "Testwort235 Testwort236 Testwort237 Testwort238 Testwort239 Testwort240 Testwort241",
+          "x": 48,
+          "y": 231.6900139999999
+        },
+        {
+          "text": "Testwort242 Testwort243 Testwort244 Testwort245 Testwort246 Testwort247 Testwort248",
+          "x": 48,
+          "y": 215.49001399999986
+        },
+        {
+          "text": "Testwort249 Testwort250 Testwort251 Testwort252 Testwort253 Testwort254 Testwort255",
+          "x": 48,
+          "y": 199.29001399999993
+        },
+        {
+          "text": "Testwort256 Testwort257 Testwort258 Testwort259 Testwort260 Testwort261 Testwort262",
+          "x": 48,
+          "y": 183.09001399999988
+        },
+        {
+          "text": "Testwort263 Testwort264 Testwort265 Testwort266 Testwort267 Testwort268 Testwort269",
+          "x": 48,
+          "y": 166.89001399999995
+        },
+        {
+          "text": "Testwort270 Testwort271 Testwort272 Testwort273 Testwort274 Testwort275 Testwort276",
+          "x": 48,
+          "y": 150.6900139999999
+        },
+        {
+          "text": "Testwort277 Testwort278 Testwort279 Testwort280 Testwort281 Testwort282 Testwort283",
+          "x": 48,
+          "y": 134.49001399999986
+        },
+        {
+          "text": "Testwort284 Testwort285 Testwort286 Testwort287 Testwort288 Testwort289 Testwort290",
+          "x": 48,
+          "y": 118.29001399999993
+        },
+        {
+          "text": "Testwort291 Testwort292 Testwort293 Testwort294 Testwort295 Testwort296 Testwort297",
+          "x": 48,
+          "y": 102.09001399999988
+        },
+        {
+          "text": "Testwort298 Testwort299 Testwort300 Testwort301 Testwort302 Testwort303 Testwort304",
+          "x": 48,
+          "y": 85.89001399999995
+        },
+        {
+          "text": "Testwort305 Testwort306 Testwort307 Testwort308 Testwort309 Testwort310 Testwort311",
+          "x": 48,
+          "y": 69.6900139999999
+        },
+        {
+          "text": "Testwort312 Testwort313 Testwort314 Testwort315 Testwort316 Testwort317 Testwort318",
+          "x": 48,
+          "y": 53.49001399999986
+        }
+      ],
+      [
+        {
+          "text": "S3 · Im Fokus · SW",
+          "x": 48,
+          "y": 784.390015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 766.2900139999998
+        },
+        {
+          "text": "Testwort319 Testwort320 Testwort321 Testwort322 Testwort323 Testwort324 Testwort325",
+          "x": 48,
+          "y": 766.2900139999998
+        },
+        {
+          "text": "Testwort326 Testwort327 Testwort328 Testwort329 Testwort330 Testwort331 Testwort332",
+          "x": 48,
+          "y": 750.0900139999998
+        },
+        {
+          "text": "Testwort333 Testwort334 Testwort335 Testwort336 Testwort337 Testwort338 Testwort339",
+          "x": 48,
+          "y": 733.8900139999998
+        },
+        {
+          "text": "Testwort340 Testwort341 Testwort342 Testwort343 Testwort344 Testwort345 Testwort346",
+          "x": 48,
+          "y": 717.6900139999998
+        },
+        {
+          "text": "Testwort347 Testwort348 Testwort349 Testwort350 Testwort351 Testwort352 Testwort353",
+          "x": 48,
+          "y": 701.4900139999997
+        },
+        {
+          "text": "Testwort354 Testwort355 Testwort356 Testwort357 Testwort358 Testwort359 Testwort360",
+          "x": 48,
+          "y": 685.2900139999998
+        },
+        {
+          "text": "Testwort361 Testwort362 Testwort363 Testwort364 Testwort365 Testwort366 Testwort367",
+          "x": 48,
+          "y": 669.0900139999998
+        },
+        {
+          "text": "Testwort368 Testwort369 Testwort370 Testwort371 Testwort372 Testwort373 Testwort374",
+          "x": 48,
+          "y": 652.8900139999998
+        },
+        {
+          "text": "Testwort375 Testwort376 Testwort377 Testwort378 Testwort379 Testwort380 Testwort381",
+          "x": 48,
+          "y": 636.6900139999998
+        },
+        {
+          "text": "Testwort382 Testwort383 Testwort384 Testwort385 Testwort386 Testwort387 Testwort388",
+          "x": 48,
+          "y": 620.4900139999997
+        },
+        {
+          "text": "Testwort389 Testwort390 Testwort391 Testwort392 Testwort393 Testwort394 Testwort395",
+          "x": 48,
+          "y": 604.2900139999998
+        },
+        {
+          "text": "Testwort396 Testwort397 Testwort398 Testwort399 Testwort400 Testwort401 Testwort402",
+          "x": 48,
+          "y": 588.0900139999998
+        },
+        {
+          "text": "Testwort403 Testwort404 Testwort405 Testwort406 Testwort407 Testwort408 Testwort409",
+          "x": 48,
+          "y": 571.8900139999998
+        },
+        {
+          "text": "Testwort410 Testwort411 Testwort412 Testwort413 Testwort414 Testwort415 Testwort416",
+          "x": 48,
+          "y": 555.6900139999998
+        },
+        {
+          "text": "Testwort417 Testwort418 Testwort419 Testwort420 Testwort421 Testwort422 Testwort423",
+          "x": 48,
+          "y": 539.4900139999997
+        },
+        {
+          "text": "Testwort424 Testwort425 Testwort426 Testwort427 Testwort428 Testwort429 Testwort430",
+          "x": 48,
+          "y": 523.2900139999998
+        },
+        {
+          "text": "Testwort431 Testwort432 Testwort433 Testwort434 Testwort435 Testwort436 Testwort437",
+          "x": 48,
+          "y": 507.09001399999977
+        },
+        {
+          "text": "Testwort438 Testwort439 Testwort440 Testwort441 Testwort442 Testwort443 Testwort444",
+          "x": 48,
+          "y": 490.89001399999984
+        },
+        {
+          "text": "Testwort445 Testwort446 Testwort447 Testwort448 Testwort449 Testwort450 Testwort451",
+          "x": 48,
+          "y": 474.6900139999998
+        },
+        {
+          "text": "Testwort452 Testwort453 Testwort454 Testwort455 Testwort456 Testwort457 Testwort458",
+          "x": 48,
+          "y": 458.49001399999975
+        },
+        {
+          "text": "Testwort459 Testwort460 Testwort461 Testwort462 Testwort463 Testwort464 Testwort465",
+          "x": 48,
+          "y": 442.2900139999997
+        },
+        {
+          "text": "Testwort466 Testwort467 Testwort468 Testwort469 Testwort470 Testwort471 Testwort472",
+          "x": 48,
+          "y": 426.0900139999999
+        },
+        {
+          "text": "Testwort473 Testwort474 Testwort475 Testwort476 Testwort477 Testwort478 Testwort479",
+          "x": 48,
+          "y": 409.89001399999984
+        },
+        {
+          "text": "Testwort480 Testwort481 Testwort482 Testwort483 Testwort484 Testwort485 Testwort486",
+          "x": 48,
+          "y": 393.6900139999998
+        },
+        {
+          "text": "Testwort487 Testwort488 Testwort489 Testwort490 Testwort491 Testwort492 Testwort493",
+          "x": 48,
+          "y": 377.49001399999975
+        },
+        {
+          "text": "Testwort494 Testwort495 Testwort496 Testwort497 Testwort498 Testwort499 Testwort500",
+          "x": 48,
+          "y": 361.2900139999997
+        },
+        {
+          "text": "Testwort501 Testwort502 Testwort503 Testwort504 Testwort505 Testwort506 Testwort507",
+          "x": 48,
+          "y": 345.0900139999999
+        },
+        {
+          "text": "Testwort508 Testwort509 Testwort510 Testwort511 Testwort512 Testwort513 Testwort514",
+          "x": 48,
+          "y": 328.89001399999984
+        },
+        {
+          "text": "Testwort515 Testwort516 Testwort517 Testwort518 Testwort519 Testwort520 Testwort521",
+          "x": 48,
+          "y": 312.6900139999998
+        },
+        {
+          "text": "Testwort522 Testwort523 Testwort524 Testwort525 Testwort526 Testwort527 Testwort528",
+          "x": 48,
+          "y": 296.49001399999975
+        },
+        {
+          "text": "Testwort529 Testwort530 Testwort531 Testwort532 Testwort533 Testwort534 Testwort535",
+          "x": 48,
+          "y": 280.2900139999997
+        },
+        {
+          "text": "Testwort536 Testwort537 Testwort538 Testwort539 Testwort540 Testwort541 Testwort542",
+          "x": 48,
+          "y": 264.0900139999999
+        },
+        {
+          "text": "Testwort543 Testwort544 Testwort545 Testwort546 Testwort547 Testwort548 Testwort549",
+          "x": 48,
+          "y": 247.89001399999984
+        },
+        {
+          "text": "Testwort550 Testwort551 Testwort552 Testwort553 Testwort554 Testwort555 Testwort556",
+          "x": 48,
+          "y": 231.6900139999998
+        },
+        {
+          "text": "Testwort557 Testwort558 Testwort559 Testwort560 Testwort561 Testwort562 Testwort563",
+          "x": 48,
+          "y": 215.49001399999975
+        },
+        {
+          "text": "Testwort564 Testwort565 Testwort566 Testwort567 Testwort568 Testwort569 Testwort570",
+          "x": 48,
+          "y": 199.2900139999997
+        },
+        {
+          "text": "Testwort571 Testwort572 Testwort573 Testwort574 Testwort575 Testwort576 Testwort577",
+          "x": 48,
+          "y": 183.09001399999988
+        },
+        {
+          "text": "Testwort578 Testwort579 Testwort580 Testwort581 Testwort582 Testwort583 Testwort584",
+          "x": 48,
+          "y": 166.89001399999984
+        },
+        {
+          "text": "Testwort585 Testwort586 Testwort587 Testwort588 Testwort589 Testwort590 Testwort591",
+          "x": 48,
+          "y": 150.6900139999998
+        },
+        {
+          "text": "Testwort592 Testwort593 Testwort594 Testwort595 Testwort596 Testwort597 Testwort598",
+          "x": 48,
+          "y": 134.49001399999975
+        },
+        {
+          "text": "Testwort599 Testwort600 Testwort601 Testwort602 Testwort603 Testwort604 Testwort605",
+          "x": 48,
+          "y": 118.2900139999997
+        },
+        {
+          "text": "Testwort606 Testwort607 Testwort608 Testwort609 Testwort610 Testwort611 Testwort612",
+          "x": 48,
+          "y": 102.09001399999988
+        },
+        {
+          "text": "Testwort613 Testwort614 Testwort615 Testwort616 Testwort617 Testwort618 Testwort619",
+          "x": 48,
+          "y": 85.89001399999984
+        },
+        {
+          "text": "Testwort620 Testwort621 Testwort622 Testwort623 Testwort624 Testwort625 Testwort626",
+          "x": 48,
+          "y": 69.69001399999979
+        },
+        {
+          "text": "Testwort627 Testwort628 Testwort629 Testwort630 Testwort631 Testwort632 Testwort633",
+          "x": 48,
+          "y": 53.490013999999746
+        }
+      ],
+      [
+        {
+          "text": "S3 · Im Fokus · SW",
+          "x": 48,
+          "y": 784.390015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 766.2900139999997
+        },
+        {
+          "text": "Testwort634 Testwort635 Testwort636 Testwort637 Testwort638 Testwort639 Testwort640",
+          "x": 48,
+          "y": 766.2900139999997
+        },
+        {
+          "text": "Testwort641 Testwort642 Testwort643 Testwort644 Testwort645 Testwort646 Testwort647",
+          "x": 48,
+          "y": 750.0900139999999
+        },
+        {
+          "text": "Testwort648 Testwort649 Testwort650 Testwort651 Testwort652 Testwort653 Testwort654",
+          "x": 48,
+          "y": 733.8900139999998
+        },
+        {
+          "text": "Testwort655 Testwort656 Testwort657 Testwort658 Testwort659 Testwort660 Testwort661",
+          "x": 48,
+          "y": 717.6900139999998
+        },
+        {
+          "text": "Testwort662 Testwort663 Testwort664 Testwort665 Testwort666 Testwort667 Testwort668",
+          "x": 48,
+          "y": 701.4900139999997
+        },
+        {
+          "text": "Testwort669 Testwort670 Testwort671 Testwort672 Testwort673 Testwort674 Testwort675",
+          "x": 48,
+          "y": 685.2900139999997
+        },
+        {
+          "text": "Testwort676 Testwort677 Testwort678 Testwort679 Testwort680 Testwort681 Testwort682",
+          "x": 48,
+          "y": 669.0900139999999
+        },
+        {
+          "text": "Testwort683 Testwort684 Testwort685 Testwort686 Testwort687 Testwort688 Testwort689",
+          "x": 48,
+          "y": 652.8900139999998
+        },
+        {
+          "text": "Testwort690 Testwort691 Testwort692 Testwort693 Testwort694 Testwort695 Testwort696",
+          "x": 48,
+          "y": 636.6900139999998
+        },
+        {
+          "text": "Testwort697 Testwort698 Testwort699 Testwort700 Testwort701 Testwort702 Testwort703",
+          "x": 48,
+          "y": 620.4900139999997
+        },
+        {
+          "text": "Testwort704 Testwort705 Testwort706 Testwort707 Testwort708 Testwort709 Testwort710",
+          "x": 48,
+          "y": 604.2900139999997
+        },
+        {
+          "text": "Testwort711 Testwort712 Testwort713 Testwort714 Testwort715 Testwort716 Testwort717",
+          "x": 48,
+          "y": 588.0900139999999
+        },
+        {
+          "text": "Testwort718 Testwort719",
+          "x": 48,
+          "y": 571.8900139999998
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 557.590027
+        },
+        {
+          "text": "S4 · Fokus ungewiss · HA",
+          "x": 48,
+          "y": 557.590027
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 539.490026
+        },
+        {
+          "text": "Letzter kurzer Abschnitt.",
+          "x": 48,
+          "y": 539.490026
+        },
+        {
+          "text": "S1 S2 S3 S4",
+          "x": 48,
+          "y": 523.290033
+        }
+      ]
+    ]
+  },
+  "adaptedNavigation": {
+    "bytes": 14012,
+    "pages": 4,
+    "destinations": {
+      "S1": {
+        "page": 1,
+        "x": 48,
+        "y": 777.690018
+      },
+      "S2": {
+        "page": 1,
+        "x": 48,
+        "y": 745.290016
+      },
+      "S3": {
+        "page": 2,
+        "x": 48,
+        "y": 793.890015
+      },
+      "S4": {
+        "page": 4,
+        "x": 48,
+        "y": 534.690002
+      }
+    },
+    "links": [
+      "S1",
+      "S2",
+      "S3",
+      "S4"
+    ],
+    "words": 720,
+    "textItems": [
+      [
+        {
+          "text": "Synthetischer Stage-A.1-Test",
+          "x": 48,
+          "y": 782.490015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 768.190018
+        },
+        {
+          "text": "S1 · Im Fokus · SW",
+          "x": 48,
+          "y": 768.190018
+        },
+        {
+          "text": "",
+          "x": 59.856,
+          "y": 750.090017
+        },
+        {
+          "text": "Erster",
+          "x": 59.856,
+          "y": 750.090017
+        },
+        {
+          "text": " ",
+          "x": 91.71600000000001,
+          "y": 750.090017
+        },
+        {
+          "text": "kurzer Abschnitt.",
+          "x": 103.572,
+          "y": 750.090017
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 735.7900169999999
+        },
+        {
+          "text": "S2 · Außerhalb des Fokus · UA",
+          "x": 48,
+          "y": 735.7900169999999
+        },
+        {
+          "text": "",
+          "x": 53.928,
+          "y": 717.6900159999999
+        },
+        {
+          "text": "Zweiter",
+          "x": 53.928,
+          "y": 717.6900159999999
+        },
+        {
+          "text": " ",
+          "x": 95.328,
+          "y": 717.6900159999999
+        },
+        {
+          "text": "kurzer Abschnitt.",
+          "x": 119.04,
+          "y": 717.6900159999999
+        }
+      ],
+      [
+        {
+          "text": "S3 · Im Fokus · SW",
+          "x": 48,
+          "y": 784.390015
+        },
+        {
+          "text": "",
+          "x": 53.928,
+          "y": 766.2900139999999
+        },
+        {
+          "text": "Start",
+          "x": 53.928,
+          "y": 766.2900139999999
+        },
+        {
+          "text": " ",
+          "x": 80.508,
+          "y": 766.2900139999999
+        },
+        {
+          "text": "Testwort0 Testwort1 Testwort2 Testwort3 Testwort4 Testwort5 Testwort6",
+          "x": 92.36399999999999,
+          "y": 766.2900139999999
+        },
+        {
+          "text": "Testwort7 Testwort8 Testwort9 Testwort10 Testwort11 Testwort12 Testwort13 Testwort14",
+          "x": 48,
+          "y": 750.0900139999999
+        },
+        {
+          "text": "Testwort15 Testwort16 Testwort17 Testwort18 Testwort19 Testwort20 Testwort21 Testwort22",
+          "x": 48,
+          "y": 733.890014
+        },
+        {
+          "text": "Testwort23 Testwort24 Testwort25 Testwort26 Testwort27 Testwort28 Testwort29",
+          "x": 48,
+          "y": 717.6900139999999
+        },
+        {
+          "text": "Testwort30 Testwort31 Testwort32 Testwort33 Testwort34 Testwort35 Testwort36 Testwort37",
+          "x": 48,
+          "y": 701.4900139999999
+        },
+        {
+          "text": "Testwort38 Testwort39 Testwort40 Testwort41 Testwort42 Testwort43 Testwort44",
+          "x": 48,
+          "y": 685.2900139999999
+        },
+        {
+          "text": "Testwort45 Testwort46 Testwort47 Testwort48 Testwort49 Testwort50 Testwort51",
+          "x": 48,
+          "y": 669.0900139999999
+        },
+        {
+          "text": "Testwort52 Testwort53 Testwort54 Testwort55 Testwort56 Testwort57 Testwort58",
+          "x": 48,
+          "y": 652.890014
+        },
+        {
+          "text": "Testwort59 Testwort60 Testwort61 Testwort62 Testwort63 Testwort64 Testwort65",
+          "x": 48,
+          "y": 636.6900139999999
+        },
+        {
+          "text": "Testwort66 Testwort67 Testwort68 Testwort69 Testwort70 Testwort71 Testwort72 Testwort73",
+          "x": 48,
+          "y": 620.490014
+        },
+        {
+          "text": "Testwort74 Testwort75 Testwort76 Testwort77 Testwort78 Testwort79 Testwort80",
+          "x": 48,
+          "y": 604.2900139999999
+        },
+        {
+          "text": "Testwort81 Testwort82 Testwort83 Testwort84 Testwort85 Testwort86 Testwort87",
+          "x": 48,
+          "y": 588.0900139999999
+        },
+        {
+          "text": "Testwort88 Testwort89 Testwort90 Testwort91 Testwort92 Testwort93 Testwort94",
+          "x": 48,
+          "y": 571.8900139999998
+        },
+        {
+          "text": "Testwort95 Testwort96 Testwort97 Testwort98 Testwort99 Testwort100 Testwort101",
+          "x": 48,
+          "y": 555.6900139999999
+        },
+        {
+          "text": "Testwort102 Testwort103 Testwort104 Testwort105 Testwort106 Testwort107 Testwort108",
+          "x": 48,
+          "y": 539.490014
+        },
+        {
+          "text": "Testwort109 Testwort110 Testwort111 Testwort112 Testwort113 Testwort114 Testwort115",
+          "x": 48,
+          "y": 523.2900139999999
+        },
+        {
+          "text": "Testwort116 Testwort117 Testwort118 Testwort119 Testwort120 Testwort121 Testwort122",
+          "x": 48,
+          "y": 507.0900139999999
+        },
+        {
+          "text": "Testwort123 Testwort124 Testwort125 Testwort126 Testwort127 Testwort128 Testwort129",
+          "x": 48,
+          "y": 490.8900139999999
+        },
+        {
+          "text": "Testwort130 Testwort131 Testwort132 Testwort133 Testwort134 Testwort135 Testwort136",
+          "x": 48,
+          "y": 474.6900139999999
+        },
+        {
+          "text": "Testwort137 Testwort138 Testwort139 Testwort140 Testwort141 Testwort142 Testwort143",
+          "x": 48,
+          "y": 458.4900139999999
+        },
+        {
+          "text": "Testwort144 Testwort145 Testwort146 Testwort147 Testwort148 Testwort149 Testwort150",
+          "x": 48,
+          "y": 442.2900139999999
+        },
+        {
+          "text": "Testwort151 Testwort152 Testwort153 Testwort154 Testwort155 Testwort156 Testwort157",
+          "x": 48,
+          "y": 426.0900139999999
+        },
+        {
+          "text": "Testwort158 Testwort159 Testwort160 Testwort161 Testwort162 Testwort163 Testwort164",
+          "x": 48,
+          "y": 409.8900139999999
+        },
+        {
+          "text": "Testwort165 Testwort166 Testwort167 Testwort168 Testwort169 Testwort170 Testwort171",
+          "x": 48,
+          "y": 393.6900139999999
+        },
+        {
+          "text": "Testwort172 Testwort173 Testwort174 Testwort175 Testwort176 Testwort177 Testwort178",
+          "x": 48,
+          "y": 377.4900139999999
+        },
+        {
+          "text": "Testwort179 Testwort180 Testwort181 Testwort182 Testwort183 Testwort184 Testwort185",
+          "x": 48,
+          "y": 361.2900139999999
+        },
+        {
+          "text": "Testwort186 Testwort187 Testwort188 Testwort189 Testwort190 Testwort191 Testwort192",
+          "x": 48,
+          "y": 345.0900139999999
+        },
+        {
+          "text": "Testwort193 Testwort194 Testwort195 Testwort196 Testwort197 Testwort198 Testwort199",
+          "x": 48,
+          "y": 328.89001399999984
+        },
+        {
+          "text": "Testwort200 Testwort201 Testwort202 Testwort203 Testwort204 Testwort205 Testwort206",
+          "x": 48,
+          "y": 312.6900139999999
+        },
+        {
+          "text": "Testwort207 Testwort208 Testwort209 Testwort210 Testwort211 Testwort212 Testwort213",
+          "x": 48,
+          "y": 296.490014
+        },
+        {
+          "text": "Testwort214 Testwort215 Testwort216 Testwort217 Testwort218 Testwort219 Testwort220",
+          "x": 48,
+          "y": 280.2900139999999
+        },
+        {
+          "text": "Testwort221 Testwort222 Testwort223 Testwort224 Testwort225 Testwort226 Testwort227",
+          "x": 48,
+          "y": 264.0900139999999
+        },
+        {
+          "text": "Testwort228 Testwort229 Testwort230 Testwort231 Testwort232 Testwort233 Testwort234",
+          "x": 48,
+          "y": 247.89001399999995
+        },
+        {
+          "text": "Testwort235 Testwort236 Testwort237 Testwort238 Testwort239 Testwort240 Testwort241",
+          "x": 48,
+          "y": 231.6900139999999
+        },
+        {
+          "text": "Testwort242 Testwort243 Testwort244 Testwort245 Testwort246 Testwort247 Testwort248",
+          "x": 48,
+          "y": 215.49001399999986
+        },
+        {
+          "text": "Testwort249 Testwort250 Testwort251 Testwort252 Testwort253 Testwort254 Testwort255",
+          "x": 48,
+          "y": 199.29001399999993
+        },
+        {
+          "text": "Testwort256 Testwort257 Testwort258 Testwort259 Testwort260 Testwort261 Testwort262",
+          "x": 48,
+          "y": 183.09001399999988
+        },
+        {
+          "text": "Testwort263 Testwort264 Testwort265 Testwort266 Testwort267 Testwort268 Testwort269",
+          "x": 48,
+          "y": 166.89001399999995
+        },
+        {
+          "text": "Testwort270 Testwort271 Testwort272 Testwort273 Testwort274 Testwort275 Testwort276",
+          "x": 48,
+          "y": 150.6900139999999
+        },
+        {
+          "text": "Testwort277 Testwort278 Testwort279 Testwort280 Testwort281 Testwort282 Testwort283",
+          "x": 48,
+          "y": 134.49001399999986
+        },
+        {
+          "text": "Testwort284 Testwort285 Testwort286 Testwort287 Testwort288 Testwort289 Testwort290",
+          "x": 48,
+          "y": 118.29001399999993
+        },
+        {
+          "text": "Testwort291 Testwort292 Testwort293 Testwort294 Testwort295 Testwort296 Testwort297",
+          "x": 48,
+          "y": 102.09001399999988
+        },
+        {
+          "text": "Testwort298 Testwort299 Testwort300 Testwort301 Testwort302 Testwort303 Testwort304",
+          "x": 48,
+          "y": 85.89001399999995
+        },
+        {
+          "text": "Testwort305 Testwort306 Testwort307 Testwort308 Testwort309 Testwort310 Testwort311",
+          "x": 48,
+          "y": 69.6900139999999
+        },
+        {
+          "text": "Testwort312 Testwort313 Testwort314 Testwort315 Testwort316 Testwort317 Testwort318",
+          "x": 48,
+          "y": 53.49001399999986
+        }
+      ],
+      [
+        {
+          "text": "S3 · Im Fokus · SW",
+          "x": 48,
+          "y": 784.390015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 766.2900139999998
+        },
+        {
+          "text": "Testwort319 Testwort320 Testwort321 Testwort322 Testwort323 Testwort324 Testwort325",
+          "x": 48,
+          "y": 766.2900139999998
+        },
+        {
+          "text": "Testwort326 Testwort327 Testwort328 Testwort329 Testwort330 Testwort331 Testwort332",
+          "x": 48,
+          "y": 750.0900139999998
+        },
+        {
+          "text": "Testwort333 Testwort334 Testwort335 Testwort336 Testwort337 Testwort338 Testwort339",
+          "x": 48,
+          "y": 733.8900139999998
+        },
+        {
+          "text": "Testwort340 Testwort341 Testwort342 Testwort343 Testwort344 Testwort345 Testwort346",
+          "x": 48,
+          "y": 717.6900139999998
+        },
+        {
+          "text": "Testwort347 Testwort348 Testwort349 Testwort350 Testwort351 Testwort352 Testwort353",
+          "x": 48,
+          "y": 701.4900139999997
+        },
+        {
+          "text": "Testwort354 Testwort355 Testwort356 Testwort357 Testwort358 Testwort359 Testwort360",
+          "x": 48,
+          "y": 685.2900139999998
+        },
+        {
+          "text": "Testwort361 Testwort362 Testwort363 Testwort364 Testwort365 Testwort366 Testwort367",
+          "x": 48,
+          "y": 669.0900139999998
+        },
+        {
+          "text": "Testwort368 Testwort369 Testwort370 Testwort371 Testwort372 Testwort373 Testwort374",
+          "x": 48,
+          "y": 652.8900139999998
+        },
+        {
+          "text": "Testwort375 Testwort376 Testwort377 Testwort378 Testwort379 Testwort380 Testwort381",
+          "x": 48,
+          "y": 636.6900139999998
+        },
+        {
+          "text": "Testwort382 Testwort383 Testwort384 Testwort385 Testwort386 Testwort387 Testwort388",
+          "x": 48,
+          "y": 620.4900139999997
+        },
+        {
+          "text": "Testwort389 Testwort390 Testwort391 Testwort392 Testwort393 Testwort394 Testwort395",
+          "x": 48,
+          "y": 604.2900139999998
+        },
+        {
+          "text": "Testwort396 Testwort397 Testwort398 Testwort399 Testwort400 Testwort401 Testwort402",
+          "x": 48,
+          "y": 588.0900139999998
+        },
+        {
+          "text": "Testwort403 Testwort404 Testwort405 Testwort406 Testwort407 Testwort408 Testwort409",
+          "x": 48,
+          "y": 571.8900139999998
+        },
+        {
+          "text": "Testwort410 Testwort411 Testwort412 Testwort413 Testwort414 Testwort415 Testwort416",
+          "x": 48,
+          "y": 555.6900139999998
+        },
+        {
+          "text": "Testwort417 Testwort418 Testwort419 Testwort420 Testwort421 Testwort422 Testwort423",
+          "x": 48,
+          "y": 539.4900139999997
+        },
+        {
+          "text": "Testwort424 Testwort425 Testwort426 Testwort427 Testwort428 Testwort429 Testwort430",
+          "x": 48,
+          "y": 523.2900139999998
+        },
+        {
+          "text": "Testwort431 Testwort432 Testwort433 Testwort434 Testwort435 Testwort436 Testwort437",
+          "x": 48,
+          "y": 507.09001399999977
+        },
+        {
+          "text": "Testwort438 Testwort439 Testwort440 Testwort441 Testwort442 Testwort443 Testwort444",
+          "x": 48,
+          "y": 490.89001399999984
+        },
+        {
+          "text": "Testwort445 Testwort446 Testwort447 Testwort448 Testwort449 Testwort450 Testwort451",
+          "x": 48,
+          "y": 474.6900139999998
+        },
+        {
+          "text": "Testwort452 Testwort453 Testwort454 Testwort455 Testwort456 Testwort457 Testwort458",
+          "x": 48,
+          "y": 458.49001399999975
+        },
+        {
+          "text": "Testwort459 Testwort460 Testwort461 Testwort462 Testwort463 Testwort464 Testwort465",
+          "x": 48,
+          "y": 442.2900139999997
+        },
+        {
+          "text": "Testwort466 Testwort467 Testwort468 Testwort469 Testwort470 Testwort471 Testwort472",
+          "x": 48,
+          "y": 426.0900139999999
+        },
+        {
+          "text": "Testwort473 Testwort474 Testwort475 Testwort476 Testwort477 Testwort478 Testwort479",
+          "x": 48,
+          "y": 409.89001399999984
+        },
+        {
+          "text": "Testwort480 Testwort481 Testwort482 Testwort483 Testwort484 Testwort485 Testwort486",
+          "x": 48,
+          "y": 393.6900139999998
+        },
+        {
+          "text": "Testwort487 Testwort488 Testwort489 Testwort490 Testwort491 Testwort492 Testwort493",
+          "x": 48,
+          "y": 377.49001399999975
+        },
+        {
+          "text": "Testwort494 Testwort495 Testwort496 Testwort497 Testwort498 Testwort499 Testwort500",
+          "x": 48,
+          "y": 361.2900139999997
+        },
+        {
+          "text": "Testwort501 Testwort502 Testwort503 Testwort504 Testwort505 Testwort506 Testwort507",
+          "x": 48,
+          "y": 345.0900139999999
+        },
+        {
+          "text": "Testwort508 Testwort509 Testwort510 Testwort511 Testwort512 Testwort513 Testwort514",
+          "x": 48,
+          "y": 328.89001399999984
+        },
+        {
+          "text": "Testwort515 Testwort516 Testwort517 Testwort518 Testwort519 Testwort520 Testwort521",
+          "x": 48,
+          "y": 312.6900139999998
+        },
+        {
+          "text": "Testwort522 Testwort523 Testwort524 Testwort525 Testwort526 Testwort527 Testwort528",
+          "x": 48,
+          "y": 296.49001399999975
+        },
+        {
+          "text": "Testwort529 Testwort530 Testwort531 Testwort532 Testwort533 Testwort534 Testwort535",
+          "x": 48,
+          "y": 280.2900139999997
+        },
+        {
+          "text": "Testwort536 Testwort537 Testwort538 Testwort539 Testwort540 Testwort541 Testwort542",
+          "x": 48,
+          "y": 264.0900139999999
+        },
+        {
+          "text": "Testwort543 Testwort544 Testwort545 Testwort546 Testwort547 Testwort548 Testwort549",
+          "x": 48,
+          "y": 247.89001399999984
+        },
+        {
+          "text": "Testwort550 Testwort551 Testwort552 Testwort553 Testwort554 Testwort555 Testwort556",
+          "x": 48,
+          "y": 231.6900139999998
+        },
+        {
+          "text": "Testwort557 Testwort558 Testwort559 Testwort560 Testwort561 Testwort562 Testwort563",
+          "x": 48,
+          "y": 215.49001399999975
+        },
+        {
+          "text": "Testwort564 Testwort565 Testwort566 Testwort567 Testwort568 Testwort569 Testwort570",
+          "x": 48,
+          "y": 199.2900139999997
+        },
+        {
+          "text": "Testwort571 Testwort572 Testwort573 Testwort574 Testwort575 Testwort576 Testwort577",
+          "x": 48,
+          "y": 183.09001399999988
+        },
+        {
+          "text": "Testwort578 Testwort579 Testwort580 Testwort581 Testwort582 Testwort583 Testwort584",
+          "x": 48,
+          "y": 166.89001399999984
+        },
+        {
+          "text": "Testwort585 Testwort586 Testwort587 Testwort588 Testwort589 Testwort590 Testwort591",
+          "x": 48,
+          "y": 150.6900139999998
+        },
+        {
+          "text": "Testwort592 Testwort593 Testwort594 Testwort595 Testwort596 Testwort597 Testwort598",
+          "x": 48,
+          "y": 134.49001399999975
+        },
+        {
+          "text": "Testwort599 Testwort600 Testwort601 Testwort602 Testwort603 Testwort604 Testwort605",
+          "x": 48,
+          "y": 118.2900139999997
+        },
+        {
+          "text": "Testwort606 Testwort607 Testwort608 Testwort609 Testwort610 Testwort611 Testwort612",
+          "x": 48,
+          "y": 102.09001399999988
+        },
+        {
+          "text": "Testwort613 Testwort614 Testwort615 Testwort616 Testwort617 Testwort618 Testwort619",
+          "x": 48,
+          "y": 85.89001399999984
+        },
+        {
+          "text": "Testwort620 Testwort621 Testwort622 Testwort623 Testwort624 Testwort625 Testwort626",
+          "x": 48,
+          "y": 69.69001399999979
+        },
+        {
+          "text": "Testwort627 Testwort628 Testwort629 Testwort630 Testwort631 Testwort632 Testwort633",
+          "x": 48,
+          "y": 53.490013999999746
+        }
+      ],
+      [
+        {
+          "text": "S3 · Im Fokus · SW",
+          "x": 48,
+          "y": 784.390015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 766.2900139999997
+        },
+        {
+          "text": "Testwort634 Testwort635 Testwort636 Testwort637 Testwort638 Testwort639 Testwort640",
+          "x": 48,
+          "y": 766.2900139999997
+        },
+        {
+          "text": "Testwort641 Testwort642 Testwort643 Testwort644 Testwort645 Testwort646 Testwort647",
+          "x": 48,
+          "y": 750.0900139999999
+        },
+        {
+          "text": "Testwort648 Testwort649 Testwort650 Testwort651 Testwort652 Testwort653 Testwort654",
+          "x": 48,
+          "y": 733.8900139999998
+        },
+        {
+          "text": "Testwort655 Testwort656 Testwort657 Testwort658 Testwort659 Testwort660 Testwort661",
+          "x": 48,
+          "y": 717.6900139999998
+        },
+        {
+          "text": "Testwort662 Testwort663 Testwort664 Testwort665 Testwort666 Testwort667 Testwort668",
+          "x": 48,
+          "y": 701.4900139999997
+        },
+        {
+          "text": "Testwort669 Testwort670 Testwort671 Testwort672 Testwort673 Testwort674 Testwort675",
+          "x": 48,
+          "y": 685.2900139999997
+        },
+        {
+          "text": "Testwort676 Testwort677 Testwort678 Testwort679 Testwort680 Testwort681 Testwort682",
+          "x": 48,
+          "y": 669.0900139999999
+        },
+        {
+          "text": "Testwort683 Testwort684 Testwort685 Testwort686 Testwort687 Testwort688 Testwort689",
+          "x": 48,
+          "y": 652.8900139999998
+        },
+        {
+          "text": "Testwort690 Testwort691 Testwort692 Testwort693 Testwort694 Testwort695 Testwort696",
+          "x": 48,
+          "y": 636.6900139999998
+        },
+        {
+          "text": "Testwort697 Testwort698 Testwort699 Testwort700 Testwort701 Testwort702 Testwort703",
+          "x": 48,
+          "y": 620.4900139999997
+        },
+        {
+          "text": "Testwort704 Testwort705 Testwort706 Testwort707 Testwort708 Testwort709 Testwort710",
+          "x": 48,
+          "y": 604.2900139999997
+        },
+        {
+          "text": "Testwort711 Testwort712 Testwort713 Testwort714 Testwort715 Testwort716 Testwort717",
+          "x": 48,
+          "y": 588.0900139999999
+        },
+        {
+          "text": "Testwort718 Testwort719",
+          "x": 48,
+          "y": 571.8900139999998
+        },
+        {
+          "text": "Ende",
+          "x": 53.928,
+          "y": 539.490015
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 525.1900029999999
+        },
+        {
+          "text": "S4 · Fokus ungewiss · HA",
+          "x": 48,
+          "y": 525.1900029999999
+        },
+        {
+          "text": "",
+          "x": 48,
+          "y": 507.0900019999999
+        },
+        {
+          "text": "Letzter kurzer Abschnitt.",
+          "x": 48,
+          "y": 507.0900019999999
+        },
+        {
+          "text": "S1 S2 S3 S4",
+          "x": 48,
+          "y": 490.89000899999996
+        }
+      ]
+    ]
+  },
+  "whitespace": {
+    "bytes": 20308,
+    "pages": 13,
+    "items": [
+      {
+        "page": 1,
+        "items": [
+          {
+            "text": "Case: leading",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 95.712,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 733.090021,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 716.8900209999999,
+            "width": 24.504,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 48,
+            "y": 700.690021,
+            "width": 41.784,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 670.390015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 670.390015,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 59.856,
+            "y": 647.290018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 59.856,
+            "y": 647.290018,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 631.090021,
+            "width": 24.504,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 53.928,
+            "y": 614.8900239999999,
+            "width": 41.784,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 584.590027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 584.590027,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 59.856,
+            "y": 561.490015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 59.856,
+            "y": 561.490015,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 545.290003,
+            "width": 24.504,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 53.928,
+            "y": 529.0899909999999,
+            "width": 41.784,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 498.78997799999996,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 498.78997799999996,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 475.68996599999997,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 475.68996599999997,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 459.48995399999995,
+            "width": 24.504,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 48,
+            "y": 443.289942,
+            "width": 41.784,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 2,
+        "items": [
+          {
+            "text": "Case: internal",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 97.28,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 733.090021,
+            "width": 18.419999999999998,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 716.8900209999999,
+            "width": 21.383999999999997,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 700.690021,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 700.690021,
+            "width": 11.856000000000002,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 67.98,
+            "y": 700.690021,
+            "width": 7.332,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 670.390015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 670.390015,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 647.290018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 647.290018,
+            "width": 18.419999999999998,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 631.090021,
+            "width": 21.383999999999997,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 614.8900239999999,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 614.8900239999999,
+            "width": 11.856000000000002,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 67.98,
+            "y": 614.8900239999999,
+            "width": 7.332,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 584.590027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 584.590027,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 561.490015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 561.490015,
+            "width": 18.419999999999998,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 545.290003,
+            "width": 21.383999999999997,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 529.0899909999999,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 529.0899909999999,
+            "width": 11.856000000000002,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 67.98,
+            "y": 529.0899909999999,
+            "width": 7.332,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 498.78997799999996,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 498.78997799999996,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 475.68996599999997,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 475.68996599999997,
+            "width": 18.419999999999998,
+            "eol": true
+          },
+          {
+            "text": "A B",
+            "x": 48,
+            "y": 459.48995399999995,
+            "width": 21.383999999999997,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 443.289942,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 443.289942,
+            "width": 11.856000000000002,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 67.98,
+            "y": 443.289942,
+            "width": 7.332,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 3,
+        "items": [
+          {
+            "text": "Case: tabs",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 74.88000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 733.090021,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " B",
+            "x": 56.124,
+            "y": 733.090021,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "ABCD",
+            "x": 48,
+            "y": 716.8900209999999,
+            "width": 32.364000000000004,
+            "eol": false
+          },
+          {
+            "text": " B",
+            "x": 80.364,
+            "y": 716.8900209999999,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 700.690021,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 56.124,
+            "y": 700.690021,
+            "width": 7.332,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 670.390015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 670.390015,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 647.290018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 647.290018,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 647.290018,
+            "width": 87.876,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 144,
+            "y": 647.290018,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "ABCD",
+            "x": 48,
+            "y": 631.090021,
+            "width": 32.364000000000004,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 80.364,
+            "y": 631.090021,
+            "width": 63.635999999999996,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 144,
+            "y": 631.090021,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 614.8900239999999,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 614.8900239999999,
+            "width": 183.876,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 240,
+            "y": 614.8900239999999,
+            "width": 7.332,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 584.590027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 584.590027,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 561.490015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 561.490015,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 561.490015,
+            "width": 11.856000000000002,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 67.98,
+            "y": 561.490015,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "ABCD",
+            "x": 48,
+            "y": 545.290003,
+            "width": 32.364000000000004,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 80.364,
+            "y": 545.290003,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 92.22,
+            "y": 545.290003,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 529.0899909999999,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 529.0899909999999,
+            "width": 23.711999999999996,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 79.836,
+            "y": 529.0899909999999,
+            "width": 7.332,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 498.78997799999996,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 498.78997799999996,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 475.68996599999997,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 475.68996599999997,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 475.68996599999997,
+            "width": 11.856000000000002,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 67.98,
+            "y": 475.68996599999997,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "ABCD",
+            "x": 48,
+            "y": 459.48995399999995,
+            "width": 32.364000000000004,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 80.364,
+            "y": 459.48995399999995,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 92.22,
+            "y": 459.48995399999995,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 443.289942,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 443.289942,
+            "width": 23.711999999999996,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 79.836,
+            "y": 443.289942,
+            "width": 7.332,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 4,
+        "items": [
+          {
+            "text": "Case: blank-trailing",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 137.184,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 733.090021,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 684.490021,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 654.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 654.190018,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 631.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 631.090021,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 582.4900299999999,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 552.190033,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 552.190033,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 529.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 529.090021,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 480.489984,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 450.18997199999995,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 450.18997199999995,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 427.08995999999996,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 427.08995999999996,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 48,
+            "y": 378.489923,
+            "width": 24.504,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 5,
+        "items": [
+          {
+            "text": "Case: boundary",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 111.75999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 733.090021,
+            "width": 30.672,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 78.672,
+            "y": 733.090021,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "Beta",
+            "x": 90.52799999999999,
+            "y": 733.090021,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 679.690027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 679.690027,
+            "width": 30.672,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 78.672,
+            "y": 679.690027,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "Beta",
+            "x": 90.52799999999999,
+            "y": 679.690027,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 649.3900299999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 649.3900299999999,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 626.290033,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 626.290033,
+            "width": 30.672,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 78.672,
+            "y": 626.290033,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "Beta",
+            "x": 90.52799999999999,
+            "y": 626.290033,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 595.9900359999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 595.9900359999999,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 572.890039,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 48,
+            "y": 572.890039,
+            "width": 30.672,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 78.672,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "Beta",
+            "x": 90.52799999999999,
+            "y": 572.890039,
+            "width": 24.504,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 6,
+        "items": [
+          {
+            "text": "Case: wrapping",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 110.944,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Start word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 733.090021,
+            "width": 499.28002943999934,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 716.8900209999999,
+            "width": 499.2800294399993,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word",
+            "x": 48,
+            "y": 700.690021,
+            "width": 208.968,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 256.96799999999996,
+            "y": 700.690021,
+            "width": 14.82000000000005,
+            "eol": false
+          },
+          {
+            "text": "End",
+            "x": 271.788,
+            "y": 700.690021,
+            "width": 20.832,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 670.390015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 670.390015,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 647.290018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Start word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 647.290018,
+            "width": 499.28002943999934,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 631.090018,
+            "width": 499.2800294399993,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word",
+            "x": 48,
+            "y": 614.890018,
+            "width": 208.968,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 256.96799999999996,
+            "y": 614.890018,
+            "width": 14.82000000000005,
+            "eol": false
+          },
+          {
+            "text": "End",
+            "x": 271.788,
+            "y": 614.890018,
+            "width": 20.832,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 584.590027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 584.590027,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 561.490015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Start word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 561.490015,
+            "width": 499.28002943999934,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 545.2900149999999,
+            "width": 499.2800294399993,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word",
+            "x": 48,
+            "y": 529.090015,
+            "width": 208.968,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 256.96799999999996,
+            "y": 529.090015,
+            "width": 14.82000000000005,
+            "eol": false
+          },
+          {
+            "text": "End",
+            "x": 271.788,
+            "y": 529.090015,
+            "width": 20.832,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 498.79000899999994,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 498.79000899999994,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 475.68999699999995,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Start word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 475.68999699999995,
+            "width": 499.30715274399904,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 459.4899969999999,
+            "width": 499.31296840799985,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word",
+            "x": 48,
+            "y": 443.2899969999999,
+            "width": 208.9680000000001,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 256.968,
+            "y": 443.2899969999999,
+            "width": 14.819999999999993,
+            "eol": false
+          },
+          {
+            "text": "End",
+            "x": 271.788,
+            "y": 443.2899969999999,
+            "width": 20.832,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 7,
+        "items": [
+          {
+            "text": "Case: tab-wrapping",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 141.15200000000002,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "This is a deliberately long prefix exceeding one tab stop",
+            "x": 48,
+            "y": 733.090021,
+            "width": 288.8136175919999,
+            "eol": false
+          },
+          {
+            "text": "Target word word word word word word",
+            "x": 336.813618,
+            "y": 733.090021,
+            "width": 210.46641172799994,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 716.8900209999999,
+            "width": 499.2800294399993,
+            "eol": true
+          },
+          {
+            "text": "word word word",
+            "x": 48,
+            "y": 700.690021,
+            "width": 87.86399999999996,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 670.390015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 670.390015,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 647.290018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "This is",
+            "x": 48,
+            "y": 647.290018,
+            "width": 33.035999999999994,
+            "eol": true
+          },
+          {
+            "text": "a deliberately",
+            "x": 48,
+            "y": 631.090018,
+            "width": 71.856,
+            "eol": true
+          },
+          {
+            "text": "long prefix",
+            "x": 48,
+            "y": 614.890018,
+            "width": 56.916,
+            "eol": true
+          },
+          {
+            "text": "exceeding one",
+            "x": 48,
+            "y": 598.690018,
+            "width": 78.456,
+            "eol": true
+          },
+          {
+            "text": "tab stop",
+            "x": 48,
+            "y": 582.490018,
+            "width": 44.76,
+            "eol": true
+          },
+          {
+            "text": "Target word word word word word word word word word word word word word word w",
+            "x": 129.61338,
+            "y": 647.290018,
+            "width": 470.42399999999964,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word",
+            "x": 129.61338,
+            "y": 631.090018,
+            "width": 330.0719999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 552.1900029999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 552.1900029999999,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 529.0899909999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "This is a deliberately long prefix exceeding one tab stop",
+            "x": 48,
+            "y": 529.0899909999999,
+            "width": 296.87999999999994,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 344.8799999999999,
+            "y": 529.0899909999999,
+            "width": 11.856000000000108,
+            "eol": false
+          },
+          {
+            "text": "Target word word word word word",
+            "x": 356.736,
+            "y": 529.0899909999999,
+            "width": 185.56799999999984,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 512.8899909999999,
+            "width": 499.2800294399993,
+            "eol": true
+          },
+          {
+            "text": "word word word word",
+            "x": 48,
+            "y": 496.6899909999999,
+            "width": 118.13999999999994,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 466.38998399999997,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 466.38998399999997,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 443.289972,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "This is a deliberately long prefix exceeding one tab stop",
+            "x": 48,
+            "y": 443.289972,
+            "width": 296.8799999999999,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 344.87999999999994,
+            "y": 443.289972,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "Target word word word word word",
+            "x": 356.73599999999993,
+            "y": 443.289972,
+            "width": 185.568,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 427.08997199999993,
+            "width": 499.31296840799985,
+            "eol": true
+          },
+          {
+            "text": "word word word word",
+            "x": 48,
+            "y": 410.88997199999994,
+            "width": 118.13999999999997,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 8,
+        "items": [
+          {
+            "text": "Case: unicode-mixed",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 151.136,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "é, Grüße – „Prüfung“",
+            "x": 48,
+            "y": 733.090021,
+            "width": 108.192,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 156.19199999999998,
+            "y": 733.090021,
+            "width": 8.892000000000024,
+            "eol": false
+          },
+          {
+            "text": "TAB",
+            "x": 165.084,
+            "y": 733.090021,
+            "width": 21.264,
+            "eol": true
+          },
+          {
+            "text": "Ende",
+            "x": 48,
+            "y": 700.690021,
+            "width": 27.384,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 670.390015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 670.390015,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 53.928,
+            "y": 647.290018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "é, Grüße – „",
+            "x": 53.928,
+            "y": 647.290018,
+            "width": 61.716,
+            "eol": true
+          },
+          {
+            "text": "Prüfung“",
+            "x": 48,
+            "y": 631.090018,
+            "width": 46.476000000000006,
+            "eol": true
+          },
+          {
+            "text": "TAB",
+            "x": 149.928,
+            "y": 647.290018,
+            "width": 21.264,
+            "eol": true
+          },
+          {
+            "text": "Ende",
+            "x": 50.964,
+            "y": 598.6900119999999,
+            "width": 27.384,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 568.390015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 568.390015,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 53.928,
+            "y": 545.290003,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "é, Grüße – „Prüfung“",
+            "x": 53.928,
+            "y": 545.290003,
+            "width": 108.19199999999998,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 162.11999999999998,
+            "y": 545.290003,
+            "width": 20.74800000000002,
+            "eol": false
+          },
+          {
+            "text": "TAB",
+            "x": 182.868,
+            "y": 545.290003,
+            "width": 21.264,
+            "eol": true
+          },
+          {
+            "text": "Ende",
+            "x": 50.964,
+            "y": 512.889978,
+            "width": 27.384,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 482.58996599999995,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 482.58996599999995,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 459.48995399999995,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "é, Grüße – „Prüfung“",
+            "x": 48,
+            "y": 459.48995399999995,
+            "width": 108.19199999999998,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 156.19199999999998,
+            "y": 459.48995399999995,
+            "width": 20.74799999999999,
+            "eol": false
+          },
+          {
+            "text": "TAB",
+            "x": 176.93999999999997,
+            "y": 459.48995399999995,
+            "width": 21.264,
+            "eol": true
+          },
+          {
+            "text": "Ende",
+            "x": 48,
+            "y": 427.08993,
+            "width": 27.384,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 9,
+        "items": [
+          {
+            "text": "Case: tab-edges",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 117.79200000000002,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Leading",
+            "x": 48,
+            "y": 733.090021,
+            "width": 42.468,
+            "eol": true
+          },
+          {
+            "text": "End",
+            "x": 48,
+            "y": 716.8900209999999,
+            "width": 20.832,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 700.690021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 700.690021,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 700.690021,
+            "width": 2.9639999999999986,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 59.088,
+            "y": 700.690021,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 684.490021,
+            "width": 481.4519999999996,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 668.2900209999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Target word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 668.2900209999999,
+            "width": 488.32799999999963,
+            "eol": true
+          },
+          {
+            "text": "word",
+            "x": 48,
+            "y": 652.090021,
+            "width": 27.311999999999994,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 621.7900239999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 621.7900239999999,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 144,
+            "y": 598.690027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Leading",
+            "x": 144,
+            "y": 598.690027,
+            "width": 42.468,
+            "eol": true
+          },
+          {
+            "text": "End",
+            "x": 48,
+            "y": 582.4900299999999,
+            "width": 20.832,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 566.290033,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 566.290033,
+            "width": 183.876,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 240,
+            "y": 566.290033,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 550.090021,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 533.8900209999999,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 517.690021,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 501.49002099999996,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 485.29002099999997,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 469.090021,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 452.89002099999993,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "word word",
+            "x": 48,
+            "y": 436.69002099999994,
+            "width": 57.58799999999998,
+            "eol": true
+          },
+          {
+            "text": "Target word word word word word word word word word word word word word word w",
+            "x": 129.61338,
+            "y": 550.090021,
+            "width": 470.42399999999964,
+            "eol": true
+          },
+          {
+            "text": "word",
+            "x": 129.61338,
+            "y": 533.8900209999999,
+            "width": 27.312000000000022,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 406.39001499999995,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 406.39001499999995,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 59.856,
+            "y": 383.29000299999996,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Leading",
+            "x": 59.856,
+            "y": 383.29000299999996,
+            "width": 42.468,
+            "eol": true
+          },
+          {
+            "text": "End",
+            "x": 48,
+            "y": 367.089991,
+            "width": 20.832,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 350.889978,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 350.889978,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 350.889978,
+            "width": 26.675999999999995,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 82.8,
+            "y": 350.889978,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 334.68996599999997,
+            "width": 481.4519999999996,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 59.856,
+            "y": 318.48996599999987,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Target word word word word word word word word word word word word word word word",
+            "x": 59.856,
+            "y": 318.48996599999987,
+            "width": 487.4240291999999,
+            "eol": true
+          },
+          {
+            "text": "word",
+            "x": 48,
+            "y": 302.28996599999994,
+            "width": 27.311999999999994,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 271.9899909999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 271.9899909999999,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 59.856,
+            "y": 248.88997799999993,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Leading",
+            "x": 59.856,
+            "y": 248.88997799999993,
+            "width": 42.468,
+            "eol": true
+          },
+          {
+            "text": "End",
+            "x": 48,
+            "y": 232.68996600000003,
+            "width": 20.832,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 216.489954,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "A",
+            "x": 48,
+            "y": 216.489954,
+            "width": 8.124,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.124,
+            "y": 216.489954,
+            "width": 26.675999999999995,
+            "eol": false
+          },
+          {
+            "text": "B",
+            "x": 82.8,
+            "y": 216.489954,
+            "width": 7.332,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 200.289942,
+            "width": 481.4519999999997,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 59.856,
+            "y": 184.08994199999995,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Target word word word word word word word word word word word word word word word",
+            "x": 59.856,
+            "y": 184.08994199999995,
+            "width": 487.42402499999963,
+            "eol": true
+          },
+          {
+            "text": "word",
+            "x": 48,
+            "y": 167.88994200000002,
+            "width": 27.311999999999994,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 10,
+        "items": [
+          {
+            "text": "Case: leading-mixed",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 145.344,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 53.928,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 53.928,
+            "y": 733.090021,
+            "width": 30.672,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 53.928,
+            "y": 716.8900209999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 53.928,
+            "y": 716.8900209999999,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 50.964,
+            "y": 700.690021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 50.964,
+            "y": 700.690021,
+            "width": 41.784,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 684.490021,
+            "width": 481.4519999999996,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 668.2900209999999,
+            "width": 420.8999999999997,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 637.990021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 637.990021,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 149.928,
+            "y": 614.8900239999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 149.928,
+            "y": 614.8900239999999,
+            "width": 30.672,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 149.928,
+            "y": 598.690027,
+            "width": 24.504,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 242.964,
+            "y": 582.4900299999999,
+            "width": 41.784,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word",
+            "x": 59.856,
+            "y": 566.290033,
+            "width": 481.45199999999966,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 550.090033,
+            "width": 420.8999999999997,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 519.790039,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 519.790039,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 68.748,
+            "y": 496.690027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 68.748,
+            "y": 496.690027,
+            "width": 30.672,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 65.784,
+            "y": 480.49001499999997,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 65.784,
+            "y": 480.49001499999997,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 80.604,
+            "y": 464.29000299999996,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 80.604,
+            "y": 464.29000299999996,
+            "width": 41.784,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word",
+            "x": 59.856,
+            "y": 448.089991,
+            "width": 481.45199999999966,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 431.88999099999995,
+            "width": 420.8999999999997,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 401.5899969999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 401.5899969999999,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 65.784,
+            "y": 378.489984,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Alpha",
+            "x": 65.784,
+            "y": 378.489984,
+            "width": 30.672,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 65.784,
+            "y": 362.289972,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Beta",
+            "x": 65.784,
+            "y": 362.289972,
+            "width": 24.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 74.676,
+            "y": 346.08995999999996,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Gamma",
+            "x": 74.676,
+            "y": 346.08995999999996,
+            "width": 41.784,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 329.889948,
+            "width": 481.4519999999997,
+            "eol": true
+          },
+          {
+            "text": "word word word word word word word word word word word word word word",
+            "x": 48,
+            "y": 313.68994799999996,
+            "width": 420.8999999999998,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 11,
+        "items": [
+          {
+            "text": "Case: long-leading",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 133.504,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "VisibleAfterIndent",
+            "x": 48,
+            "y": 733.090021,
+            "width": 98.124,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 663.4900269999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "VisibleAfterIndent",
+            "x": 48,
+            "y": 663.4900269999999,
+            "width": 98.124,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 633.190033,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 633.190033,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 593.8900359999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "VisibleAfterIndent",
+            "x": 48,
+            "y": 593.8900359999999,
+            "width": 98.124,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 563.590027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 563.590027,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 47.999999999999865,
+            "y": 540.490015,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "VisibleAfterIndent",
+            "x": 47.999999999999865,
+            "y": 540.490015,
+            "width": 98.124,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 12,
+        "items": [
+          {
+            "text": "Case: long-internal",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 135.072,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 733.090021,
+            "width": 35.844,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 83.844,
+            "y": 733.090021,
+            "width": 435.77602992000055,
+            "eol": false
+          },
+          {
+            "text": "After",
+            "x": 519.6200299200005,
+            "y": 733.090021,
+            "width": 27.659999999999943,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 679.690027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 679.690027,
+            "width": 35.844,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 83.844,
+            "y": 679.690027,
+            "width": 435.77602992000055,
+            "eol": false
+          },
+          {
+            "text": "After",
+            "x": 519.6200299200005,
+            "y": 679.690027,
+            "width": 27.659999999999943,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 649.3900299999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 649.3900299999999,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 626.290033,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 626.290033,
+            "width": 35.844,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 83.844,
+            "y": 626.290033,
+            "width": 435.77602992000055,
+            "eol": false
+          },
+          {
+            "text": "After",
+            "x": 519.6200299200005,
+            "y": 626.290033,
+            "width": 27.659999999999943,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 595.9900359999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 595.9900359999999,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 572.890039,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 572.890039,
+            "width": 35.844,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 83.844,
+            "y": 572.890039,
+            "width": 435.77603800000026,
+            "eol": false
+          },
+          {
+            "text": "After",
+            "x": 519.6200380000002,
+            "y": 572.890039,
+            "width": 27.660000000000057,
+            "eol": false
+          }
+        ]
+      },
+      {
+        "page": 13,
+        "items": [
+          {
+            "text": "Case: long-tabs",
+            "x": 48,
+            "y": 778.6900149999999,
+            "width": 112.672,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 756.190018,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Native:",
+            "x": 48,
+            "y": 756.190018,
+            "width": 32.01,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 733.090021,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 733.090021,
+            "width": 35.844,
+            "eol": false
+          },
+          {
+            "text": "After",
+            "x": 83.844,
+            "y": 733.090021,
+            "width": 27.66,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Adapted:",
+            "x": 48,
+            "y": 702.7900239999999,
+            "width": 41.17,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 679.690027,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 679.690027,
+            "width": 35.41431252,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 83.41431252000001,
+            "y": 679.690027,
+            "width": 461.0055484800001,
+            "eol": false
+          },
+          {
+            "text": "After",
+            "x": 544.4198610000001,
+            "y": 679.690027,
+            "width": 27.660000000000057,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 649.3900299999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Inline advance:",
+            "x": 48,
+            "y": 649.3900299999999,
+            "width": 66.44000000000001,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 626.290033,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 626.290033,
+            "width": 35.41431252,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 595.9900359999999,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Grouped runs:",
+            "x": 48,
+            "y": 595.9900359999999,
+            "width": 63.78999999999999,
+            "eol": false
+          },
+          {
+            "text": "",
+            "x": 48,
+            "y": 572.890039,
+            "width": 0,
+            "eol": true
+          },
+          {
+            "text": "Before",
+            "x": 48,
+            "y": 572.890039,
+            "width": 35.844,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 83.844,
+            "y": 572.890039,
+            "width": 94.84800000000001,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 178.692,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 187.18800000000002,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 199.044,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 207.54000000000002,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 219.39600000000002,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 227.892,
+            "y": 572.890039,
+            "width": 11.856000000000023,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 239.74800000000002,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 248.24400000000003,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 260.1,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 268.596,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 280.452,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 288.948,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 300.804,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 309.29999999999995,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 321.15599999999995,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 329.652,
+            "y": 572.890039,
+            "width": 11.856000000000051,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 341.50800000000004,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 350.004,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 361.86,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 370.35600000000005,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 382.21200000000005,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 390.708,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 402.564,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 411.06000000000006,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 422.91600000000005,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 431.41200000000003,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 443.26800000000003,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 451.764,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 463.62,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 472.116,
+            "y": 572.890039,
+            "width": 11.855999999999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 483.972,
+            "y": 572.890039,
+            "width": 8.496,
+            "eol": true
+          },
+          {
+            "text": "\u0000",
+            "x": 48,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 56.496,
+            "y": 556.690039,
+            "width": 11.770062504000002,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 68.266062504,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 76.762062504,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 88.53212500800001,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 97.028125008,
+            "y": 556.690039,
+            "width": 11.770062503999995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 108.798187512,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 117.29418751200001,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 129.06425001600002,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 137.560250016,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 149.33031252,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 157.82631252,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 169.596375024,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 178.09237502399998,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 189.862437528,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 198.358437528,
+            "y": 556.690039,
+            "width": 11.770062472000006,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 210.1285,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 218.6245,
+            "y": 556.690039,
+            "width": 11.77006250399998,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 230.394562504,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 238.890562504,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 250.660625008,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 259.156625008,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 270.926687512,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 279.42268751200004,
+            "y": 556.690039,
+            "width": 11.770062503999952,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 291.192750016,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 299.688750016,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 311.45881252,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 319.95481252,
+            "y": 556.690039,
+            "width": 11.770062503999952,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 331.72487502399997,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 340.22087502399995,
+            "y": 556.690039,
+            "width": 11.770062504000066,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 351.990937528,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 360.486937528,
+            "y": 556.690039,
+            "width": 11.770062472000006,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 372.257,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 380.753,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 392.523062504,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 401.019062504,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 412.789125008,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 421.285125008,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 433.05518751200003,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 441.551187512,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 453.321250016,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 461.817250016,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 473.58731252,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 482.08331252,
+            "y": 556.690039,
+            "width": 11.770062504000009,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 493.853375024,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 502.349375024,
+            "y": 556.690039,
+            "width": 11.770062503999952,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 514.1194375279999,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 522.615437528,
+            "y": 556.690039,
+            "width": 11.77006247199995,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 534.3855,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 542.8815,
+            "y": 556.690039,
+            "width": 11.770062504000066,
+            "eol": false
+          },
+          {
+            "text": "\u0000",
+            "x": 554.651562504,
+            "y": 556.690039,
+            "width": 8.496,
+            "eol": false
+          },
+          {
+            "text": " ",
+            "x": 563.147562504,
+            "y": 556.690039,
+            "width": 11.770062495999923,
+            "eol": false
+          },
+          {
+            "text": "Afte",
+            "x": 574.9176249999999,
+            "y": 556.690039,
+            "width": 23.346187512000043,
+            "eol": false
+          }
+        ]
+      }
+    ],
+    "observations": {
+      "longSpaceActualGap": 435.77602992000055,
+      "longSpaceExpectedGap": 533.52,
+      "inlineLongTabsMissingAfter": true,
+      "groupedLongTabsMissingGlyphs": true
+    }
+  },
+  "externalRequests": []
+}
