@@ -16,6 +16,9 @@ Delay-and-fail injection also verifies that a pending tab intent remains blocked
 until exact recovery and checkpointing succeed, including a failed retry.
 Cross-component reset coverage exercises the assessment reset from the feedback
 editor while feedback input is changed during the pending reset.
+Rubric interaction tests check the bundled source digest, exact anchors and
+scoring rules, pre-baseline nondisclosure, provenance mismatches and explicit
+handling of failed and mismatched digest operations.
 
 The component harness uses an in-memory adapter and stand-in navigation and
 export callbacks. Separate parent-workbench tests seed synthetic IndexedDB

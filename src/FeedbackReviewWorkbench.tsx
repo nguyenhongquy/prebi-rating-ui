@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EditableFeedbackContent } from './feedbackContracts'
-import { latestSelectedFeedbackCheckpoint, selectedFeedbackFinalizationEligibility, type ResearchSession, type Evaluation, type RejectionReasonCode } from './researchContracts'
+import { latestSelectedFeedbackCheckpoint, resolveSelectedFeedbackOriginal, selectedFeedbackFinalizationEligibility, type ResearchSession, type Evaluation, type RejectionReasonCode } from './researchContracts'
 import type { createFeedbackReviewWorkflow } from './feedbackReviewWorkflow'
 import type { AnnotatedStudentSegment, ScopedStudentContent } from './studentFeedbackProjection'
+import FeedbackRubricGuidance from './FeedbackRubricGuidance'
 import { canonicalJson } from './ratingValidation'
 import baselineQuestionnaire from '../questionnaires/g1.1/feedback-baseline-1.0.0.json'
 import finalQuestionnaire from '../questionnaires/g1.1/feedback-final-1.0.0.json'
@@ -887,7 +888,7 @@ export default function FeedbackReviewWorkbench({
           </>}
           {tab === 'assessment' && content && <>
             <h3>Assessment</h3>
-            <p>Für diesen Arbeitsbereich liegt kein überprüfbarer Bewertungsleitfaden mit Rubrikankern vor.</p>
+            <FeedbackRubricGuidance provenance={resolveSelectedFeedbackOriginal(session).provenance} />
             {contentMode === 'original' ? <>
               <p>Unverändertes Original (schreibgeschützt)</p>
               {informed.original_content.assessment.component_assessments.map(item => <article key={item.dimension_id}>

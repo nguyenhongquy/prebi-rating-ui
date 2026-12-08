@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { confirmPair, createConfirmedSession, now } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
@@ -37,8 +38,12 @@ after(async () => {
   await server?.close()
 })
 
-function selectedSession() {
+function selectedSession(provenanceChange) {
   const pair = confirmPair(createConfirmedSession({ text: 'Synthetic reflection for interaction tests.' }))
+  if (provenanceChange) {
+    Object.assign(pair.feedback.conditions.G1.original.provenance, provenanceChange)
+    Object.assign(pair.feedback.conditions['G1.1'].original.provenance, provenanceChange)
+  }
   const assigned = domain.initializeFeedbackReview(pair, now, () => 0)
   const selected = domain.selectFeedbackCandidate(domain.skipPairedFeedbackEvaluation(assigned, now), 'A', now)
   return domain.recordEvaluation(selected, {
@@ -62,7 +67,7 @@ function withChangedAssessment(session, value) {
   return domain.checkpointSelectedFeedback(domain.updateSelectedFeedbackDraft(session, content, now), 'field_blur', now)
 }
 
-async function open(session, ready = 'Stärken 1') {
+async function open(session, ready = 'Stärken 1', initScript) {
   const context = await browser.newContext({ serviceWorkers: 'block' })
   const errors = []
   const blockedRequests = []
@@ -74,6 +79,7 @@ async function open(session, ready = 'Stärken 1') {
     return route.continue()
   })
   await context.addInitScript(seed => { window.wp6Seed = seed }, session)
+  if (initScript) await context.addInitScript(initScript)
   const page = await context.newPage()
   page.on('pageerror', error => errors.push(error.message))
   page.on('dialog', dialog => dialog.accept())
@@ -91,6 +97,8 @@ async function open(session, ready = 'Stärken 1') {
 
 const baselineQuestionnaire = JSON.parse(readFileSync(new URL('../questionnaires/g1.1/feedback-baseline-1.0.0.json', import.meta.url)))
 const finalQuestionnaire = JSON.parse(readFileSync(new URL('../questionnaires/g1.1/feedback-final-1.0.0.json', import.meta.url)))
+const rubricBytes = readFileSync(new URL('../rubrics/g1.1/unterrichtsreflexion-expert-1.3.0.json', import.meta.url))
+const rubric = JSON.parse(rubricBytes)
 
 async function assertQuestionnaire(page, questionnaire) {
   for (const item of questionnaire.items) {
@@ -120,17 +128,75 @@ test('blinded comparison and selected baseline disclose only their permitted con
     assert.equal(rendered.includes(pair.feedback.conditions.G1.original.provenance.run_id), false)
     assert.equal(rendered.includes(pair.feedback.conditions['G1.1'].original.provenance.run_id), false)
     assert.equal(await page.getByRole('tab', { name: 'Bewertung' }).count(), 0)
+    assert.equal(await page.getByText('Rubrikanker und Bewertungshinweise').count(), 0)
     await page.getByRole('button', { name: 'Gesamte Bewertung ausdrücklich überspringen' }).click()
     await page.getByRole('button', { name: 'Kandidat A auswählen' }).click()
     await page.getByRole('heading', { name: 'Ausgangsbewertung der ausgewählten Originalfassung' }).waitFor()
     await assertQuestionnaire(page, baselineQuestionnaire)
     assert.equal(await page.getByRole('tab', { name: 'Bewertung' }).count(), 0)
+    assert.equal(await page.getByText('Rubrikanker und Bewertungshinweise').count(), 0)
     assert.equal((await durable(page)).feedback.review.selection.label, 'A')
     await page.getByRole('button', { name: 'Ausgangsbewertung ausdrücklich überspringen' }).click()
     await page.getByLabel('Stärken 1').waitFor()
     assert.equal((await durable(page)).evaluations.find(item => item.questionnaire_id === 'feedback_baseline').status, 'skipped')
   } finally { await ui.close() }
 })
+
+test('selected artifact provenance resolves the exact approved rubric anchors and scoring rules', async () => {
+  const digest = createHash('sha256').update(rubricBytes).digest('hex')
+  assert.equal(digest, 'a44919040b64274985d3a086441ac41f07e58d716175336b4825c64f5d2fbcc0')
+  const ui = await open(selectedSession())
+  const { page } = ui
+  try {
+    await page.getByRole('tab', { name: 'Bewertung', exact: true }).click()
+    const summary = page.getByText('Rubrikanker und Bewertungshinweise', { exact: true })
+    await summary.waitFor()
+    await summary.click()
+    assert.ok((await page.locator('.feedback-review-editor').innerText()).includes(digest))
+    for (const dimension of rubric.dimensions) {
+      await page.getByRole('heading', { name: `${dimension.dimension_id} – ${dimension.name}` }).waitFor()
+      for (const anchor of Object.values(dimension.bands)) assert.equal(await page.getByText(anchor, { exact: true }).count(), 1)
+    }
+    for (const guidance of [rubric.assessment_principles.decision_rule, rubric.assessment_principles.scoring_precision]) {
+      assert.equal(await page.getByText(guidance, { exact: true }).count(), 1)
+    }
+  } finally { await ui.close() }
+})
+
+for (const provenance of [
+  { rubric_id: 'other-rubric' },
+  { rubric_version: '9.9.9' },
+  { rubric_artifact_sha256: 'f'.repeat(64) },
+]) {
+  test(`mismatched rubric ${Object.keys(provenance)[0]} never displays scoring guidance`, async () => {
+    const ui = await open(selectedSession(provenance))
+    const { page } = ui
+    try {
+      await page.getByRole('tab', { name: 'Bewertung', exact: true }).click()
+      await page.getByText('Für die Rubrik der ausgewählten Rückmeldung liegt kein überprüfbarer Bewertungsleitfaden vor.').waitFor()
+      assert.equal(await page.getByText('Rubrikanker und Bewertungshinweise').count(), 0)
+    } finally { await ui.close() }
+  })
+}
+
+for (const [scenario, initScript] of [
+  ['digest failure', () => {
+    Object.defineProperty(crypto.subtle, 'digest', { value: () => Promise.reject(new Error('Synthetic digest failure')) })
+  }],
+  ['digest mismatch', () => {
+    Object.defineProperty(crypto.subtle, 'digest', { value: () => Promise.resolve(new Uint8Array(32).buffer) })
+  }],
+]) {
+  test(`rubric ${scenario} explicitly withholds guidance`, async () => {
+    const ui = await open(selectedSession(), 'Stärken 1', initScript)
+    const { page } = ui
+    try {
+      await page.getByRole('tab', { name: 'Bewertung', exact: true }).click()
+      await page.getByRole('alert').getByText('Die Rubrikdatei konnte nicht anhand ihrer Prüfsumme überprüft werden. Bewertungsanker werden nicht angezeigt.').waitFor()
+      assert.equal(await page.getByText('Rubrikanker und Bewertungshinweise').count(), 0)
+    } finally { await ui.close() }
+  })
+}
 
 test('keyboard editing, exact questionnaire and evidence destinations lead to durable approval', async () => {
   const ui = await open(selectedSession())
