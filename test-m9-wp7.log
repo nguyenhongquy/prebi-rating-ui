@@ -1,0 +1,22 @@
+
+> prebi-rating-ui@0.1.0 test:m9-wp7
+> node tests/run.mjs --m9-wp7
+
+✔ WP7 shared navigation, research export, persisted template and approved previews (3043.688166ms)
+✔ WP7 generates actual individual and ZIP downloads and revokes disclosure on consent loss (2211.917542ms)
+✔ WP7 prevents overlapping export actions before the UI rerenders (1176.82775ms)
+✔ WP7 navigation, consent and preview controls support keyboard activation (1441.537791ms)
+✔ WP7 switches away from an active review only after its draft is durable and returns to it (2634.66675ms)
+✔ WP7 respects the correction draft exit dialog before navigation (1440.769833ms)
+✔ WP7 workspace replacement discards previously generated archive and preview (1964.03275ms)
+✔ WP7 selection stays scoped to approved sessions and snapshots preserve research records (1849.843791ms)
+✔ WP7 partial and ZIP-only failures expose safe retry without stale archive (1995.207583ms)
+✔ WP7 rejects oversized selection without truncation and supports read-only mobile view (3015.572792ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 21273.964
