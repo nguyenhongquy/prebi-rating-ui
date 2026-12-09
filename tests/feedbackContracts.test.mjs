@@ -15,6 +15,23 @@ const fixtures10 = new URL('../schemas/g1.1/fixtures/feedback-generation/1.0.0/'
 const fixtures11 = new URL('../schemas/g1.1/fixtures/feedback-generation/1.1.0/', import.meta.url)
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 
+test('standard contracts reject demo synthetic generation evidence and pairs', () => {
+  const session = createConfirmedSession()
+  const pair = createPairArtifacts(session)
+  for (const artifact of Object.values(pair)) {
+    artifact.provenance.backend_commit = '0'.repeat(40)
+    artifact.provenance.model_name = 'synthetic-fixture-model-no-provider'
+    artifact.provenance.generation_parameters = { fixture_mode: 'synthetic-no-provider' }
+  }
+  const context = {
+    condition: 'G1', documentId: session.reflection_id,
+    confirmedAnalyticsReference: pair.G1.confirmed_analytics_reference,
+    confirmedAnalytics: session.analytics.reviewed,
+  }
+  assert.throws(() => contracts.validateFeedbackArtifact(pair.G1, context), /Synthetic backend commit sentinel/)
+  assert.ok(contracts.compareFeedbackPair(pair.G1, pair['G1.1']).reasons.includes('synthetic_provenance'))
+})
+
 test('both authoritative Draft 2020-12 schemas compile and their request/artifact fixtures validate', () => {
   for (const [version, directory, requestNames, artifactNames] of [
     ['1.0.0', fixtures10, ['request.json'], ['artifact.json']],

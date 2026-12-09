@@ -787,6 +787,20 @@ export class G11Workspace {
     finally { operation.release() }
   }
 
+  async resetDemo(): Promise<void> {
+    requireThat(isDemoBuild, 'Zurücksetzen ist nur im Demo-Modus verfügbar.')
+    const operation = this.claimWorkspaceOperation()
+    try {
+      await this.flush()
+      requireThat(operation.isCurrent(), 'Die Bearbeitung wurde während des Vorgangs übernommen.')
+      await this.commitWorkspaceWrite(operation.isCurrent, () => this.storage.replaceSessions(G11_PREFIX, []))
+      this.workspaceEpoch++
+      this.appliedSnapshots.clear()
+      this.pending.clear()
+      this.persistence.clear()
+    } finally { operation.release() }
+  }
+
   private async restoreWhileLocked(value: unknown, confirmReplacement: boolean, isCurrent: () => boolean): Promise<'restored' | 'identical'> {
     await this.flush()
     const workspace = migrateWorkspaceExport(value)

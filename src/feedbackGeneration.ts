@@ -22,6 +22,7 @@ import {
 } from './generationLifecycle'
 import { canonicalJson } from './ratingValidation'
 import type { FeedbackCondition } from './feedbackContracts'
+import { isDemoBuild } from './demoMode'
 
 export type FeedbackEligibility =
   | { eligible: true; conditions: FeedbackCondition[] }
@@ -110,7 +111,7 @@ function evaluateFeedbackEligibility(
   persistenceState: PersistenceState,
 ): FeedbackEligibility {
   if (!writable) return { eligible: false, reason: 'Der Arbeitsbereich ist schreibgeschützt.' }
-  if (!consent) return { eligible: false, reason: 'Die Zustimmung zur externen Verarbeitung fehlt.' }
+  if (!consent) return { eligible: false, reason: isDemoBuild ? 'Die simulierte Demo-Berechtigung fehlt.' : 'Die Zustimmung zur externen Verarbeitung fehlt.' }
   if (persistenceState !== 'saved') return { eligible: false, reason: 'Der aktuelle Arbeitsstand ist nicht vollständig gespeichert.' }
   if (session.stage !== 'analytics_confirmed') return { eligible: false, reason: 'Erforderlich sind bestätigte und noch nicht abgelehnte Analysen.' }
   const analytics = session.analytics

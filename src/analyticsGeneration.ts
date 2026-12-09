@@ -7,6 +7,7 @@ import {
   type PersistenceState,
 } from './g11Workspace'
 import { canonicalJson } from './ratingValidation'
+import { isDemoBuild } from './demoMode'
 import {
   checkPendingGenerationSnapshot,
   persistGenerationSnapshot,
@@ -25,7 +26,7 @@ export function analyticsEligibility(
   allowPending = false,
 ): AnalyticsEligibility {
   if (!writable) return { eligible: false, reason: 'Der Arbeitsbereich ist schreibgeschützt.' }
-  if (!consent) return { eligible: false, reason: 'Die Zustimmung zur externen Verarbeitung fehlt.' }
+  if (!consent) return { eligible: false, reason: isDemoBuild ? 'Die simulierte Demo-Berechtigung fehlt.' : 'Die Zustimmung zur externen Verarbeitung fehlt.' }
   if (persistenceState !== 'saved') return { eligible: false, reason: 'Der aktuelle Arbeitsstand ist nicht vollständig gespeichert.' }
   if (!['prepared', 'analytics_review'].includes(session.stage)) return { eligible: false, reason: 'Die Reflexion befindet sich nicht in einer freigegebenen Vorbereitungsphase.' }
   if (session.analytics) return { eligible: false, reason: 'Für diese Reflexion liegt bereits eine erfolgreiche Analyse vor.' }

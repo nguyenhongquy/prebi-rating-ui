@@ -14,6 +14,13 @@ const addFormats = require('ajv-formats')
 
 const now = '2026-11-29T14:22:00.000Z'
 
+test('standard workspace import rejects the demo backup envelope', () => {
+  assert.throws(() => domain.parseWorkspaceExport({
+    kind: 'prebi_demo_backup', version: '0.1',
+    warning: 'SYNTHETISCH - KEINE FORSCHUNGSDATEN', workspace: {},
+  }))
+})
+
 test('WP3 schema and runtime agree on plain-text configuration boundaries and shape', () => {
   const schema = JSON.parse(readFileSync(new URL('../schemas/g1.1/workspace-export-1.5.0.schema.json', import.meta.url), 'utf8'))
   const ajv = new Ajv({ allErrors: true })

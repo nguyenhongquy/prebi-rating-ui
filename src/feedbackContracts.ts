@@ -4,6 +4,7 @@ import addFormats from 'ajv-formats'
 import feedbackArtifactSchema10 from '../schemas/g1.1/feedback-generation-1.0.0.schema.json'
 import feedbackArtifactSchema11 from '../schemas/g1.1/feedback-generation-1.1.0.schema.json'
 import { canonicalJson } from './ratingValidation'
+import { isDemoBuild } from './demoMode'
 
 export type FeedbackCondition = 'G1' | 'G1.1'
 
@@ -187,7 +188,9 @@ function validateArtifactSemantics(value: Record<string, unknown>, context: Feed
   requireThat(canonicalJson(reference) === canonicalJson(sourceReference), 'Feedback analytics reference does not match the locked reference.')
   requireThat(provenance.condition === context.condition, 'Feedback condition does not match the requested condition.')
   requireThat(isGenerationUtcTimestamp(provenance.generation_timestamp), 'Feedback generation timestamp must be UTC.')
-  requireThat(context.allowSyntheticCommit || provenance.backend_commit !== '0'.repeat(40),
+  requireThat(context.allowSyntheticCommit || provenance.backend_commit !== '0'.repeat(40)
+    || (isDemoBuild && provenance.model_name === 'synthetic-fixture-model-no-provider'
+      && provenance.generation_parameters.fixture_mode === 'synthetic-no-provider'),
     'Synthetic backend commit sentinel is not valid generation evidence.')
   if (context.expectedBackendCommit !== undefined) {
     requireThat(provenance.backend_commit === context.expectedBackendCommit,
@@ -379,7 +382,11 @@ export function compareFeedbackPair(
   if (left.condition !== 'G1' || right.condition !== 'G1.1') reasons.push('condition_mismatch')
   if (left.run_id === right.run_id) reasons.push('run_id_collision')
   if (g1.schema_version !== '1.1.0' || g11.schema_version !== '1.1.0') reasons.push('schema_mismatch')
-  if (left.backend_commit === '0'.repeat(40) || right.backend_commit === '0'.repeat(40)) reasons.push('synthetic_provenance')
+  if ((left.backend_commit === '0'.repeat(40) || right.backend_commit === '0'.repeat(40))
+    && !(isDemoBuild && left.backend_commit === '0'.repeat(40) && right.backend_commit === '0'.repeat(40)
+      && left.model_name === 'synthetic-fixture-model-no-provider' && right.model_name === left.model_name
+      && left.generation_parameters.fixture_mode === 'synthetic-no-provider'
+      && right.generation_parameters.fixture_mode === 'synthetic-no-provider')) reasons.push('synthetic_provenance')
   if (g1.document_id !== g11.document_id
     || canonicalJson(g1.confirmed_analytics_reference) !== canonicalJson(g11.confirmed_analytics_reference)) {
     reasons.push('source_mismatch')

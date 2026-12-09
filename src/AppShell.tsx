@@ -1,5 +1,6 @@
 import { useRef, type ChangeEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { Download, Trash2, Upload } from 'lucide-react'
+import { isDemoBuild } from './demoMode'
 import './AppShell.css'
 
 function ProjectLogo({ className = '' }: { className?: string }) {
@@ -42,14 +43,14 @@ export function AppShell({ workflow, context, children, onNavigate, workspaceSec
       <div className="app-context">
         <div className="app-context-summary"><strong>{title}</strong>{context}</div>
         <div className="application-navigation">
-          <nav className="user-area-navigation" aria-label="Benutzerbereich">
+          {!isDemoBuild && <nav className="user-area-navigation" aria-label="Benutzerbereich">
             <a href="?workflow=pairwise" onClick={handleNavigation} aria-current={!lecturerArea ? 'page' : undefined}>Experten</a>
             <a href="?workflow=preparation" onClick={handleNavigation} aria-current={lecturerArea ? 'page' : undefined}>Dozierende</a>
-          </nav>
+          </nav>}
           <nav className="workflow-navigation" aria-label={lecturerArea ? 'Dozierenden-Arbeitsbereich' : 'Experten-Arbeitsbereich'}>
             {lecturerArea
               ? <>
-                <a href="?workflow=preparation" onClick={handleNavigation} aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>
+                {!isDemoBuild && <a href="?workflow=preparation" onClick={handleNavigation} aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>}
                 <a href="?workflow=g1.1" onClick={event => {
                   if (g11 && onWorkspaceSectionChange && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
                     event.preventDefault()

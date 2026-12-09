@@ -1,4 +1,5 @@
 import { getReflectionAnalyticsValidator } from './researchContracts'
+import { isDemoBuild } from './demoMode'
 
 export const ANALYTICS_ENDPOINT = '/api/g1.1/analytics'
 export const MAX_ANALYTICS_ID_CODE_POINTS = 128
@@ -116,6 +117,7 @@ export async function generateAnalytics(
   } = {},
 ): Promise<AnalyticsGenerationResult> {
   const body = validateAnalyticsPayload(documentId, reflectionText)
+  if (isDemoBuild && !options.fetcher) throw new AnalyticsApiError('invalid_request', 'continue', 'Im Demo-Modus ist kein Analysedienst verfügbar.')
   const fetcher = options.fetcher ?? fetch
   const timeoutMs = options.timeoutMs ?? DEFAULT_ANALYTICS_TIMEOUT_MS
   const controller = new AbortController()

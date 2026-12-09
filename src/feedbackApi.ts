@@ -7,6 +7,7 @@ import {
   type FeedbackGenerationRequest,
 } from './feedbackContracts'
 import { getReflectionAnalyticsValidator } from './researchContracts'
+import { isDemoBuild } from './demoMode'
 
 export const FEEDBACK_ENDPOINT = '/api/v2/feedback'
 export const MAX_FEEDBACK_BODY_BYTES = 2_411_745
@@ -101,6 +102,7 @@ export async function generateFeedback(
   } = {},
 ): Promise<FeedbackGenerationResult> {
   const request = createFeedbackGenerationRequest(condition, confirmedAnalytics, confirmedAnalyticsReference)
+  if (isDemoBuild && !options.fetcher) throw new FeedbackApiError('invalid_request', 'continue', 'Im Demo-Modus ist kein Feedbackdienst verfügbar.')
   const body = serializeFeedbackGenerationRequest(request)
   const documentId = request.confirmed_analytics.document_id
   if (typeof documentId !== 'string') throw new FeedbackApiError('invalid_request', 'continue', 'Die Reflexionskennung fehlt.')

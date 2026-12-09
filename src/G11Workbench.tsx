@@ -33,6 +33,11 @@ import FeedbackLetterEditor from './FeedbackLetterEditor'
 import G11Export from './G11Export'
 import type { FeedbackLetterConfiguration } from './feedbackLetterConfiguration'
 import { canDiscloseToStudents, canProcessExternally, canReviewResearch } from './workspaceAuthorizations'
+import { isDemoBuild } from './demoMode'
+import { demoBundle } from './demoFixtures'
+import { generateDemoAnalytics, generateDemoFeedback } from './demoGeneration'
+import { createDemoBackup, parseDemoBackup } from './demoBackup'
+import { createDemoInitialWorkspace } from './demoInitialWorkspace'
 import './G11Workbench.css'
 
 type DraftDestination =
@@ -117,7 +122,7 @@ export default function G11Workbench() {
   const externalAllowed = canProcessExternally(currentAuthorizations)
   const reviewAllowed = canReviewResearch(currentAuthorizations)
   const disclosureEpoch = useRef(0)
-  const preparationComplete = useRef(new URLSearchParams(window.location.search).get('preparationComplete') === '1')
+  const preparationComplete = useRef(!isDemoBuild && new URLSearchParams(window.location.search).get('preparationComplete') === '1')
   const [batchSelection, setBatchSelection] = useState<ResearchSession['session_id'][]>([])
   const [feedbackBatchSelection, setFeedbackBatchSelection] = useState<ResearchSession['session_id'][]>([])
   const [batchEligibility, setBatchEligibility] = useState<Record<string, AnalyticsEligibility>>({})
@@ -151,6 +156,7 @@ export default function G11Workbench() {
     flushPendingAutosave: () => autosaver.current.flush(),
   }))
   const coordinator = useRef(new AnalyticsGenerationCoordinator(workspace.current, {
+    ...(isDemoBuild ? { generate: generateDemoAnalytics } : {}),
     hasConsent: () => canProcessExternally(authorizations()),
     onChange: setGenerationProgress,
   }))
@@ -167,6 +173,7 @@ export default function G11Workbench() {
     message: '',
   })
   const feedbackCoordinator = useRef(new PairedFeedbackGenerationCoordinator(workspace.current, {
+    ...(isDemoBuild ? { generate: generateDemoFeedback } : {}),
     hasConsent: () => canProcessExternally(authorizations()),
     onChange: setFeedbackProgress,
   }))
@@ -421,12 +428,37 @@ export default function G11Workbench() {
   async function initialize() {
     refreshCoordinator.current.invalidate()
     setError('')
+    setBusy(true)
     try {
-      const meta = await workspace.current.initialize(lecturerId.trim())
+      if (isDemoBuild && await workspace.current.metadata()) {
+        await refresh()
+        setNotice('Ein vorhandener Demo-Arbeitsbereich bleibt unverändert.')
+        return
+      }
+      if (isDemoBuild) await workspace.current.restore(await createDemoInitialWorkspace(), false)
+      const meta = isDemoBuild ? await workspace.current.metadata() : await workspace.current.initialize(lecturerId.trim())
+      if (!meta) throw new Error('Der Arbeitsbereich konnte nicht initialisiert werden.')
       setMetadata(meta)
       await refresh()
       setNotice('Arbeitsbereich initialisiert. Lokale Speicherung schützt nicht vor Browserdatenlöschung oder Geräteausfall.')
     } catch (caught) { setError(message(caught)) }
+    finally { setBusy(false) }
+  }
+
+  async function resetDemo() {
+    if (!window.confirm('Alle gespeicherten Demo-Daten dieses Arbeitsbereichs löschen? Diese Aktion kann nicht rückgängig gemacht werden.')) return
+    setBusy(true)
+    setError('')
+    try {
+      await autosaver.current.flush()
+      await workspace.current.resetDemo()
+      resetAuthorizations()
+      refreshCoordinator.current.clearIntendedSelection()
+      refreshCoordinator.current.invalidate()
+      await refresh()
+      setNotice('Der Demo-Arbeitsbereich wurde gelöscht.')
+    } catch (caught) { setError(message(caught)) }
+    finally { setBusy(false) }
   }
 
   async function importBundle(event: ChangeEvent<HTMLInputElement>) {
@@ -1039,7 +1071,8 @@ export default function G11Workbench() {
     setBusy(true)
     try {
       if (file.size > MAX_WORKSPACE_EXPORT_BYTES) throw new Error('Der Arbeitsbereichsexport ist zu groß.')
-      const imported = parseWorkspaceExport(JSON.parse(await file.text()))
+      const value: unknown = JSON.parse(await file.text())
+      const imported = isDemoBuild ? parseDemoBackup(value) : parseWorkspaceExport(value)
       await autosaver.current.flush()
       let outcome: 'restored' | 'identical'
       try {
@@ -1236,7 +1269,7 @@ export default function G11Workbench() {
                   : !writable
                     ? 'Der Arbeitsbereich ist schreibgeschützt.'
                     : !externalAllowed
-                      ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
+                      ? isDemoBuild ? 'Aktivieren Sie die simulierten Demo-Berechtigungen.' : 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
                       : selectedEligibility?.eligible
                         ? 'Analyse kann gestartet werden.'
                         : selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'
@@ -1257,14 +1290,14 @@ export default function G11Workbench() {
                 : !writable
                   ? 'Der Arbeitsbereich ist schreibgeschützt.'
                   : !externalAllowed
-                    ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
+                    ? isDemoBuild ? 'Aktivieren Sie die simulierten Demo-Berechtigungen.' : 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
                     : selectedFeedbackEligibility?.eligible
                         ? 'Die fehlenden Rückmeldungen können angefragt werden.'
                         : selectedFeedbackEligibility?.reason ?? 'Startberechtigung wird geprüft.'
   const batchActionReason = !writable
     ? 'Der Arbeitsbereich ist schreibgeschützt.'
     : !externalAllowed
-      ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
+      ? isDemoBuild ? 'Aktivieren Sie die simulierten Demo-Berechtigungen.' : 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
       : !batchSelection.length
         ? 'Wählen Sie mindestens eine analysierbare Reflexion aus.'
         : !batchSelection.some(id => eligibleBatchIds.includes(id))
@@ -1279,7 +1312,7 @@ export default function G11Workbench() {
   const feedbackBatchActionReason = !writable
     ? 'Der Arbeitsbereich ist schreibgeschützt.'
     : !externalAllowed
-      ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
+      ? isDemoBuild ? 'Aktivieren Sie die simulierten Demo-Berechtigungen.' : 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
       : !feedbackBatchSelection.length
         ? 'Wählen Sie mindestens eine generierungsfähige Reflexion aus.'
         : !feedbackBatchSelection.some(id => eligibleFeedbackIds.includes(id))
@@ -1319,6 +1352,15 @@ export default function G11Workbench() {
       if (!pendingFinalization && section !== workspaceSection) requestDestination({ kind: 'workspace-section', section })
     }}>
     <main className="g11-workspace">
+      {isDemoBuild && <section aria-label="Demo-Hinweis" className="g11-warning">
+        <h1>PReBi Demo v0.1</h1>
+        <p>Nur synthetische Beispiele. Keine echten Reflexionen oder Forschungsdaten eingeben. Analyse und Rückmeldung werden lokal simuliert; es findet keine KI- oder Backend-Verarbeitung statt.</p>
+        <p>Starten Sie die Demo, aktivieren Sie die simulierten Berechtigungen und wählen Sie eine Reflexion. Prüfen und bestätigen Sie die Analyse; anschließend können Sie Rückmeldungen vergleichen, bearbeiten und entscheiden.</p>
+        <p>Rückmeldekanal und rechtliche Informationen sind noch nicht institutionell freigegeben. Diese Version ist nicht zur Veröffentlichung freigegeben. Der getrennte lokale Speicher ist keine Sicherheitsgrenze gegenüber anderen Anwendungen derselben Web-Origin.</p>
+        <details><summary>Synthetische Vorbereitungsbeispiele anzeigen</summary>
+          {demoBundle.reflections.map(reflection => <p key={reflection.reflection_id}><strong>{reflection.reflection_label}:</strong> {reflection.prepared_text}</p>)}
+        </details>
+      </section>}
       <header className="g11-page-heading">
         <h1>{workspaceSection === 'export' ? 'Export' : 'Reflexionsanalyse'}</h1>
         <p>Der Arbeitsbereich wird lokal in diesem Browser gespeichert. Lokale Daten sind keine externe Sicherung und können durch Browserdatenlöschung oder Geräteausfall verloren gehen.</p>
@@ -1333,28 +1375,30 @@ export default function G11Workbench() {
       </section>}
       {metadata === undefined && <section>
         <h2>Arbeitsbereich einrichten</h2>
-        <label>Arbeitsbereichscode <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={!writable} /></label>
-        <button disabled={!writable || !lecturerId.trim()} onClick={() => void initialize()}>Arbeitsbereich initialisieren</button>
+        {!isDemoBuild && <label>Arbeitsbereichscode <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={!writable} /></label>}
+        <button disabled={!writable || busy || (!isDemoBuild && !lecturerId.trim())} onClick={() => void initialize()}>{isDemoBuild ? 'Demo mit Beispielen starten' : 'Arbeitsbereich initialisieren'}</button>
       </section>}
       {metadata && <>
         <section aria-label="Forschungsvoraussetzungen">
           <label className="g11-consent g11-research-consent">
             <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} />
-            Ich bestätige für diese Anwendungssitzung, dass die Forschungsvoraussetzungen für die Verwendung dieser Daten erfüllt sind.
+            {isDemoBuild ? 'Ich aktiviere die simulierte Berechtigung für synthetische Demo-Daten.' : 'Ich bestätige für diese Anwendungssitzung, dass die Forschungsvoraussetzungen für die Verwendung dieser Daten erfüllt sind.'}
           </label>
-          <p>Diese Bestätigung ersetzt weder die Einwilligung der Teilnehmenden noch die institutionelle Genehmigung.</p>
+          <p>{isDemoBuild ? 'Dies ist keine Forschungseinwilligung oder institutionelle Genehmigung.' : 'Diese Bestätigung ersetzt weder die Einwilligung der Teilnehmenden noch die institutionelle Genehmigung.'}</p>
         </section>
         <details className="g11-management">
           <summary>Arbeitsbereich verwalten</summary>
           <div className="g11-management-content">
             <p>Arbeitsbereichscode: <strong>{metadata.lecturer_id}</strong></p>
             <div className="g11-actions">
-              <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'import' })}>Reflexionspaket importieren</button>
-              <input ref={bundleInput} hidden type="file" accept="application/json,.json" onChange={event => void importBundle(event)} />
+              {!isDemoBuild && <><button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'import' })}>Reflexionspaket importieren</button>
+              <input ref={bundleInput} hidden type="file" accept="application/json,.json" onChange={event => void importBundle(event)} /></>}
               <button disabled={!writable || busy || Boolean(pendingFinalization)} onClick={() => requestDestination({ kind: 'export' })}>Arbeitsstand exportieren</button>
               <button disabled={!writable || busy || Boolean(pendingFinalization) || workspace.current.generationActive} onClick={() => requestDestination({ kind: 'restore' })}>Arbeitsstand wiederherstellen</button>
               <input ref={restoreInput} hidden type="file" accept="application/json,.json" onChange={event => void restoreWorkspace(event)} />
+              {isDemoBuild && <button type="button" disabled={!writable || busy || generationPreparing || workspace.current.generationActive || Boolean(pendingFinalization) || Boolean(correctionDraft) || Boolean(evaluationDraft) || reviewWorkbenchOpen || feedbackReviewWorkflow.current.hasPendingRecovery || workspaceSaveState !== 'saved'} onClick={() => void resetDemo()}>Demo zurücksetzen</button>}
             </div>
+            {isDemoBuild && reviewWorkbenchOpen && <p>Schließen Sie die Rückmeldungsprüfung über „Zur Generierung“, bevor Sie die Demo zurücksetzen.</p>}
             <p role="status">
               {changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'}
               {' · Letzter Export: '}{latestExport}. Eine externe oder sichere Aufbewahrung ist nicht bestätigt.
@@ -1542,10 +1586,10 @@ export default function G11Workbench() {
 
                 {generationTask === 'analytics' ? <section className="g11-generation" aria-labelledby="g11-generation-title">
                   <h2 id="g11-generation-title">Analyse starten</h2>
-                  <p>Für die Analyse werden Reflexionskennung und vorbereiteter Text übertragen. Anfragen werden einzeln und nacheinander verarbeitet; nach einem Neustart erfolgt keine automatische Wiederholung.</p>
+                  <p>{isDemoBuild ? 'Die Analyse wird ausschließlich lokal simuliert; es werden keine Reflexionen übertragen.' : 'Für die Analyse werden Reflexionskennung und vorbereiteter Text übertragen. Anfragen werden einzeln und nacheinander verarbeitet; nach einem Neustart erfolgt keine automatische Wiederholung.'}</p>
                   <label className="g11-consent">
                     <input type="checkbox" checked={externalConsent} onChange={event => changeExternalConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
-                    Ich stimme der externen Verarbeitung der ausgewählten Reflexionen und ihrer bestätigten Analysen durch den Analyse- und Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+                    {isDemoBuild ? 'Ich aktiviere die simulierte lokale Generierung für diese Demo-Sitzung.' : 'Ich stimme der externen Verarbeitung der ausgewählten Reflexionen und ihrer bestätigten Analysen durch den Analyse- und Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.'}
                   </label>
                   <p className="g11-selected-status">
                     Status: <strong>{selectedSessionSummary
@@ -1643,7 +1687,7 @@ export default function G11Workbench() {
                   <p>Ein vollständiges Paar ist nur dann für den nachgelagerten Rückmeldungsvergleich bereit, wenn beide vergleichbaren Originale dauerhaft gespeichert sind. Der nachgelagerte Review-Workbench öffnet sich erst nach ausdrücklichem Start.</p>
                   <label className="g11-consent">
                     <input type="checkbox" checked={externalConsent} onChange={event => changeExternalConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
-                    Ich stimme der externen Verarbeitung der ausgewählten Reflexionen und ihrer bestätigten Analysen durch den Analyse- und Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+                    {isDemoBuild ? 'Ich aktiviere die simulierte lokale Generierung für diese Demo-Sitzung.' : 'Ich stimme der externen Verarbeitung der ausgewählten Reflexionen und ihrer bestätigten Analysen durch den Analyse- und Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.'}
                   </label>
                   <p className="g11-selected-status">
                     Status: <strong>{selectedFeedbackPair?.status ?? 'Keine Reflexion ausgewählt.'}</strong>
@@ -2081,11 +2125,12 @@ function EvaluationSummary({ evaluation, index }: { evaluation: Evaluation; inde
 }
 
 function downloadJson(value: WorkspaceExport) {
-  const url = URL.createObjectURL(new Blob([serializeWorkspaceExport(value)], { type: 'application/json' }))
+  const contents = isDemoBuild ? JSON.stringify(createDemoBackup(value), null, 2) : serializeWorkspaceExport(value)
+  const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }))
   const link = document.createElement('a')
   const stamp = new Date().toISOString().replace('T', '_').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z')
   link.href = url
-  link.download = `prebi-g1.1_${value.lecturer_id}_${stamp}.json`
+  link.download = isDemoBuild ? `DEMO-prebi_${stamp}.json` : `prebi-g1.1_${value.lecturer_id}_${stamp}.json`
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

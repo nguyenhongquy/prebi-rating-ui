@@ -3,6 +3,7 @@ import { FIXED_FEEDBACK_DISCLOSURE } from './feedbackLetterConfiguration'
 import type { AnnotatedStudentSegment } from './studentFeedbackProjection'
 import type { StudentLetterPresentation } from './studentLetterPresentation'
 import { letterHyphenation, letterText } from './studentLetterText'
+import { isDemoBuild } from './demoMode'
 
 const colors = { SW: '#F6D6D6', UA: '#D8ECD9', HA: '#D8E6FA' } as const
 const labels = { SW: 'Situationswahrnehmung', UA: 'Ursachenanalyse', HA: 'Handlungsalternativen' } as const
@@ -32,10 +33,11 @@ function Segment({ segment }: { segment: AnnotatedStudentSegment }) {
 export default function StudentFeedbackLetterPdf({ presentation }: { presentation: StudentLetterPresentation }) {
   const { configuration: config, content } = presentation
   const optional = (value: string) => value.trim() !== ''
-  return <Document title="Rückmeldung zur Reflexion" author="PReBi">
+  return <Document title={isDemoBuild ? 'DEMO - Synthetische Rückmeldung' : 'Rückmeldung zur Reflexion'} author="PReBi">
     <Page size="A4" style={{ fontFamily: 'PReBiFigtree', fontSize: 11, lineHeight: 1.4, paddingTop: 48, paddingBottom: 48, paddingHorizontal: 48, color: '#000000' }}>
       <Text fixed style={{ position: 'absolute', top: 810, right: 48, fontSize: 9 }}
         render={({ pageNumber, totalPages }) => `Seite ${pageNumber} / ${totalPages}`} />
+      {isDemoBuild && <Text fixed style={{ fontSize: 11, marginBottom: 8 }}>DEMO – synthetisches Beispiel, keine echte Rückmeldung</Text>}
       <Text style={{ fontSize: 10, marginBottom: 8 }}>PReBi · {presentation.reflectionLabel}</Text>
       <Text minPresenceAhead={50} hyphenationCallback={letterHyphenation} style={{ fontSize: 17, marginBottom: 12 }}>{letterText(config.title)}</Text>
       {optional(config.salutation) && <Text hyphenationCallback={letterHyphenation} style={{ marginBottom: 8 }}>{letterText(config.salutation)}</Text>}

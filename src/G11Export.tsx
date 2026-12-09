@@ -7,6 +7,7 @@ import { createStudentLetterPresentation, type StudentLetterPresentation } from 
 import { StudentPdfBatchExportController, type StudentPdfProgress } from './studentPdfBatchExport'
 import { canDiscloseToStudents } from './workspaceAuthorizations'
 import { renderStudentFeedbackPdf } from './studentLetterPdfRenderer'
+import { isDemoBuild } from './demoMode'
 import {
   createStudentPdfExportSnapshot, deriveStudentPdfFilenames, isStudentPdfSnapshotContextCurrent,
   type StudentPdfExportMode, type StudentPdfExportSnapshot, type StudentPdfSnapshotContext,
@@ -182,7 +183,7 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
     urls.current.add(url)
     const link = document.createElement('a')
     link.href = url
-    link.download = individual?.filename ?? 'PReBi_Rueckmeldungen.zip'
+    link.download = isDemoBuild ? `DEMO_${individual?.filename ?? 'PReBi_Rueckmeldungen.zip'}` : individual?.filename ?? 'PReBi_Rueckmeldungen.zip'
     link.click()
     setTimeout(() => { URL.revokeObjectURL(url); urls.current.delete(url) }, 1000)
   }
@@ -190,7 +191,7 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
   const visibleProgress = controller.current.getProgress().phase === 'invalidated' ? controller.current.getProgress() : progress
   return <div className="g11-export">
     <section aria-labelledby="g11-research-export-heading">
-      <h2 id="g11-research-export-heading">Forschungsdaten</h2>
+      <h2 id="g11-research-export-heading">{isDemoBuild ? 'Demo-Sicherung (keine Forschungsdaten)' : 'Forschungsdaten'}</h2>
       <p>{sessions.length} Reflexionen · {approvedCount} freigegeben · {eligible.length} inhaltlich geeignet · {blocked ? 0 : eligible.length} aktuell exportierbar</p>
       <p role="status">{saveState} · {changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'} · Letzter Export: {latestExport}.</p>
       <p>Speichern Sie die JSON-Datei als Sicherung. Ein Download bestätigt keine sichere externe Aufbewahrung. Die Wiederherstellung finden Sie unter „Arbeitsbereich verwalten“.</p>
@@ -204,7 +205,7 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
       {context.hasPendingRecovery() && <p role="status">Ein ausstehender Arbeitsstand muss zuerst wiederhergestellt werden.</p>}
       {!persistenceReady && <p role="status">Der gesamte Arbeitsstand muss vor dem PDF-Export dauerhaft gespeichert sein.</p>}
       {(busy || working || workspace.generationActive) && <p role="status">Ein anderer Vorgang läuft; der PDF-Export ist vorübergehend gesperrt.</p>}
-      {!researchConsent && <p>Bestätigen Sie zuerst die Forschungsvoraussetzungen für diesen Arbeitsbereich.</p>}
+      {!researchConsent && <p>{isDemoBuild ? 'Aktivieren Sie zuerst die simulierte Demo-Berechtigung.' : 'Bestätigen Sie zuerst die Forschungsvoraussetzungen für diesen Arbeitsbereich.'}</p>}
       {!consent && <p>Für die lokale Vorschau und den PDF-Export ist eine gesonderte Zustimmung erforderlich.</p>}
       <label className="g11-export-consent"><input type="checkbox" checked={consent} onChange={event => {
         onConsent(event.target.checked)

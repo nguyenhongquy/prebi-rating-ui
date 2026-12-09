@@ -3,6 +3,7 @@ import addFormats from 'ajv-formats'
 import sessionSchema from '../schemas/g1.1/research-session-1.4.0.schema.json'
 import { getFeedbackArtifactValidator, isUtcTimestamp } from './feedbackContracts'
 import type { ResearchEventType, WorkspaceExport } from './researchContracts'
+import { isDemoBuild } from './demoMode'
 
 const ajv = new Ajv({ strictSchema: false })
 addFormats(ajv)
@@ -87,8 +88,15 @@ function validateParameters(value: unknown, reject: (path: string) => never, pat
 
 function validateFeedbackProvenance(value: unknown, reject: (path: string) => never, path: string): void {
   if (!isRecord(value)) return reject(path)
-  if (typeof value.model_name !== 'string' || !feedbackModelNames.has(value.model_name)) reject(`${path}.model_name`)
-  validateParameters(value.generation_parameters, reject, `${path}.generation_parameters`)
+  const synthetic = isDemoBuild && value.model_name === 'synthetic-fixture-model-no-provider'
+    && value.backend_commit === '0'.repeat(40)
+    && isRecord(value.generation_parameters)
+    && Object.keys(value.generation_parameters).length === 1
+    && value.generation_parameters.fixture_mode === 'synthetic-no-provider'
+  if (!synthetic) {
+    if (typeof value.model_name !== 'string' || !feedbackModelNames.has(value.model_name)) reject(`${path}.model_name`)
+    validateParameters(value.generation_parameters, reject, `${path}.generation_parameters`)
+  }
   if (value.rubric_id !== 'unterrichtsreflexion-expert') reject(`${path}.rubric_id`)
   if (value.rubric_version !== '1.3.0') reject(`${path}.rubric_version`)
   if (value.pipeline_version !== '2.0.0') reject(`${path}.pipeline_version`)
@@ -173,7 +181,9 @@ export function validateWorkspaceExportEligibility(workspace: WorkspaceExport): 
     if (analytics?.uncertainty_explanations && Object.keys(analytics.uncertainty_explanations).length) reject('analytics.uncertainty_explanations')
     if (analytics?.segment_edit_history?.length) reject('analytics.segment_edit_history')
     if (analytics) {
-      if (!analyticsSourceVersions.has(analytics.source_model_version)) reject('analytics.source_model_version')
+      if (!analyticsSourceVersions.has(analytics.source_model_version)
+        && !(isDemoBuild && analytics.source_model_version === 'synthetic-demo-no-provider'
+          && analytics.generation_backend_commit === '0'.repeat(40))) reject('analytics.source_model_version')
       for (const [name, artifact] of [['original', analytics.original], ['reviewed', analytics.reviewed]] as const) {
         if (artifact == null) continue
         if (!isRecord(artifact)) return reject(`analytics.${name}.metadata`)
@@ -185,7 +195,9 @@ export function validateWorkspaceExportEligibility(workspace: WorkspaceExport): 
         if (typeof metadata.codebook_version !== 'string' || !analyticsCodebookVersions.has(metadata.codebook_version)) {
           reject(`analytics.${name}.metadata.codebook_version`)
         }
-        if (typeof metadata.model_identifier !== 'string' || !analyticsModelIdentifiers.has(metadata.model_identifier)) {
+        if ((typeof metadata.model_identifier !== 'string' || !analyticsModelIdentifiers.has(metadata.model_identifier))
+          && !(isDemoBuild && metadata.model_identifier === 'synthetic-demo-no-provider'
+            && analytics.generation_backend_commit === '0'.repeat(40))) {
           reject(`analytics.${name}.metadata.model_identifier`)
         }
         if (typeof metadata.prompt_version !== 'string' || !analyticsPromptVersions.has(metadata.prompt_version)) {
