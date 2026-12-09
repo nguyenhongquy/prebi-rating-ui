@@ -1,0 +1,30 @@
+
+> prebi-rating-ui@0.1.0 test:m9-wp6
+> node tests/run.mjs --m9-wp6
+
+✔ WP6 E02: filenames use complete, order-independent M5 identities and collision-safe UUID prefixes (1.246375ms)
+✔ WP6 E01/E02: snapshot freezes exact durable approvals, persisted configuration, and full workspace identities (29.038084ms)
+✔ WP6 E01/E06: snapshot rejects lost consent, pending recovery, generation, and non-durable state (3.27775ms)
+✔ WP6 E01/E02/E06: unselected identities affect names and workspace replacement invalidates snapshots (14.92625ms)
+✔ WP6 E02/E05: all-approved snapshots reject batches above the measured operational cap (18.984791ms)
+✔ WP6 E03/E04: sequential export, exact ZIP entries, failed-only retry, and stale archive invalidation (14.786875ms)
+✔ WP6 RC01 B01: retry cannot replace the original disclosure guard (20.103667ms)
+✔ WP6 RC01 B01: selection and configuration changes preserve frozen retry inputs (7.146208ms)
+✔ WP6 RC01 B01: lost context suppresses an individual result and discards held inputs (0.231125ms)
+✔ WP6 E03/E04/F01/F06/F07/F08: individual, ZIP-only retry, sanitized errors, invalidation, and cleanup (1.269334ms)
+{"suite":"WP6 E05 actual production renderer batch evidence","batchSizes":[1,10],"individualMs":436.9000000001397,"selectedTwoPdfRenderAndZipMs":25.699999999953434,"tenPdfRenderAndZipMs":84.39999999990687,"pdfSizes":[8590,8687,8706,8652,8687,8702,8636,8712,8713,8593],"selectedZipSize":17571,"zipSize":88060,"timerTicks":4,"memory":{"used":42100000,"limit":3760000000},"externalRequests":0,"storageUnchanged":true,"pages":1}
+✔ WP6 E03/E05/E06: browser generates individual, selected, and ten-file all-approved exports (1598.414167ms)
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+{"suite":"WP6 RC01 B02 representative mixed batch","kinds":["expanded","stress","short","expanded","short","stress","expanded","short","expanded","short"],"pageCounts":[3,11,1,3,1,11,3,1,3,1],"renderMs":803.6999999994878,"assemblyMs":4.800000000046566,"totalMs":815.4000000001397,"zipBytes":173856,"pdfBytes":[17300,34120,8706,17291,8687,34363,17363,8712,17339,8593],"timerTicks":23,"heapSamples":[10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000],"memoryLimit":3760000000,"externalRequests":0}
+✔ WP6 RC01 B02: mixed ten-document batch preserves multipage content and ZIP bytes (2322.792708ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4980.368791

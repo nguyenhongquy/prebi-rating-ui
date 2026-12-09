@@ -1,0 +1,36 @@
+
+> prebi-rating-ui@0.1.0 test:wp7-browser
+> node tests/run.mjs --wp7-browser
+
+✔ WP7 restores the validated mixed-state v1.4.0 workspace in actual IndexedDB (1773.588167ms)
+✔ WP4 actual IndexedDB export and restore preserve custom configuration and every research session (2217.348459ms)
+✔ WP4 snapshot cannot mix an interleaved atomic metadata and session write (1437.512666ms)
+✔ WP4 privacy-ineligible metadata blocks browser normal and emergency downloads (2057.530292ms)
+✔ WP4 CR-R01 checks version eligibility and lower-revision conflicts in actual IndexedDB (1194.442292ms)
+✔ WP4 oversized browser emergency download remains available with a persistent restore warning (4388.712125ms)
+✔ WP7 R001 actual parent workflow holds assignment, paired outcome, selection and baseline behind durable writes (12264.546042ms)
+✔ WP7 reload resumes the durable selected draft and historical questionnaire reference (2807.849417ms)
+✔ WP7 failed checkpoint keeps the draft and retries the exact revision (2446.419792ms)
+✔ WP4-T46 already-durable recovery causes no further physical session writes (197.539792ms)
+✔ WP7 tied paired evaluation preserves candidate B selection and original references (4254.493875ms)
+✔ WP7 preference A may select and revise B before approval (5922.492167ms)
+✔ WP7 preserves an R1 final evaluation and requires R2 resolution before approval (4900.918416ms)
+✔ WP7 skips paired and questionnaires, blocks blank approval and retries exact rejection (6052.384875ms)
+✔ WP7 R004 supports a durable rejection without creating an approval (3656.995125ms)
+✔ WP7 restored approved terminal is read-only and retains exact historical decision (1371.926958ms)
+✔ WP7 incomplete historical pair remains exportable but cannot enter modern review (1597.180708ms)
+✔ WP7 incomparable and historical single-generation records remain exportable but cannot enter comparison (1520.963667ms)
+✔ WP7 two-label student projection survives preview, approval export and fresh-context restore (3374.093333ms)
+✔ WP7 failed workspace replacement aborts the real IndexedDB transaction atomically (1598.347875ms)
+✔ WP7 cancelling workspace replacement preserves every durable record (1443.983125ms)
+✔ WP7 lock is exclusive across same-origin tabs and ownership transfer refreshes before editing (2598.356042ms)
+✔ WP7 complete valid bundle import preserves existing review records (1506.418042ms)
+✔ WP7 keyboard and narrow viewport keep review controls and reference targets usable (1620.935709ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 72528.374667

@@ -1,0 +1,21 @@
+
+> prebi-rating-ui@0.1.0 test:m9-wp6
+> node tests/run.mjs --m9-wp6
+
+✔ WP6 E02: filenames use complete, order-independent M5 identities and collision-safe UUID prefixes (0.812333ms)
+✔ WP6 E01/E02: snapshot freezes exact durable approvals, persisted configuration, and full workspace identities (20.600083ms)
+✔ WP6 E01/E06: snapshot rejects lost consent, pending recovery, generation, and non-durable state (2.262292ms)
+✔ WP6 E01/E02/E06: unselected identities affect names and workspace replacement invalidates snapshots (10.326292ms)
+✔ WP6 E02/E05: all-approved snapshots reject batches above the measured operational cap (12.212ms)
+✔ WP6 E03/E04: sequential export, exact ZIP entries, failed-only retry, and stale archive invalidation (12.674125ms)
+✔ WP6 E03/E04/F01/F06/F07/F08: individual, ZIP-only retry, sanitized errors, invalidation, and cleanup (1.090667ms)
+{"suite":"WP6 E05 actual production renderer batch evidence","batchSizes":[1,10],"individualMs":283,"selectedTwoPdfRenderAndZipMs":16.600000001490116,"tenPdfRenderAndZipMs":56.600000001490116,"pdfSizes":[8590,8687,8706,8652,8687,8702,8636,8712,8713,8593],"selectedZipSize":17571,"zipSize":88060,"timerTicks":2,"memory":{"used":37300000,"limit":3760000000},"externalRequests":0,"storageUnchanged":true,"pages":1}
+✔ WP6 E03/E05/E06: browser generates individual, selected, and ten-file all-approved exports (1114.94ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1774.456542

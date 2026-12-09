@@ -1,0 +1,15 @@
+
+> prebi-rating-ui@0.1.0 test:wp6
+> node tests/run.mjs --wp6
+
+✔ WP6-T01: blinded projection keeps every annotation while excluding internal candidate identity (75.784666ms)
+✔ WP6-CR-R06: unselected original is disclosed only after baseline resolution (12.045292ms)
+✔ WP6-T02: component reset is durable, scoped, and creates a meaningful checkpoint (24.60425ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 229.807667

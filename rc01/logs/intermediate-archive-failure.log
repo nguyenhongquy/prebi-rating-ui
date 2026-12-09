@@ -1,0 +1,41 @@
+
+> prebi-rating-ui@0.1.0 test:m9-wp6
+> node tests/run.mjs --m9-wp6
+
+✔ WP6 E02: filenames use complete, order-independent M5 identities and collision-safe UUID prefixes (1.309ms)
+✔ WP6 E01/E02: snapshot freezes exact durable approvals, persisted configuration, and full workspace identities (31.682625ms)
+✔ WP6 E01/E06: snapshot rejects lost consent, pending recovery, generation, and non-durable state (3.375416ms)
+✔ WP6 E01/E02/E06: unselected identities affect names and workspace replacement invalidates snapshots (17.094334ms)
+✔ WP6 E02/E05: all-approved snapshots reject batches above the measured operational cap (19.965334ms)
+✔ WP6 E03/E04: sequential export, exact ZIP entries, failed-only retry, and stale archive invalidation (14.298167ms)
+✔ WP6 RC01 B01: retry cannot replace the original disclosure guard (20.595333ms)
+✔ WP6 RC01 B01: selection and configuration changes preserve frozen retry inputs (7.398208ms)
+✔ WP6 RC01 B01: lost context suppresses an individual result and discards held inputs (0.217208ms)
+✔ WP6 E03/E04/F01/F06/F07/F08: individual, ZIP-only retry, sanitized errors, invalidation, and cleanup (1.224666ms)
+✖ WP6 E03/E05/E06: browser generates individual, selected, and ten-file all-approved exports (857.166667ms)
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+Warning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+{"suite":"WP6 RC01 B02 representative mixed batch","kinds":["expanded","stress","short","expanded","short","stress","expanded","short","expanded","short"],"pageCounts":[3,11,1,3,1,11,3,1,3,1],"renderMs":817.5000000001164,"assemblyMs":5.199999999953434,"totalMs":829.8000000000466,"zipBytes":173856,"pdfBytes":[17300,34120,8706,17291,8687,34363,17363,8712,17339,8593],"timerTicks":27,"heapSamples":[10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000,10000000],"memoryLimit":3760000000,"externalRequests":0}
+✔ WP6 RC01 B02: mixed ten-document batch preserves multipage content and ZIP bytes (2533.336292ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4447.310125
+
+✖ failing tests:
+
+test at tests/m9-wp6.test.mjs:511:1
+✖ WP6 E03/E05/E06: browser generates individual, selected, and ten-file all-approved exports (857.166667ms)
+  page.evaluate: TypeError: Cannot read properties of undefined (reading 'arrayBuffer')
+      at executeArchive (eval at evaluate (:370:30), <anonymous>:28:65)
+      at async eval (eval at evaluate (:370:30), <anonymous>:38:30)
+      at async <anonymous>:381:23
+      at TestContext.<anonymous> (<repository>/tests/m9-wp6.test.mjs:533:31) {
+    log: []
+  }

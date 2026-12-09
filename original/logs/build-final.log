@@ -1,0 +1,36 @@
+
+> prebi-rating-ui@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v8.3.2 building client environment for production...
+transforming...
+✓ 2076 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                           0.46 kB │ gzip:   0.29 kB
+dist/assets/Figtree-Regular-q6CWd6s5.ttf                 40.14 kB
+dist/assets/Figtree-Medium-WmqbKcz4.ttf                  40.14 kB
+dist/assets/Figtree-Bold-54LQ8w3B.ttf                    40.32 kB
+dist/assets/Figtree-SemiBold-Bfcy6I72.ttf                40.36 kB
+dist/assets/pdf.worker.min-CIqJB0yW.mjs               1,271.91 kB
+dist/assets/G1Workbench-DW69ykOQ.css                      1.98 kB │ gzip:   0.76 kB
+dist/assets/LecturerWorkbench-BoxtrEj1.css                2.05 kB │ gzip:   0.74 kB
+dist/assets/PreparationWorkbench-C_Nnq1sC.css             5.27 kB │ gzip:   1.50 kB
+dist/assets/PairwiseEvaluationWorkbench-CcDYMI2S.css     11.14 kB │ gzip:   2.44 kB
+dist/assets/G11Workbench-BxTP3i5b.css                    14.67 kB │ gzip:   3.08 kB
+dist/assets/index-y4ppPxUc.css                           42.65 kB │ gzip:   8.36 kB
+dist/assets/G1Workbench-D9e13A_G.js                      10.54 kB │ gzip:   4.23 kB
+dist/assets/PairwiseEvaluationWorkbench-Dd2m00of.js      31.40 kB │ gzip:   8.86 kB
+dist/assets/LecturerWorkbench-Cm487Ri9.js                38.23 kB │ gzip:  12.62 kB
+dist/assets/PreparationWorkbench-DZuSrdvk.js             40.98 kB │ gzip:  11.36 kB
+dist/assets/G11Workbench-DZNVrvGV.js                    230.67 kB │ gzip:  54.31 kB
+dist/assets/preparationFinalization-DLsCVcY7.js         267.92 kB │ gzip:  50.09 kB
+dist/assets/pdfPreparation-hlPgK_A6.js                  446.45 kB │ gzip: 134.48 kB
+dist/assets/index-DeT5NMM9.js                           521.42 kB │ gzip: 153.75 kB
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 171ms
