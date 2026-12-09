@@ -399,7 +399,7 @@ async function verify() {
       await page.locator('h2#zw-lf-bewertungsanker > a[aria-label="Link to this Section"]').focus()
       await page.keyboard.press('Tab')
       assert.equal(
-        await page.locator('.myst-fm-block a[href*="ki-ergebnisse-verstehen"][href$="#segmentb-nder-und-dokumentwerte"]')
+        await page.locator('a[href*="ki-ergebnisse-verstehen"][href$="#segmentb-nder-und-dokumentwerte"]')
           .evaluate(element => element === document.activeElement),
         true,
         `Keyboard navigation must reach the terminology link at ${width}px`,
