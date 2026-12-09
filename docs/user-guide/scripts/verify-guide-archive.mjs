@@ -333,7 +333,6 @@ async function verify() {
           .filter(element => element.getBoundingClientRect().right > window.innerWidth + 1)
           .map(element => ({
             isNextChapterLink: Boolean(element.closest('.myst-footer-link-next')),
-            isInsideScrollableRubric: Boolean(element.closest('.rubric-scroll')),
             right: element.getBoundingClientRect().right,
           })),
       }))
@@ -344,46 +343,70 @@ async function verify() {
       )
       assert.ok(
         dimensions.documentScrollWidth <= dimensions.viewportWidth + 16
-          && dimensions.outsideElements.every(element => (
-            element.isNextChapterLink || element.isInsideScrollableRubric
-          )),
+          && dimensions.outsideElements.every(element => element.isNextChapterLink),
         `Unexpected narrow-screen overflow at ${pathname}: ${JSON.stringify(dimensions)}`,
       )
-      if (pathname === '/bewertungsraster/') {
-        const rubric = page.locator('.rubric-scroll .overflow-auto')
-        assert.equal(await rubric.getAttribute('role'), 'region')
-        assert.equal(await rubric.getAttribute('tabindex'), '0')
-        assert.ok(await rubric.getAttribute('aria-label'), 'Rubric scroller must have an accessible label.')
-        const rubricDimensions = await rubric.evaluate(element => ({
-          clientWidth: element.clientWidth,
-          scrollWidth: element.scrollWidth,
-          overflowX: getComputedStyle(element).overflowX,
-        }))
-        assert.equal(rubricDimensions.overflowX, 'auto')
-        assert.ok(
-          rubricDimensions.scrollWidth > rubricDimensions.clientWidth,
-          `Rubric must be horizontally scrollable at narrow width: ${JSON.stringify(rubricDimensions)}`,
-        )
-        await page.locator('h2#zw-lf-bewertungsanker > a[aria-label="Link to this Section"]').focus()
+    }
+
+    const rubricDimensions = [
+      ['sw-situationswahrnehmung', 'SW — Situationswahrnehmung'],
+      ['ua-ursachenanalyse', 'UA — Ursachenanalyse'],
+      ['ha-handlungsalternativen', 'HA — Handlungsalternativen'],
+    ]
+    for (const width of [320, 375, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`${localServer.origin}/bewertungsraster/`, { waitUntil: 'networkidle' })
+      assert.equal(await page.locator('h1').count(), 1)
+      assert.equal(await page.locator('h2#zw-lf-bewertungsanker').count(), 1)
+      assert.equal(await page.locator('h2#zw-lf-bewertungsanker ~ h3').count(), 3)
+      for (const [id, title] of rubricDimensions) {
+        const heading = page.locator(`h3#${id}`)
+        assert.equal(await heading.locator('.heading-text').innerText(), title)
+        const anchors = page.locator(`h3#${id} + ul > li`)
+        assert.equal(await anchors.count(), 4, `${title} must have four anchors at ${width}px`)
+        for (let level = 0; level < 4; level += 1) {
+          const anchor = anchors.nth(level)
+          assert.equal(await anchor.locator('strong').innerText(), `Stufe ${level}:`)
+          assert.ok(await anchor.isVisible(), `${title} Stufe ${level} is not visible at ${width}px`)
+          const layout = await anchor.evaluate(element => {
+            const rect = element.getBoundingClientRect()
+            const style = getComputedStyle(element)
+            return {
+              left: rect.left,
+              right: rect.right,
+              clientWidth: element.clientWidth,
+              scrollWidth: element.scrollWidth,
+              fontSize: parseFloat(style.fontSize),
+              inDisclosure: Boolean(element.closest('details, [hidden], [aria-hidden="true"]')),
+            }
+          })
+          assert.ok(
+            !layout.inDisclosure && layout.fontSize >= 14
+              && layout.left >= -1 && layout.right <= width + 1
+              && layout.scrollWidth <= layout.clientWidth + 1,
+            `Unreadable or overflowing ${title} Stufe ${level} at ${width}px: ${JSON.stringify(layout)}`,
+          )
+        }
+      }
+      const articleWidth = await page.locator('.myst-fm-block').evaluate(element => ({
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+      }))
+      assert.ok(
+        articleWidth.scrollWidth <= articleWidth.clientWidth + 1,
+        `Rubric article overflows at ${width}px: ${JSON.stringify(articleWidth)}`,
+      )
+      await page.locator('h2#zw-lf-bewertungsanker > a[aria-label="Link to this Section"]').focus()
+      for (const [id] of rubricDimensions) {
         await page.keyboard.press('Tab')
         assert.equal(
-          await rubric.evaluate(element => element === document.activeElement),
+          await page.locator(`h3#${id} > a`).evaluate(element => element === document.activeElement),
           true,
-          'Keyboard tab order must reach the rubric scroller.',
-        )
-        const previousScrollLeft = await rubric.evaluate(element => element.scrollLeft)
-        await page.keyboard.press('ArrowRight')
-        await page.waitForFunction(
-          previous => document.querySelector('.rubric-scroll .overflow-auto')?.scrollLeft > previous,
-          previousScrollLeft,
-          { timeout: 1000 },
-        )
-        assert.ok(
-          await rubric.evaluate(element => element.scrollLeft) > previousScrollLeft,
-          'Keyboard arrow navigation must scroll the rubric horizontally.',
+          `Keyboard navigation must reach ${id} at ${width}px`,
         )
       }
     }
+    console.log('Rubric: 12 visible anchors, semantic headings, keyboard navigation and no article/anchor overflow at 320, 375, 768 and 1280px passed.')
     await page.setViewportSize({ width: 1280, height: 900 })
 
     await page.goto(`${localServer.origin}/lecturer-demo`, { waitUntil: 'networkidle' })

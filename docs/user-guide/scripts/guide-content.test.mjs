@@ -50,31 +50,28 @@ test('navigation retains C01-C12 and groups the lecturer guide content', async (
   }
 })
 
-test('the rubric contains exactly four anchor rows across SW, UA and HA', async () => {
+test('the rubric contains four ordered anchors for each dimension', async () => {
   const rubric = await readGuideFile('bewertungsraster.md')
-  const table = rubric.match(/<table\b[^>]*>[\s\S]*?<\/table>/)?.[0]
-  assert.ok(table, 'Missing the single 4-by-3 anchor table')
-
-  const rows = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) => row)
-  assert.equal(rows.length, 5, 'Expected one header and four anchor rows')
-  const cells = rows.map(row => [...row.matchAll(/<(?:th|td)\b[^>]*>([\s\S]*?)<\/(?:th|td)>/g)]
-    .map(([, cell]) => cell.replace(/<[^>]+>/g, '').trim()))
-  assert.deepEqual(cells[0], [
-    'Hauptanker',
+  const section = rubric.match(/## Zwölf Bewertungsanker\n([\s\S]*?)\n## Bewertungsentscheidung/)?.[1]
+  assert.ok(section, 'Missing rubric anchor section')
+  const dimensions = [...section.matchAll(/^### (.+)\n([\s\S]*?)(?=^### |^Die Anker sind|(?![\s\S]))/gm)]
+  assert.deepEqual(dimensions.map(([, title]) => title), [
     'SW — Situationswahrnehmung',
     'UA — Ursachenanalyse',
     'HA — Handlungsalternativen',
   ])
-  const anchors = cells.slice(1)
-  assert.deepEqual(anchors.map(row => row[0]), ['0', '1', '2', '3'])
-  for (const [index, row] of anchors.entries()) {
-    assert.equal(row.length, 4, `Anchor ${index} must have one cell for each of SW, UA and HA`)
-    for (const cell of row.slice(1)) {
-      assert.ok(cell.length > 100, `Anchor ${index} is missing substantive source text`)
+  const descriptions = []
+  for (const [, dimension, body] of dimensions) {
+    const anchors = [...body.matchAll(/^- \*\*Stufe ([0-3]):\*\* (.+)$/gm)]
+    assert.deepEqual(anchors.map(([, level]) => level), ['0', '1', '2', '3'], dimension)
+    for (const [, , description] of anchors) {
+      assert.ok(description.length > 100, `${dimension} is missing substantive source text`)
+      descriptions.push(description)
     }
   }
-  assert.match(rubric, /:::\{div\}\s*\n:class:\s*rubric-scroll/)
-  assert.match(rubric, /min-width: 64rem/)
+  assert.equal(descriptions.length, 12)
+  assert.equal(new Set(descriptions).size, 12, 'Anchor descriptions must not be duplicated')
+  assert.doesNotMatch(section, /<table\b|rubric-scroll|<details\b/)
   assert.ok(rubric.includes('0, 0.5, 1, 1.5, 2, 2.5 und 3'))
   const normalizedRubric = rubric.replace(/\s+/g, ' ')
   assert.ok(normalizedRubric.includes(

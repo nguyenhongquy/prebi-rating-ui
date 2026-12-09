@@ -38,9 +38,10 @@ annotation records, provider output, or model request was used.
 | C2BI-R07 — regroup navigation, preserve C01–C12 | `index.md`, `myst.yml` | Twelve chapter identifiers remain; the legacy demo is kept separate and unchanged. |
 | C2BI-R08 — introductions, contextual links, FAQ | `index.md`, `arbeitsablauf.md`, relevant chapter cross-links | Lecturer-oriented entry points link to existing procedural chapters; C12 remains the FAQ destination. |
 | C2BI-R09 — separate technical startup from orientation | `index.md`, `c01-anwendung-starten.md` | The local Vite commands and routes remain explicitly development/test instructions, not deployment or supported-service guidance. |
-| C2BI-R10 — traceability, tests and draft archive | This record; guide content and archive tests | Source traceability, C01–C12 navigation, all twelve rubric cells, responsive rubric, representative search and links are checked by the existing guide toolchain and focused regressions. |
+| C2BI-R10 — traceability, tests and draft archive | This record; guide content and archive tests | Source traceability, C01–C12 navigation, all twelve rubric anchors, responsive rubric, representative search and links are checked by the existing guide toolchain and focused regressions. |
 | M10-C2BI-RC01 / GB-N01 — ordinal scoring | `bewertungsraster.md` | The approved clarification identifies ordered scores and the half-step convention without assuming equal intervals. |
 | M10-C2BI-RC01 / GB-N02 — research-use boundary | `bewertungsraster.md`, `ki-ergebnisse-verstehen.md` | General orientation and informed feedback review do not replace the research protocol for independent research assessments. |
+| M10-C2BI-RC02 — responsive rubric | `bewertungsraster.md` | The twelve unchanged rubric 1.3.0 anchor descriptions are grouped by dimension and level as always-visible lists instead of a wide table. |
 
 ## Research-sensitive draft passages for human review
 
@@ -59,7 +60,7 @@ remain unchanged.
 
 ## Verification allocation and deferred decisions
 
-The guide test suite covers navigation identifiers, the 4-by-3 anchor table,
+The guide test suite covers navigation identifiers, the twelve grouped anchors,
 the exact release-state metadata, local archive routes, search, internal
 links, and narrow-screen rendering including the rubric. Packaging remains a
 separate clean-source step and does not start the application or capture

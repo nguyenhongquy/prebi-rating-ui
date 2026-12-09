@@ -28,47 +28,26 @@ Die drei Dimensionen werden unabhängig voneinander anhand des vollständigen
 Dokuments beurteilt. Die folgenden Anker geben die Kriterien der
 Dokumentrubrik 1.3.0 wieder.
 
-:::{div}
-:class: rubric-scroll
+### SW — Situationswahrnehmung
 
-<table style="min-width: 64rem; width: 100%; table-layout: fixed">
-<caption>Vier Hauptanker für die drei Reflexionsdimensionen</caption>
-<thead>
-<tr>
-<th scope="col">Hauptanker</th>
-<th scope="col">SW — Situationswahrnehmung</th>
-<th scope="col">UA — Ursachenanalyse</th>
-<th scope="col">HA — Handlungsalternativen</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<th scope="row">0</th>
-<td>Keine hinreichend nachvollziehbare reflexionsrelevante Unterrichtssituation wird rekonstruiert. Einzelne Hinweise auf Unterricht, pauschale Aussagen oder bruchstückhafte Beobachtungen können vorhanden sein.</td>
-<td>Eine nachvollziehbare Erklärung von Ursachen oder Zusammenhängen wird nicht demonstriert. Beschreibungen, Bewertungen, bloße Behauptungen oder unzureichende Erklärungsversuche können vorkommen.</td>
-<td>Keine hinreichend plausible und auf die reflektierte Situation bezogene Handlungsoption oder Konsequenz wird demonstriert. Eine Option kann fehlen, vage, unpassend oder nicht nachvollziehbar sein.</td>
-</tr>
-<tr>
-<th scope="row">1</th>
-<td>Eine konkrete, potenziell reflexionsrelevante Situation ist erkennbar und in Grundzügen beschrieben; wesentliche Umstände, Abläufe oder Perspektiven bleiben jedoch unklar oder wenig ausgearbeitet.</td>
-<td>Mindestens ein für die Situation relevanter Ursache-Wirkungs- oder Bedingungszusammenhang wird erkennbar erklärt, bleibt jedoch einfach, wenig differenziert oder nur schwach durch Beobachtungen oder Argumente gestützt.</td>
-<td>Mindestens eine grundsätzlich plausible, situationsbezogene Handlungsoption oder Konsequenz wird benannt, bleibt jedoch hinsichtlich Umsetzung, Ziel oder Begründung wenig ausgearbeitet.</td>
-</tr>
-<tr>
-<th scope="row">2</th>
-<td>Eine bedeutsame oder reflexionsrelevante Situation wird anhand relevanter Ereignisse, Beteiligter und Kontextinformationen nachvollziehbar rekonstruiert; ihre Relevanz für das pädagogische Handeln wird erkennbar.</td>
-<td>Relevante Ursachen, Bedingungen oder Zusammenhänge werden nachvollziehbar erläutert und durch konkrete Beobachtungen, plausible Argumente oder professionelles Wissen gestützt; die Erklärung berücksichtigt wesentliche Kontextbedingungen.</td>
-<td>Eine konkrete und zielführende Handlungsoption oder Konsequenz wird aus einem erkennbaren Bedarf oder einer relevanten Beobachtung abgeleitet und nachvollziehbar begründet; wesentliche Bedingungen der Umsetzung werden berücksichtigt.</td>
-</tr>
-<tr>
-<th scope="row">3</th>
-<td>Die Situation wird präzise, differenziert und kontextsensibel rekonstruiert. Mehrere relevante Beobachtungen oder Perspektiven werden integriert und ihre Bedeutung für Wahrnehmung, pädagogische Entscheidungen oder professionelle Orientierungen reflektiert.</td>
-<td>Ursachen und Zusammenhänge werden differenziert und kohärent untersucht. Die Analyse prüft oder verbindet mehrere relevante Erklärungen, Perspektiven, Kontextbedingungen oder theoretische Bezüge und reflektiert deren Tragfähigkeit bzw. Grenzen.</td>
-<td>Handlungsoptionen oder begründete Konsequenzen werden differenziert aus der Reflexion abgeleitet, hinsichtlich ihrer Wirkungen, Voraussetzungen, Grenzen oder Alternativen abgewogen und mit relevanten Beobachtungen, Erklärungen oder professionellem Wissen verknüpft.</td>
-</tr>
-</tbody>
-</table>
-:::
+- **Stufe 0:** Keine hinreichend nachvollziehbare reflexionsrelevante Unterrichtssituation wird rekonstruiert. Einzelne Hinweise auf Unterricht, pauschale Aussagen oder bruchstückhafte Beobachtungen können vorhanden sein.
+- **Stufe 1:** Eine konkrete, potenziell reflexionsrelevante Situation ist erkennbar und in Grundzügen beschrieben; wesentliche Umstände, Abläufe oder Perspektiven bleiben jedoch unklar oder wenig ausgearbeitet.
+- **Stufe 2:** Eine bedeutsame oder reflexionsrelevante Situation wird anhand relevanter Ereignisse, Beteiligter und Kontextinformationen nachvollziehbar rekonstruiert; ihre Relevanz für das pädagogische Handeln wird erkennbar.
+- **Stufe 3:** Die Situation wird präzise, differenziert und kontextsensibel rekonstruiert. Mehrere relevante Beobachtungen oder Perspektiven werden integriert und ihre Bedeutung für Wahrnehmung, pädagogische Entscheidungen oder professionelle Orientierungen reflektiert.
+
+### UA — Ursachenanalyse
+
+- **Stufe 0:** Eine nachvollziehbare Erklärung von Ursachen oder Zusammenhängen wird nicht demonstriert. Beschreibungen, Bewertungen, bloße Behauptungen oder unzureichende Erklärungsversuche können vorkommen.
+- **Stufe 1:** Mindestens ein für die Situation relevanter Ursache-Wirkungs- oder Bedingungszusammenhang wird erkennbar erklärt, bleibt jedoch einfach, wenig differenziert oder nur schwach durch Beobachtungen oder Argumente gestützt.
+- **Stufe 2:** Relevante Ursachen, Bedingungen oder Zusammenhänge werden nachvollziehbar erläutert und durch konkrete Beobachtungen, plausible Argumente oder professionelles Wissen gestützt; die Erklärung berücksichtigt wesentliche Kontextbedingungen.
+- **Stufe 3:** Ursachen und Zusammenhänge werden differenziert und kohärent untersucht. Die Analyse prüft oder verbindet mehrere relevante Erklärungen, Perspektiven, Kontextbedingungen oder theoretische Bezüge und reflektiert deren Tragfähigkeit bzw. Grenzen.
+
+### HA — Handlungsalternativen
+
+- **Stufe 0:** Keine hinreichend plausible und auf die reflektierte Situation bezogene Handlungsoption oder Konsequenz wird demonstriert. Eine Option kann fehlen, vage, unpassend oder nicht nachvollziehbar sein.
+- **Stufe 1:** Mindestens eine grundsätzlich plausible, situationsbezogene Handlungsoption oder Konsequenz wird benannt, bleibt jedoch hinsichtlich Umsetzung, Ziel oder Begründung wenig ausgearbeitet.
+- **Stufe 2:** Eine konkrete und zielführende Handlungsoption oder Konsequenz wird aus einem erkennbaren Bedarf oder einer relevanten Beobachtung abgeleitet und nachvollziehbar begründet; wesentliche Bedingungen der Umsetzung werden berücksichtigt.
+- **Stufe 3:** Handlungsoptionen oder begründete Konsequenzen werden differenziert aus der Reflexion abgeleitet, hinsichtlich ihrer Wirkungen, Voraussetzungen, Grenzen oder Alternativen abgewogen und mit relevanten Beobachtungen, Erklärungen oder professionellem Wissen verknüpft.
 
 Die Anker sind die vier Hauptstufen der Rubrik. Sie werden nicht als
 Checkliste einzelner Segmente verwendet.
