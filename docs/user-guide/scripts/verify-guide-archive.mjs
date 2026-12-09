@@ -373,6 +373,11 @@ async function verify() {
         )
         const previousScrollLeft = await rubric.evaluate(element => element.scrollLeft)
         await page.keyboard.press('ArrowRight')
+        await page.waitForFunction(
+          previous => document.querySelector('.rubric-scroll .overflow-auto')?.scrollLeft > previous,
+          previousScrollLeft,
+          { timeout: 1000 },
+        )
         assert.ok(
           await rubric.evaluate(element => element.scrollLeft) > previousScrollLeft,
           'Keyboard arrow navigation must scroll the rubric horizontally.',
