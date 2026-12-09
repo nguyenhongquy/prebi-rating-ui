@@ -11,6 +11,9 @@ criteria remain blocked by missing evidence or human decisions below.
   report: `ed0729e24fdc5ac479b20b467e8f3d601cb8339e`.
 - Continuation began on clean `demo-v0.1` at `ed0729e24fdc5ac479b20b467e8f3d601cb8339e`.
 - Workflow implementation: `24057e5bdedd1489a7d4d196caef6a22e1022cf7`.
+- DEMO-U01 continuation began on clean `demo-v0.1` at
+  `68ea2f54ee654fa38cb90d7cc4e54c795c786999`; navigation implementation and
+  screenshot evidence: `4946dc7604331977032b889136679e7922739964`.
 - This report is committed separately; its exact commit is available in
   `git log -- docs/DEMO_V0_1_IMPLEMENTATION_REPORT.md`.
 - Issue #60 and its continuation comment were retrieved with `gh issue view`.
@@ -54,16 +57,66 @@ prevents accidental mixing, not deliberate file manipulation.
 ## Quick start
 
 1. Run `npm run build:demo`; serve its static output under a repository subpath.
-2. Select **Demo mit Beispielen starten**. Activate the two explicitly simulated
-   permissions; neither represents research consent.
+2. Select **Demo starten**. Activate the two explicitly simulated permissions;
+   neither represents research consent.
 3. Open R001 to generate and confirm analytics, then generate, compare, edit and
    approve or reject the feedback. R002 and R003 start further along the workflow.
-4. Export marked PDF, ZIP or demo JSON from **Export**. Use
+4. Use **Vorbereitung**, **Analyse**, **Feedback** and **Export** to move
+   between views without a fixed sequence. Export marked PDF, ZIP or demo JSON
+   from **Export**. Use
    **Arbeitsbereich verwalten** for backup restoration or confirmed reset.
    Close an open feedback review via **Zur Generierung** before reset.
 
 Work remains in the current browser and is not an external backup. Do not enter
 real participant or operational research data.
+
+## DEMO-U01 navigation correction
+
+The approved issue comment was retrieved through GitHub. The demo now uses the
+shared shell for four non-linear destinations. Preparation displays the bundled
+synthetic texts; analysis and feedback reuse their existing workbench task
+views. Navigation passes through the existing correction/evaluation draft and
+review/autosave guards. Switching generation tasks remains unavailable while
+the active queue is running or awaiting explicit continuation. Existing
+workspace discovery completes before the start control is shown; the original
+initialization and lock protections remain in place.
+
+| Criterion | Status | Executed evidence |
+| --- | --- | --- |
+| U01-AC01 | Passed | Production Chromium traversed all four destinations, checked their order, viewed R001 in preparation and returned to Feedback without a linear sequence. The heading is `Reflexionsanalyse und Feedback`. |
+| U01-AC02 | Passed | No `in Entwicklung` label in demo navigation; browser workflow generated, compared, edited, approved and rejected feedback. Existing eligibility and queue guards remain. |
+| U01-AC03 | Passed | `Demo v0.1` checked on every destination at desktop and mobile widths; both existing logos appear in screenshots. Branding remains subject to human publication authorization. |
+| U01-AC04 | Passed | Exactly one active `aria-current="page"` control checked after each transition. Selected reflection and simulated permissions survive navigation; correction-draft exit is guarded and feedback edits survive switching to Analysis and back. Route manipulation and no API/external requests were tested. |
+| U01-AC05 | Passed | Exact neutral introduction and prohibition checked, keyboard-opened Kurzanleitung exposes publication and technical limitations. A saved R003 correction survived reload; no start control was shown after the existing workspace was discovered. |
+| U01-AC06 | Passed | Six production-demo browser scenarios, desktop 1440×900 and mobile 375×812 navigation/focus/overflow checks, 537 standard regression tests, 29 standard browser tests and both production builds passed. These focused checks are not a full accessibility audit. |
+
+U01 verification commands:
+
+- `npm run build:demo -- --outDir <session>/files/u01-build-3`: passed.
+- `DEMO_BUILD_DIR=<session>/files/u01-build-3 DEMO_SCREENSHOT_DIR=docs/demo-u01 node --test tests/demo.browser.test.mjs`:
+  **6 passed, 0 failed**. The production build was served under `/demo/`.
+  The scenarios observed no API or external requests on their tested paths.
+- `npm run build -- --outDir <session>/files/u01-standard-build-2`: passed.
+  Both builds reported Vite's large-chunk advisory.
+- `npm test`: **537 passed, 0 failed**.
+- `npm run test:wp6-browser`: **29 passed, 0 failed**, including standard
+  review checkpoint and keyboard regressions.
+
+Screenshots are locally committed synthetic demo evidence, not publication
+approval: [desktop welcome](demo-u01/u01-desktop-welcome.png),
+[desktop feedback](demo-u01/u01-desktop-feedback.png),
+[mobile welcome](demo-u01/u01-mobile-welcome.png), and
+[mobile feedback](demo-u01/u01-mobile-feedback.png). Welcome screenshots show
+the expanded keyboard-accessible guide and R001 example; feedback screenshots
+show the active destination and R002. Browser tests also checked no horizontal
+document overflow in each tested destination.
+
+Changed files: `src/AppShell.tsx`, `src/AppShell.css`,
+`src/G11Workbench.tsx`, `src/G11Workbench.css`,
+`tests/demo.browser.test.mjs`, the four screenshots in `docs/demo-u01/`,
+and this report. Standard navigation and research contracts were not changed.
+Gate B, publication and the earlier security, institutional and other
+acceptance gaps below remain open.
 
 ## Executed verification
 
@@ -134,11 +187,12 @@ mobile/keyboard journey were not independently exercised.
    initialization against an existing workspace, unsupported adapter input,
    and full mobile/keyboard interactions; complete independent Gate B checks.
 
-## Build manifest
+## Previous continuation build manifest
 
-The following SHA-256 values describe the local production build from
+The following historical SHA-256 values describe the local production build from
 `24057e5bdedd1489a7d4d196caef6a22e1022cf7` at
-`<session>/files/demo-verification-5`; they are not published artifacts.
+`<session>/files/demo-verification-5`; they are not the U01 build and are not
+published artifacts. A new manifest is required for any proposed release.
 The demo copies only explicitly listed logos, the PDF font and licenses;
 CSS-imported fonts and compiled code are generated by Vite. Existing synthetic
 reflection and feedback fixtures are embedded in compiled JavaScript.
@@ -191,4 +245,4 @@ The continuation implementation commit changes:
 - `vite.config.ts`, `tests/demo.browser.test.mjs`,
   `tests/feedbackContracts.test.mjs`, `tests/researchContracts.test.mjs`.
 
-This report is the only subsequent documentation change.
+The later U01 changes and screenshots are listed in the U01 section above.
