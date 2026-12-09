@@ -1,6 +1,6 @@
 PReBi Demo v0.1 - third-party notices
 
-LOCAL REVIEW CANDIDATE ONLY. This inventory comes from the actual demo build chunk module graph, not the complete lockfile. Missing source notices and legal clearance remain blockers. Version-specific correspondence of upstream snapshots must be independently verified.
+LOCAL REVIEW CANDIDATE ONLY. This inventory comes from the actual demo build chunk module graph, not the complete lockfile. Missing source notices, embedded component review and legal clearance remain blockers. See docs/DEMO_THIRD_PARTY_LICENSE_EVIDENCE.md for version-specific evidence and limitations.
 
 Bundled packages (name, version, declared license):
 @react-pdf/fns@3.1.3: MIT
@@ -58,10 +58,11 @@ yoga-layout@3.2.1: MIT
 
 ======================================================================
 @react-pdf/fns@3.1.3 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at a8301b239f750ee2a74e851522daadc3718b30e3; later attribution retained below
 
 MIT License
 
+Copyright (c) 2017 Diego Muracciole <diegomuracciole@gmail.com>
 Copyright (c) 2017-present Diego Muracciole <diegomuracciole@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -85,7 +86,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/font@4.2.0 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at 3d0e2dad461f4896e40794932ebcd39e60da24b7
 
 MIT License
 
@@ -112,7 +113,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/hyphenate@0.1.1 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at b787565f0a76168b326e21acd04bed19b58fac0f
 
 MIT License
 
@@ -139,7 +140,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/image@3.1.3 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at b787565f0a76168b326e21acd04bed19b58fac0f
 
 MIT License
 
@@ -166,7 +167,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/layout@5.2.2 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at 3d0e2dad461f4896e40794932ebcd39e60da24b7
 
 MIT License
 
@@ -193,7 +194,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/paginate@1.0.2 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at b787565f0a76168b326e21acd04bed19b58fac0f
 
 MIT License
 
@@ -220,7 +221,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/primitives@4.4.0 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at d5adf3db48fff165c433aaf5ba54600542700cff
 
 MIT License
 
@@ -247,10 +248,11 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/reconciler@2.0.0 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at 52e97fd0052f4e634d8b39143154e0a09ff98cba; later attribution retained below
 
 MIT License
 
+Copyright (c) 2017 Diego Muracciole <diegomuracciole@gmail.com>
 Copyright (c) 2017-present Diego Muracciole <diegomuracciole@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -274,7 +276,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/render@4.7.2 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at 3d0e2dad461f4896e40794932ebcd39e60da24b7
 
 MIT License
 
@@ -301,7 +303,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/renderer@4.9.2 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at 3d0e2dad461f4896e40794932ebcd39e60da24b7
 
 MIT License
 
@@ -328,7 +330,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/stylesheet@6.3.4 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at 3d0e2dad461f4896e40794932ebcd39e60da24b7
 
 MIT License
 
@@ -355,7 +357,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/svg@1.1.1 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at d5adf3db48fff165c433aaf5ba54600542700cff
 
 MIT License
 
@@ -382,7 +384,7 @@ SOFTWARE.
 
 ======================================================================
 @react-pdf/textkit@7.1.0 (MIT)
-Source: upstream react-pdf LICENSE at c3e14050bef70893a349504a3f721f0b9f3201d5; version correspondence requires review
+Source: upstream react-pdf LICENSE at 3d0e2dad461f4896e40794932ebcd39e60da24b7
 
 MIT License
 
@@ -409,7 +411,7 @@ SOFTWARE.
 
 ======================================================================
 abs-svg-path@0.1.1 (MIT)
-Source: upstream abs-svg-path License at f0f57c97b12cdc4fc1d94798256fba357394e40a; version correspondence requires review
+Source: upstream abs-svg-path 0.1.1 tag License at f0f57c97b12cdc4fc1d94798256fba357394e40a; archive index.js matches
 
 The MIT License
 
@@ -524,7 +526,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 brotli@2.2.0 (MIT)
 Source: unresolved
 
-No complete license/copyright notice was present in the installed package. Obtain and verify the version-specific upstream notice before publication.
+No complete MIT license/copyright notice was present in the archive or corresponding upstream revision. The decoder contains Copyright 2013 Google Inc. and Apache-2.0 headers; see the Apache notice below. Reconcile the port and decoder rights before publication.
 
 
 ======================================================================
@@ -758,14 +760,14 @@ SOFTWARE.
 hsl-to-hex@1.0.0 (MIT)
 Source: unresolved
 
-No complete license/copyright notice was present in the installed package. Obtain and verify the version-specific upstream notice before publication.
+The package metadata declares MIT, but its README says ISC. No complete copyright or permission notice was found; clarify the applicable license before publication.
 
 
 ======================================================================
 hsl-to-rgb-for-reals@1.1.1 (ISC)
 Source: unresolved
 
-No complete license/copyright notice was present in the installed package. Obtain and verify the version-specific upstream notice before publication.
+The archive and fork revision lack a complete copyright and permission notice. The implementation is inherited from the original project; clarify both original and fork rights before publication.
 
 
 ======================================================================
@@ -1584,7 +1586,7 @@ SOFTWARE.
 media-engine@2.0.0 (MIT)
 Source: unresolved
 
-No complete license/copyright notice was present in the installed package. Obtain and verify the version-specific upstream notice before publication.
+The archive README states "MIT (c) Diego Muracciole", but neither the archive nor corresponding upstream revision contains the complete permission and warranty notice. Clarify the applicable complete notice before publication.
 
 
 ======================================================================
@@ -1929,7 +1931,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ======================================================================
 yoga-layout@3.2.1 (MIT)
-Source: upstream yoga LICENSE at 8baa793ff70edc3dcb98fb589db274f84c379957; version correspondence requires review
+Source: upstream yoga v3.2.1 LICENSE at 042f5013152eb81c1552dec945b88f7b95ca350f. Embedded WASM and Emscripten component provenance and notices require review.
 
 MIT License
 
