@@ -1,0 +1,84 @@
+# INACTIVE EXAMPLE ONLY: place in an approved separate target only after
+# origin, source, manifest, action pins, environment protection and deployment
+# authorization are independently approved. Never put this in the existing site.
+name: Publish reviewed PReBi demo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-pages
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPOSITORY: nguyenhongquy/prebi-rating-ui
+  SOURCE_COMMIT: REPLACE_WITH_REVIEWED_40_CHARACTER_COMMIT
+  TARGET_REPOSITORY: REPLACE_WITH_APPROVED_OWNER_AND_REPOSITORY
+  APPROVED_DEMO_HOST: REPLACE_WITH_APPROVED_DISTINCT_HTTPS_HOSTNAME
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require reviewed configuration
+        env:
+          ACTUAL_TARGET: ${{ github.repository }}
+        run: |
+          node -e "const e=process.env; if(!/^[a-f0-9]{40}$/.test(e.SOURCE_COMMIT)||e.TARGET_REPOSITORY!==e.ACTUAL_TARGET||!e.APPROVED_DEMO_HOST.includes('.')||e.APPROVED_DEMO_HOST==='nguyenhongquy.github.io'||e.APPROVED_DEMO_HOST.includes('REPLACE')) process.exit(1)"
+      - uses: actions/checkout@v4
+        with:
+          path: release-config
+          persist-credentials: false
+      # The source repository must be readable by the target's checkout token.
+      # A private source needs a separately approved read-only access mechanism.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ env.SOURCE_COMMIT }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - name: Build and verify reviewed candidate
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(node --version)" = "v26.13.1"
+          test "$(npm --version)" = "11.20.0"
+          npm ci
+          npm audit
+          npm audit --omit=dev
+          npm test
+          npm run build:demo
+          cd dist-demo
+          sha256sum --check ../../release-config/release/SHA256SUMS
+          find . -type f -print | sed 's#^\./##' | LC_ALL=C sort > "$RUNNER_TEMP/actual-files"
+          awk '{print substr($0, 67)}' ../../release-config/release/SHA256SUMS | LC_ALL=C sort > "$RUNNER_TEMP/approved-files"
+          diff -u "$RUNNER_TEMP/approved-files" "$RUNNER_TEMP/actual-files"
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Require the approved distinct origin
+        env:
+          PAGE_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          node -e "const u=new URL(process.env.PAGE_BASE_URL); if(u.protocol!=='https:'||u.hostname!==process.env.APPROVED_DEMO_HOST||u.username||u.password||u.port) process.exit(1)"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: source/dist-demo
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

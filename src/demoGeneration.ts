@@ -39,13 +39,18 @@ export async function generateDemoFeedback(
   analytics: Record<string, unknown>,
   reference: ConfirmedAnalyticsReference,
 ) {
-  if (typeof analytics.document_id !== 'string' || typeof analytics.document_text !== 'string'
+  if ((condition !== 'G1' && condition !== 'G1.1')
+    || !analytics || typeof analytics !== 'object'
+    || typeof analytics.document_id !== 'string' || typeof analytics.document_text !== 'string'
     || !isDemoReflection(analytics.document_id, analytics.document_text)
-    || !Array.isArray(analytics.segments) || !analytics.segments.length) {
+    || !Array.isArray(analytics.segments) || !analytics.segments.length
+    || !reference || typeof reference.confirmed_at !== 'string') {
     throw new FeedbackApiError('invalid_request', 'continue', 'Nur bestätigte gebündelte synthetische Reflexionen werden unterstützt.')
   }
-  const first = analytics.segments[0] as { segment_id?: unknown }
-  if (typeof first.segment_id !== 'string') throw new FeedbackApiError('invalid_request', 'continue', 'Der Segmentbezug ist ungültig.')
+  const first: unknown = analytics.segments[0]
+  if (!first || typeof first !== 'object' || !('segment_id' in first) || typeof first.segment_id !== 'string') {
+    throw new FeedbackApiError('invalid_request', 'continue', 'Der Segmentbezug ist ungültig.')
+  }
   const artifact = structuredClone(condition === 'G1' ? g1Fixture : g11Fixture)
   artifact.document_id = analytics.document_id
   artifact.confirmed_analytics_reference.confirmed_at = reference.confirmed_at

@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
             ['public/fonts/Figtree/Figtree-Regular.ttf', 'fonts/Figtree/Figtree-Regular.ttf'],
             ['public/fonts/Figtree/OFL.txt', 'fonts/Figtree/OFL.txt'],
             ['licenses/JSZip-LICENSE.markdown', 'licenses/JSZip-LICENSE.markdown'],
+            ['licenses/THIRD_PARTY_NOTICES.txt', 'THIRD_PARTY_NOTICES.txt'],
           ]) this.emitFile({ type: 'asset', fileName, source: readFileSync(source) })
         },
       } satisfies Plugin] : []),
