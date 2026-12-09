@@ -1,0 +1,14 @@
+
+> prebi-rating-ui@0.1.0 test:wp7
+> node tests/run.mjs --wp7
+
+✔ WP7 R001–R010 mixed-state workspace is valid, distinct, and semantically complete (240.536792ms)
+✔ WP7 supplied synthetic workspace file validates all ten sessions (9.795208ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 352.957166
