@@ -1,6 +1,11 @@
 {
-  "guide_version": "0.2.0-draft",
+  "guide_version": "0.3.0-draft",
   "release_status": "draft",
+  "previous_release": {
+    "guide_version": "0.2.0-draft",
+    "documentation_source_commit": "e74d94d514e67cb384e564e0ee6e8e5632103e2f",
+    "archive_sha256": "0f32d1c0cae4619ea603cdc7eb535ba6dc066f9e8da1e563a4495d5ca5bdecfb"
+  },
   "documentation_reference": {
     "frontend_commit": "0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84",
     "status": "provisional",

@@ -14,6 +14,9 @@ und bedürfen weiterhin menschlicher Klärung.
 Jede erstellte Analyse muss von Ihnen geprüft und ausdrücklich bestätigt oder
 abgelehnt werden, bevor Rückmeldungen erzeugt werden können. Die Prüfung
 gliedert sich in **1. Analyse prüfen** und **2. Bewertung und Abschluss**.
+Die Begriffe SW, UA und HA erläutert
+[KI-Ergebnisse verstehen](ki-ergebnisse-verstehen.md); die dokumentbezogenen
+Bewertungsanker stehen im [Bewertungsraster](bewertungsraster.md).
 
 ## Analyse prüfen und korrigieren
 

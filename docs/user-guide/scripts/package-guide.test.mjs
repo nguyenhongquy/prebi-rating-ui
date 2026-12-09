@@ -42,7 +42,7 @@ test('missing build output fails explicitly before archive creation', async t =>
     createGuideArchive({
       htmlDirectory,
       archivePath,
-      manifest: { guide_version: '0.2.0-draft' },
+      manifest: { guide_version: '0.3.0-draft' },
     }),
     /Built HTML output is missing or incomplete/,
   )
@@ -61,7 +61,7 @@ test('archive contains built HTML, generated metadata, and German viewing guidan
     htmlDirectory,
     archivePath,
     manifest: {
-      guide_version: '0.2.0-draft',
+      guide_version: '0.3.0-draft',
       documentation_reference: {
         frontend_commit: '0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84',
         status: 'provisional',
@@ -137,7 +137,7 @@ test('packaging refuses source changes made during the fresh build', async t => 
   )
 })
 
-test('packaging refuses uncommitted C2a evidence sources', async t => {
+test('packaging refuses uncommitted retained C2a evidence sources', async t => {
   for (const filename of ['m10-c2a-content-traceability.md', 'm10-c2a-implementation-report.md']) {
     const { repositoryDirectory, bookDirectory } = await createCommittedGuideFixture(t)
     await writeFile(join(repositoryDirectory, 'docs', 'design', filename), 'uncommitted evidence\n')

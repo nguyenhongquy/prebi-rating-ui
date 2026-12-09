@@ -1,27 +1,49 @@
 version: 1
 project:
   id: prebi-user-guide-prototype
-  title: PReBi – Benutzerhandbuch (Entwurf)
-  description: Lokales Benutzerhandbuch für Dozierende (G1.1-Arbeitsbereich, Entwurfsstand) mit separat erreichbarer Legacy-Demo.
+  title: PReBi – Benutzerhandbuch 0.3.0 (Entwurf)
+  description: Aufgabenbezogene Orientierung für Dozierende mit fachlichen Grundlagen und separat erreichbarer Legacy-Demo.
   toc:
     - file: index.md
-    - title: G1.1-Anleitung (Entwurf)
+    - title: Erste Schritte
       children:
-        - file: c01-anwendung-starten.md
-        - file: c02-reflexionen-vorbereiten.md
-        - file: c03-reflexionsanalysen-erstellen.md
-        - file: c04-analysen-pruefen.md
-        - file: c05-rueckmeldungen-generieren.md
-        - file: c06-rueckmeldungen-vergleichen.md
-        - file: c07-rueckmeldungen-ueberarbeiten.md
-        - file: c08-rueckmeldungen-freigeben.md
-        - file: c09-rueckmeldungen-exportieren.md
-        - file: c10-forschungsdaten-sichern.md
-        - file: c11-arbeit-fortsetzen.md
-        - file: c12-datenschutz.md
+        - title: C01 – Anwendung starten
+          file: c01-anwendung-starten.md
+    - title: Schritt-für-Schritt-Anleitung
+      children:
+        - title: C02 – Reflexionen vorbereiten
+          file: c02-reflexionen-vorbereiten.md
+        - title: C03 – Reflexionsanalysen erstellen
+          file: c03-reflexionsanalysen-erstellen.md
+        - title: C04 – Analysen prüfen und bestätigen
+          file: c04-analysen-pruefen.md
+        - title: C05 – Rückmeldungen generieren
+          file: c05-rueckmeldungen-generieren.md
+        - title: C06 – Rückmeldungen vergleichen
+          file: c06-rueckmeldungen-vergleichen.md
+        - title: C07 – Rückmeldungen prüfen und überarbeiten
+          file: c07-rueckmeldungen-ueberarbeiten.md
+        - title: C08 – Rückmeldungen freigeben oder ablehnen
+          file: c08-rueckmeldungen-freigeben.md
+        - title: C09 – Rückmeldungen exportieren
+          file: c09-rueckmeldungen-exportieren.md
+    - title: Fachliche Grundlagen
+      children:
+        - file: arbeitsablauf.md
+        - file: bewertungsraster.md
+        - file: ki-ergebnisse-verstehen.md
+        - file: glossar.md
+    - title: Hilfe und Datensicherheit
+      children:
+        - title: C10 – Forschungsdaten sichern und wiederherstellen
+          file: c10-forschungsdaten-sichern.md
+        - title: C11 – Arbeit unterbrechen und fortsetzen
+          file: c11-arbeit-fortsetzen.md
+        - title: C12 – Datenschutz und häufige Fragen
+          file: c12-datenschutz.md
     - title: Legacy-Demo (keine G1.1-Anleitung)
       children:
         - file: lecturer-demo.md
 site:
   template: book-theme
-  title: PReBi – Benutzerhandbuch (Entwurf)
+  title: PReBi – Benutzerhandbuch 0.3.0 (Entwurf)

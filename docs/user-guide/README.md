@@ -1,6 +1,6 @@
 # User-guide maintenance
 
-This directory contains the German 0.2.0-draft lecturer guide and the
+This directory contains the German 0.3.0-draft lecturer guide and the
 separately labelled synthetic legacy-demo chapter. The guide references a
 provisional frontend commit only; it is not qualified for a G1.1 release.
 The release manifest must remain `draft`, `not_qualified`, and `pending`.
@@ -82,13 +82,14 @@ application.
 
 The G1.1 source-derived entry instructions in C01 use
 `?workflow=g1.1` and `?workflow=preparation`. Do not use the legacy screenshot
-command as G1.1 UI verification. C2a is text-first; it does not generate or
-promote new screenshots. Existing reviewed legacy images remain unchanged.
+command as G1.1 UI verification. This increment is text-first; it does not
+run screenshot capture or replace reviewed images. Existing reviewed legacy
+images remain unchanged.
 
 ## Tests and local archive
 
 Run the Node built-in tests (including fail-closed local capture fixtures,
-archive provenance, and C2a evidence cleanliness):
+guide content, archive provenance, and retained evidence cleanliness):
 
 ```bash
 npm test
@@ -116,7 +117,7 @@ build. To view an extracted archive, bind the static server to loopback:
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-The ignored archive is written to `dist/prebi-user-guide-0.2.0-draft.zip`. It
+The ignored archive is written to `dist/prebi-user-guide-0.3.0-draft.zip`. It
 contains `html/`, `release-manifest.json`, and the German `ANSEHEN.txt`; it is
 a local draft artifact, not a published release.
 

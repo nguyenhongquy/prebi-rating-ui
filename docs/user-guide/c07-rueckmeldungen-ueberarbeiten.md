@@ -13,6 +13,10 @@ Nach der Auswahl eines Kandidaten (siehe
 [Rückmeldungen vergleichen](c06-rueckmeldungen-vergleichen.md)) prüfen und
 überarbeiten Sie die ausgewählte Rückmeldung. Bewertung, Auswahl und
 Änderungen werden dabei fortlaufend dauerhaft im Arbeitsbereich gespeichert.
+Eine Bewertung der studentischen Reflexion nach SW, UA und HA ist von der
+Prüfung der Rückmeldung zu unterscheiden; siehe
+[Bewertungsraster](bewertungsraster.md) und
+[KI-Ergebnisse verstehen](ki-ergebnisse-verstehen.md).
 
 ## Ausgangsbewertung der ausgewählten Originalfassung
 

@@ -9,7 +9,7 @@ import { chromium } from 'playwright'
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))
 const bookDirectory = resolve(scriptDirectory, '..')
-const defaultArchive = resolve(bookDirectory, 'dist/prebi-user-guide-0.2.0-draft.zip')
+const defaultArchive = resolve(bookDirectory, 'dist/prebi-user-guide-0.3.0-draft.zip')
 const archivePath = resolve(process.argv[2] || defaultArchive)
 const pageFiles = [
   'index.html',
@@ -25,22 +25,32 @@ const pageFiles = [
   'c10-forschungsdaten-sichern/index.html',
   'c11-arbeit-fortsetzen/index.html',
   'c12-datenschutz/index.html',
+  'arbeitsablauf/index.html',
+  'bewertungsraster/index.html',
+  'ki-ergebnisse-verstehen/index.html',
+  'glossar/index.html',
   'lecturer-demo/index.html',
   'myst.search.json',
 ]
 const chapterLinks = [
-  ['Anwendung starten', 'c01-anwendung-starten', 'Anwendung starten'],
-  ['Reflexionen vorbereiten', 'c02-reflexionen-vorbereiten', 'Reflexionen vorbereiten'],
-  ['Reflexionsanalysen erstellen', 'c03-reflexionsanalysen-erstellen', 'Reflexionsanalysen erstellen'],
-  ['Analysen prüfen und bestätigen', 'c04-analysen-pruefen', 'Analysen prüfen und bestätigen'],
-  ['Rückmeldungen generieren', 'c05-rueckmeldungen-generieren', 'Rückmeldungen generieren'],
-  ['Rückmeldungen vergleichen', 'c06-rueckmeldungen-vergleichen', 'Rückmeldungen vergleichen'],
-  ['Rückmeldungen prüfen und überarbeiten', 'c07-rueckmeldungen-ueberarbeiten', 'Rückmeldungen prüfen und überarbeiten'],
-  ['Rückmeldungen freigeben oder ablehnen', 'c08-rueckmeldungen-freigeben', 'Rückmeldungen freigeben oder ablehnen'],
-  ['Rückmeldungen exportieren', 'c09-rueckmeldungen-exportieren', 'Rückmeldungen exportieren'],
-  ['Forschungsdaten sichern und wiederherstellen', 'c10-forschungsdaten-sichern', 'Forschungsdaten sichern und wiederherstellen'],
-  ['Arbeit unterbrechen und fortsetzen', 'c11-arbeit-fortsetzen', 'Arbeit unterbrechen und fortsetzen'],
-  ['Datenschutz und häufige Fragen', 'c12-datenschutz', 'Datenschutz und häufige Fragen'],
+  ['C01 – Anwendung starten', 'c01-anwendung-starten', 'Anwendung starten'],
+  ['C02 – Reflexionen vorbereiten', 'c02-reflexionen-vorbereiten', 'Reflexionen vorbereiten'],
+  ['C03 – Reflexionsanalysen erstellen', 'c03-reflexionsanalysen-erstellen', 'Reflexionsanalysen erstellen'],
+  ['C04 – Analysen prüfen und bestätigen', 'c04-analysen-pruefen', 'Analysen prüfen und bestätigen'],
+  ['C05 – Rückmeldungen generieren', 'c05-rueckmeldungen-generieren', 'Rückmeldungen generieren'],
+  ['C06 – Rückmeldungen vergleichen', 'c06-rueckmeldungen-vergleichen', 'Rückmeldungen vergleichen'],
+  ['C07 – Rückmeldungen prüfen und überarbeiten', 'c07-rueckmeldungen-ueberarbeiten', 'Rückmeldungen prüfen und überarbeiten'],
+  ['C08 – Rückmeldungen freigeben oder ablehnen', 'c08-rueckmeldungen-freigeben', 'Rückmeldungen freigeben oder ablehnen'],
+  ['C09 – Rückmeldungen exportieren', 'c09-rueckmeldungen-exportieren', 'Rückmeldungen exportieren'],
+  ['C10 – Forschungsdaten sichern und wiederherstellen', 'c10-forschungsdaten-sichern', 'Forschungsdaten sichern und wiederherstellen'],
+  ['C11 – Arbeit unterbrechen und fortsetzen', 'c11-arbeit-fortsetzen', 'Arbeit unterbrechen und fortsetzen'],
+  ['C12 – Datenschutz und häufige Fragen', 'c12-datenschutz', 'Datenschutz und häufige Fragen'],
+]
+const foundationLinks = [
+  ['Arbeitsablauf im Überblick', 'arbeitsablauf', 'Arbeitsablauf im Überblick'],
+  ['Bewertungsraster', 'bewertungsraster', 'Bewertungsraster'],
+  ['KI-Ergebnisse verstehen', 'ki-ergebnisse-verstehen', 'KI-Ergebnisse verstehen'],
+  ['Glossar', 'glossar', 'Glossar'],
 ]
 const contentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
@@ -160,8 +170,13 @@ async function verify() {
     for (const pageFile of pageFiles) await access(join(archiveRoot, pageFile))
 
     const manifest = JSON.parse(await readFile(join(temporaryDirectory, 'release-manifest.json'), 'utf8'))
-    assert.equal(manifest.guide_version, '0.2.0-draft')
+    assert.equal(manifest.guide_version, '0.3.0-draft')
     assert.equal(manifest.release_status, 'draft')
+    assert.deepEqual(manifest.previous_release, {
+      guide_version: '0.2.0-draft',
+      documentation_source_commit: 'e74d94d514e67cb384e564e0ee6e8e5632103e2f',
+      archive_sha256: '0f32d1c0cae4619ea603cdc7eb535ba6dc066f9e8da1e563a4495d5ca5bdecfb',
+    })
     assert.deepEqual(manifest.documentation_reference, {
       frontend_commit: '0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84',
       status: 'provisional',
@@ -226,6 +241,13 @@ async function verify() {
       )
     }
 
+    for (const [label, slug, heading] of foundationLinks) {
+      await page.goto(`${localServer.origin}/`, { waitUntil: 'networkidle' })
+      await page.getByRole('link', { name: label, exact: true }).first().click()
+      await page.waitForURL(new RegExp(`/${slug}/?$`))
+      await page.getByRole('heading', { name: heading, exact: true }).first().waitFor()
+    }
+
     for (const pageFile of pageFiles.filter(file => file.endsWith('/index.html') || file === 'index.html')) {
       const pathname = pageFile === 'index.html' ? '/' : `/${pageFile.replace(/\/index\.html$/, '/')}`
       await page.goto(`${localServer.origin}${pathname}`, { waitUntil: 'networkidle' })
@@ -269,9 +291,30 @@ async function verify() {
     await page.waitForURL(/\/c10-forschungsdaten-sichern(?:\/|#|$)/)
     await page.getByRole('heading', { name: /Forschungsdaten sichern/ }).waitFor()
 
+    await page.keyboard.press('Meta+k')
+    await searchInput.fill('Hauptanker')
+    const rubricResult = page.locator(
+      '[role="dialog"] a[href*="bewertungsraster"]',
+    ).first()
+    await rubricResult.waitFor({ state: 'visible', timeout: 10000 })
+    await rubricResult.click()
+    await page.waitForURL(/\/bewertungsraster(?:\/|#|$)/)
+    await page.getByRole('heading', { name: /Bewertungsraster/ }).waitFor()
+
+    await page.keyboard.press('Meta+k')
+    await searchInput.fill('Häufige Fragen')
+    const faqResult = page.locator(
+      '[role="dialog"] a[href*="c12-datenschutz"]',
+    ).first()
+    await faqResult.waitFor({ state: 'visible', timeout: 10000 })
+    await faqResult.click()
+    await page.waitForURL(/\/c12-datenschutz(?:\/|#|$)/)
+    await page.getByRole('heading', { name: /Datenschutz und häufige Fragen/ }).waitFor()
+
     for (const pathname of [
       '/',
       '/c02-reflexionen-vorbereiten/',
+      '/bewertungsraster/',
       '/c09-rueckmeldungen-exportieren/',
       '/c10-forschungsdaten-sichern/',
       '/c12-datenschutz/',
@@ -315,7 +358,7 @@ async function verify() {
     assert.deepEqual(blockedLocalRequests, [])
     assert.deepEqual(blockedWebSockets, [])
     assert.deepEqual(pageErrors, [])
-    console.log(`Verified extracted archive via ${localServer.origin}: 12 chapter routes, internal links, search, desktop/narrow-screen layout, and ${await images.count()} images passed.`)
+    console.log(`Verified extracted archive via ${localServer.origin}: 12 chapter routes, 4 foundation pages, internal links, search, desktop/narrow-screen layout, and ${await images.count()} images passed.`)
     console.log(`Blocked external viewing-time origins: ${[...externalOrigins].sort().join(', ') || '(none)'}`)
   } finally {
     try {

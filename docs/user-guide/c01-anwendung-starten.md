@@ -4,26 +4,26 @@ title: Anwendung starten
 
 # Anwendung starten
 
-:::{warning} Entwurfsstand (C2a)
-Die Anleitung bezieht sich auf den provisionalen Frontend-Snapshot
-`0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84` (`m5-uat-improvements`).
-Er ist nicht als qualifizierter Frontend-/Backend-Kandidat bestätigt.
+:::{warning} Entwurfsstand 0.3.0
+Die Anleitung bezieht sich für UI-Bezüge auf den provisionalen
+Frontend-Snapshot `0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84`. Er ist nicht als
+qualifizierter Frontend-/Backend-Kandidat bestätigt.
 :::
 
-## Wozu dient die Anwendung?
+## Orientierung für Dozierende
 
-PReBi unterstützt Dozierende dabei, schriftliche Reflexionen vorzubereiten,
-Analysen zu prüfen und Rückmeldungen zu bearbeiten. Der Arbeitsbereich wird
-lokal im Browser gespeichert. Inhalte können nach ausdrücklicher Zustimmung
-zusätzlich an externe Dienste übermittelt werden; deren
-Aufbewahrungsbedingungen sind davon getrennt zu prüfen (siehe
-[Datenschutz und häufige Fragen](c12-datenschutz.md)).
+Dieses Kapitel beschreibt den technischen lokalen Einstieg in den
+Entwicklungsstand. Für eine fachliche Orientierung beginnen Sie mit dem
+[Arbeitsablauf im Überblick](arbeitsablauf.md); die Aufgabe und Grenzen der
+Anwendung erläutert [Datenschutz und häufige Fragen](c12-datenschutz.md).
+Lokale Speicherung und eine externe Sicherung sind unterschiedliche Dinge.
 
-## Lokaler Einstieg in den Entwicklungsstand
+## Lokaler technischer Start
 
-Für einen lokalen technischen Durchlauf benötigen Sie Node.js 22.12 oder
-neuer, npm und einen aktuellen Desktop-Browser. Verwenden Sie das
-Frontend-Repository auf dem oben genannten Referenz-Commit:
+Die folgenden Befehle gelten für einen lokalen Entwicklungs- oder
+Testdurchlauf im Frontend-Repository auf dem oben genannten
+Referenz-Commit. Sie setzen Node.js 22.12 oder neuer, npm und einen aktuellen
+Desktop-Browser voraus:
 
 ```bash
 npm ci
@@ -38,8 +38,10 @@ Oberfläche allein stellt daher keine Analyse- oder Feedbackdienste bereit.
 Dieser Durchlauf ist für synthetische Daten bestimmt. Verwenden Sie keine
 realen Forschungsdaten ohne die dafür gesondert erforderlichen Freigaben.
 
-Die separate synthetische Legacy-Demo unter `?workflow=lecturer` ist kein
-Ersatz für die G1.1-Arbeitsbereiche.
+Dies ist weder eine Anleitung zur Bereitstellung noch ein Nachweis, dass eine
+freigegebene Anwendung unter dieser Adresse verfügbar ist. Die separate
+synthetische Legacy-Demo unter `?workflow=lecturer` ist kein Ersatz für die
+G1.1-Arbeitsbereiche.
 
 ## Voraussetzungen im Browser
 
@@ -52,7 +54,7 @@ Ersatz für die G1.1-Arbeitsbereiche.
 Die URLs und Befehle beschreiben einen lokalen Start, keine Bereitstellung,
 Produktionsfreigabe oder Offline-Zusage.
 
-## Arbeitsbereiche für Dozierende
+## Arbeitsbereiche
 
 Die Anwendung bietet für Dozierende zwei zusammengehörende Arbeitsbereiche:
 
@@ -65,8 +67,7 @@ Die Anwendung bietet für Dozierende zwei zusammengehörende Arbeitsbereiche:
    [Rückmeldungen freigeben oder ablehnen](c08-rueckmeldungen-freigeben.md)).
 
 Weitere in der Navigation sichtbare Bereiche können als „in Entwicklung“
-gekennzeichnet sein; sie sind nicht Teil dieser Anleitung, solange sie nicht
-freigegeben sind.
+gekennzeichnet sein; sie sind nicht Teil dieser Anleitung.
 
 ## Arbeitsbereich einrichten
 
