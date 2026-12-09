@@ -9,6 +9,8 @@
 .g11-workspace button { margin: .35rem; padding: .55rem .8rem; }
 .g11-page-heading { max-width: 62rem; }
 .g11-page-heading p { line-height: 1.55; }
+.g11-demo-intro p { margin: .35rem 0; line-height: 1.5; }
+.g11-demo-intro summary { cursor: pointer; color: #244b6b; font-weight: 700; }
 .g11-export { max-width: 62rem; }
 .g11-export-list { list-style: none; padding: 0; }
 .g11-export-list li { padding: .5rem; border-bottom: 1px solid #d5dbe2; overflow-wrap: anywhere; }

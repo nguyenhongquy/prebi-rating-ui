@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { AppShell } from './AppShell'
+import { AppShell, type DemoSection } from './AppShell'
 import { createAutosaver, createWorkspaceRefreshCoordinator, G11Workspace, hasChangesSinceWorkspaceExport, MAX_WORKSPACE_EXPORT_BYTES, parseWorkspaceExport, serializeWorkspaceExport, WorkspaceExportTooLargeError, workspaceExportByteLength, type PersistenceState, type ResearchSession, type WorkspaceExport } from './g11Workspace'
 import { WorkspaceExportEligibilityError } from './workspaceExportEligibility'
 import { AnalyticsGenerationCoordinator, type AnalyticsEligibility, type GenerationProgress } from './analyticsGeneration'
@@ -46,6 +46,7 @@ type DraftDestination =
   | { kind: 'review-step'; step: 'review' | 'completion' }
   | { kind: 'route'; href: string }
   | { kind: 'workspace-section'; section: 'analysis' | 'export' }
+  | { kind: 'demo-section'; section: DemoSection }
   | { kind: 'finalize'; decision: AnalyticsReviewDecision }
   | { kind: 'import' | 'restore' | 'export' | 'emergency-export' }
 
@@ -101,8 +102,8 @@ const reviewScaleQuestions = analyticsReviewQuestionnaire.items.slice(0, 2) as A
 const reviewCommentQuestion = analyticsReviewQuestionnaire.items[2]
 
 export default function G11Workbench() {
-  const [workspaceSection, setWorkspaceSection] = useState<'analysis' | 'export'>(
-    () => new URLSearchParams(window.location.search).get('view') === 'export' ? 'export' : 'analysis',
+  const [workspaceSection, setWorkspaceSection] = useState<'preparation' | 'analysis' | 'export'>(
+    () => isDemoBuild ? 'preparation' : new URLSearchParams(window.location.search).get('view') === 'export' ? 'export' : 'analysis',
   )
   const statuses = useRef(new Map<string, PersistenceState>())
   const [persistenceBySession, setPersistenceBySession] = useState<Record<string, PersistenceState>>({})
@@ -203,6 +204,7 @@ export default function G11Workbench() {
   const [lecturerId, setLecturerId] = useState('')
   const [saveState, setSaveState] = useState<PersistenceState>('saved')
   const [writable, setWritable] = useState(false)
+  const [demoReady, setDemoReady] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [exportSizeWarning, setExportSizeWarning] = useState('')
@@ -377,11 +379,13 @@ export default function G11Workbench() {
       acquired = await workspace.current.acquireEditing()
       if (!acquired) {
         await refresh()
+        if (isDemoBuild) setDemoReady(true)
         setNotice('Der Arbeitsbereich ist bereits in einem anderen Fenster geöffnet. Schließen Sie dieses Fenster, bevor Sie die Bearbeitung hier fortsetzen.')
         return false
       }
       const recovered = await workspace.current.recover()
       await refresh()
+      if (isDemoBuild) setDemoReady(true)
       setWritable(true)
       setNotice(recovered.length
         ? `${recovered.length} unterbrochene Anfrage(n) als ungewissen Arbeitsstand wiederhergestellt. Es wurde nichts erneut angefragt.`
@@ -440,6 +444,7 @@ export default function G11Workbench() {
       if (!meta) throw new Error('Der Arbeitsbereich konnte nicht initialisiert werden.')
       setMetadata(meta)
       await refresh()
+      if (isDemoBuild) setWorkspaceSection('analysis')
       setNotice('Arbeitsbereich initialisiert. Lokale Speicherung schützt nicht vor Browserdatenlöschung oder Geräteausfall.')
     } catch (caught) { setError(message(caught)) }
     finally { setBusy(false) }
@@ -529,6 +534,7 @@ export default function G11Workbench() {
     const activeEvaluation = evaluationDraftRef.current
     const leavesEvaluationSession = destination.kind === 'route'
       || destination.kind === 'workspace-section'
+      || destination.kind === 'demo-section'
       || destination.kind === 'import'
       || destination.kind === 'restore'
       || (destination.kind === 'review-step' && destination.step === 'review')
@@ -550,6 +556,22 @@ export default function G11Workbench() {
     }
     if (destination.kind === 'review-step') {
       setReviewStep(destination.step)
+      return
+    }
+    if (destination.kind === 'demo-section') {
+      const task = destination.section === 'analysis' ? 'analytics'
+        : destination.section === 'feedback' ? 'feedback' : null
+      if (task && task !== generationTask && (generationPreparing || workspace.current.generationActive)) {
+        throw new Error('Die Aufgabenwahl ist gesperrt, bis die aktive Warteschlange abgeschlossen oder ausdrücklich fortgesetzt wurde.')
+      }
+      await reviewFlush.current(async () => {
+        await autosaver.current.flush()
+        if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
+          throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
+        }
+        if (task) setGenerationTask(task)
+        setWorkspaceSection(task ? 'analysis' : destination.section === 'export' ? 'export' : 'preparation')
+      })
       return
     }
     if (destination.kind === 'workspace-section') {
@@ -1348,24 +1370,30 @@ export default function G11Workbench() {
   )
 
   return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}
-    workspaceSection={workspaceSection} onWorkspaceSectionChange={section => {
+    workspaceSection={workspaceSection === 'export' ? 'export' : 'analysis'} onWorkspaceSectionChange={section => {
       if (!pendingFinalization && section !== workspaceSection) requestDestination({ kind: 'workspace-section', section })
+    }} demoSection={workspaceSection === 'analysis' ? generationTask === 'analytics' ? 'analysis' : 'feedback' : workspaceSection}
+    onDemoSectionChange={section => {
+      if (pendingFinalization) {
+        setError('Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.')
+      } else if (section !== (workspaceSection === 'analysis' ? generationTask === 'analytics' ? 'analysis' : 'feedback' : workspaceSection)) {
+        requestDestination({ kind: 'demo-section', section })
+      }
     }}>
     <main className="g11-workspace">
-      {isDemoBuild && <section aria-label="Demo-Hinweis" className="g11-warning">
-        <h1>PReBi Demo v0.1</h1>
-        <p>Nur synthetische Beispiele. Keine echten Reflexionen oder Forschungsdaten eingeben. Analyse und Rückmeldung werden lokal simuliert; es findet keine KI- oder Backend-Verarbeitung statt.</p>
-        <p>Starten Sie die Demo, aktivieren Sie die simulierten Berechtigungen und wählen Sie eine Reflexion. Prüfen und bestätigen Sie die Analyse; anschließend können Sie Rückmeldungen vergleichen, bearbeiten und entscheiden.</p>
-        <p>Rückmeldekanal und rechtliche Informationen sind noch nicht institutionell freigegeben. Diese Version ist nicht zur Veröffentlichung freigegeben. Der getrennte lokale Speicher ist keine Sicherheitsgrenze gegenüber anderen Anwendungen derselben Web-Origin.</p>
-        <details><summary>Synthetische Vorbereitungsbeispiele anzeigen</summary>
-          {demoBundle.reflections.map(reflection => <p key={reflection.reflection_id}><strong>{reflection.reflection_label}:</strong> {reflection.prepared_text}</p>)}
+      {isDemoBuild && <section aria-label="Demo-Hinweis" className="g11-demo-intro">
+        <p>Sie arbeiten mit synthetischen Beispielen. Analyse und Feedback werden lokal simuliert.</p>
+        <p><strong>Keine echten Reflexionen oder Forschungsdaten eingeben.</strong></p>
+        <details><summary>Kurzanleitung</summary>
+          <p>Starten Sie die Demo, aktivieren Sie die simulierten Berechtigungen und wählen Sie eine Reflexion. Prüfen und bestätigen Sie die Analyse; anschließend können Sie Rückmeldungen vergleichen, bearbeiten und entscheiden.</p>
+          <p>Es findet keine KI- oder Backend-Verarbeitung statt. Rückmeldekanal und rechtliche Informationen sind noch nicht institutionell freigegeben. Diese Version ist nicht zur Veröffentlichung freigegeben. Der getrennte lokale Speicher ist keine Sicherheitsgrenze gegenüber anderen Anwendungen derselben Web-Origin.</p>
         </details>
       </section>}
       <header className="g11-page-heading">
-        <h1>{workspaceSection === 'export' ? 'Export' : 'Reflexionsanalyse'}</h1>
+        <h1>{isDemoBuild ? 'Reflexionsanalyse und Feedback' : workspaceSection === 'export' ? 'Export' : 'Reflexionsanalyse'}</h1>
         <p>Der Arbeitsbereich wird lokal in diesem Browser gespeichert. Lokale Daten sind keine externe Sicherung und können durch Browserdatenlöschung oder Geräteausfall verloren gehen.</p>
       </header>
-      {!writable && <section className="g11-warning" role="status">
+      {!writable && (!isDemoBuild || demoReady || error) && <section className="g11-warning" role="status">
         <p>{error || 'Der Arbeitsbereich ist schreibgeschützt. Nur ein Fenster kann gleichzeitig bearbeiten.'}</p>
         <button onClick={() => void takeLock()}>Bearbeitung aktivieren</button>
       </section>}
@@ -1373,10 +1401,19 @@ export default function G11Workbench() {
         <p>Ein Arbeitsstand ist nicht dauerhaft gespeichert oder wartet auf Wiederherstellung. Der Notexport erhält den letzten wiederherstellbaren Stand; nicht gespeicherte Eingaben bleiben in der Prüfung.</p>
         <button type="button" disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport zur Wiederherstellung</button>
       </section>}
-      {metadata === undefined && <section>
+      {isDemoBuild && !demoReady && !error && <p role="status">Demo-Arbeitsbereich wird geladen.</p>}
+      {metadata === undefined && (!isDemoBuild || demoReady) && <section>
         <h2>Arbeitsbereich einrichten</h2>
         {!isDemoBuild && <label>Arbeitsbereichscode <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={!writable} /></label>}
-        <button disabled={!writable || busy || (!isDemoBuild && !lecturerId.trim())} onClick={() => void initialize()}>{isDemoBuild ? 'Demo mit Beispielen starten' : 'Arbeitsbereich initialisieren'}</button>
+        <button disabled={!writable || busy || (!isDemoBuild && !lecturerId.trim())} onClick={() => void initialize()}>{isDemoBuild ? 'Demo starten' : 'Arbeitsbereich initialisieren'}</button>
+      </section>}
+      {isDemoBuild && workspaceSection === 'preparation' && <section aria-labelledby="demo-preparation-title">
+        <h2 id="demo-preparation-title">Vorbereitung</h2>
+        <p>Die folgenden vorbereiteten Reflexionen sind synthetische Beispiele. Eigene Dateien können in dieser Demo nicht importiert werden.</p>
+        {demoBundle.reflections.map(reflection => <details key={reflection.reflection_id}>
+          <summary>{reflection.reflection_label}</summary>
+          <p>{reflection.prepared_text}</p>
+        </details>)}
       </section>}
       {metadata && <>
         <section aria-label="Forschungsvoraussetzungen">
@@ -1422,7 +1459,7 @@ export default function G11Workbench() {
           getDisclosureEpoch={() => disclosureEpoch.current} />
         </div>
         <div hidden={workspaceSection !== 'analysis'}>
-        <nav className="g11-generation-task-switch" aria-label="Generierungsaufgabe auswählen">
+        {!isDemoBuild && <nav className="g11-generation-task-switch" aria-label="Generierungsaufgabe auswählen">
           <div role="group" aria-label="Generierungsaufgabe">
             <button
               type="button"
@@ -1438,7 +1475,7 @@ export default function G11Workbench() {
             >Rückmeldungen</button>
           </div>
           {generationTaskSwitchBlocked && <p role="status">Die Aufgabenwahl ist gesperrt, bis die aktive Warteschlange abgeschlossen oder ausdrücklich fortgesetzt wurde.</p>}
-        </nav>
+        </nav>}
 
         <div className="g11-workspace-grid">
           <aside className="g11-overview-column" aria-label="Reflexionsübersicht">

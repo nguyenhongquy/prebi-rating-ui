@@ -7,13 +7,17 @@ function ProjectLogo({ className = '' }: { className?: string }) {
   return <img className={`project-logo ${className}`} src={`${import.meta.env.BASE_URL}PReBi_Logo.png`} alt="PReBi" width={1758} height={864} />
 }
 
-export function AppShell({ workflow, context, children, onNavigate, workspaceSection, onWorkspaceSectionChange }: {
+export type DemoSection = 'preparation' | 'analysis' | 'feedback' | 'export'
+
+export function AppShell({ workflow, context, children, onNavigate, workspaceSection, onWorkspaceSectionChange, demoSection, onDemoSectionChange }: {
   workflow: string
   context?: ReactNode
   children: ReactNode
   onNavigate?: (href: string) => boolean
   workspaceSection?: 'analysis' | 'export'
   onWorkspaceSectionChange?: (section: 'analysis' | 'export') => void
+  demoSection?: DemoSection
+  onDemoSectionChange?: (section: DemoSection) => void
 }) {
   const lecturer = workflow === 'Lecturer generation' || workflow === 'Lecturer API'
   const lecturerApi = workflow === 'Lecturer API'
@@ -23,7 +27,7 @@ export function AppShell({ workflow, context, children, onNavigate, workspaceSec
   const lecturerArea = lecturer || g1 || g11 || preparation || workflow === 'Lecturer review'
   const expertEvaluation = workflow === 'Pairwise evaluation' || workflow === 'Expert evaluation'
   const title = preparation ? 'Reflexionen vorbereiten'
-    : g11 ? 'Reflexionsanalyse'
+    : g11 ? isDemoBuild ? 'Reflexionsanalyse und Feedback' : 'Reflexionsanalyse'
       : g1 ? 'G1 Feedback erstellen'
         : lecturer ? lecturerApi ? 'Lokale API-Integration' : 'Dozierenden-Demo'
           : workflow === 'Pairwise evaluation' ? 'PReBi Expertenevaluation'
@@ -41,14 +45,24 @@ export function AppShell({ workflow, context, children, onNavigate, workspaceSec
         <div className="app-name"><ProjectLogo /></div>
       </div>
       <div className="app-context">
-        <div className="app-context-summary"><strong>{title}</strong>{context}</div>
+        <div className="app-context-summary"><strong>{title}</strong>{isDemoBuild && <span className="app-demo-indicator">Demo v0.1</span>}{context}</div>
         <div className="application-navigation">
           {!isDemoBuild && <nav className="user-area-navigation" aria-label="Benutzerbereich">
             <a href="?workflow=pairwise" onClick={handleNavigation} aria-current={!lecturerArea ? 'page' : undefined}>Experten</a>
             <a href="?workflow=preparation" onClick={handleNavigation} aria-current={lecturerArea ? 'page' : undefined}>Dozierende</a>
           </nav>}
-          <nav className="workflow-navigation" aria-label={lecturerArea ? 'Dozierenden-Arbeitsbereich' : 'Experten-Arbeitsbereich'}>
-            {lecturerArea
+          <nav className={`workflow-navigation${isDemoBuild && g11 ? ' demo-workflow-navigation' : ''}`} aria-label={lecturerArea ? 'Dozierenden-Arbeitsbereich' : 'Experten-Arbeitsbereich'}>
+            {isDemoBuild && g11
+              ? ([
+                ['preparation', 'Vorbereitung'], ['analysis', 'Analyse'],
+                ['feedback', 'Feedback'], ['export', 'Export'],
+              ] as const).map(([section, label]) => <button
+                key={section}
+                type="button"
+                aria-current={demoSection === section ? 'page' : undefined}
+                onClick={() => onDemoSectionChange?.(section)}
+              >{label}</button>)
+              : lecturerArea
               ? <>
                 {!isDemoBuild && <a href="?workflow=preparation" onClick={handleNavigation} aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>}
                 <a href="?workflow=g1.1" onClick={event => {

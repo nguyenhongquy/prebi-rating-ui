@@ -86,7 +86,7 @@ test('production demo completes local workflow, exports and isolated recovery', 
     await page.goto(`${origin}/demo/?workflow=lecturer&source=api`)
     assert.equal(await page.title(), 'PReBi Demo v0.1')
     await standardData(page, true)
-    await page.getByRole('button', { name: 'Demo mit Beispielen starten' }).click()
+    await page.getByRole('button', { name: 'Demo starten' }).click()
     await page.getByRole('button', { name: 'Reflexion R001 öffnen' }).waitFor()
     const stages = await page.evaluate(async () => {
       const db = await new Promise((resolveDb, reject) => {
@@ -116,7 +116,7 @@ test('production demo completes local workflow, exports and isolated recovery', 
     await page.getByRole('button', { name: 'Analytik bestätigen', exact: true }).click()
     await page.getByRole('button', { name: 'Bestätigen und Abschluss speichern' }).click()
     await page.getByRole('heading', { name: 'Analytikprüfung bestätigt' }).waitFor()
-    await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
+    await page.getByRole('button', { name: 'Feedback', exact: true }).click()
     await page.getByRole('button', { name: 'Beide Rückmeldungen generieren' }).click()
     await page.getByRole('button', { name: 'Vergleich und Prüfung öffnen' }).click()
     await page.getByRole('button', { name: 'Verblindeten Vergleich dauerhaft starten' }).click()
@@ -128,6 +128,10 @@ test('production demo completes local workflow, exports and isolated recovery', 
     await page.getByRole('button', { name: 'Ausgangsbewertung ausdrücklich überspringen' }).click()
     await page.getByLabel('Stärken 1').fill('Synthetisch überarbeitete Stärke.')
     await page.getByLabel('Stärken 1').blur()
+    await page.getByRole('button', { name: 'Analyse', exact: true }).click()
+    await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+    await page.getByLabel('Stärken 1').waitFor()
+    assert.equal(await page.getByLabel('Stärken 1').inputValue(), 'Synthetisch überarbeitete Stärke.')
     await page.getByRole('tab', { name: 'Vorschau und Abschluss' }).click()
     await page.getByRole('button', { name: 'Fragebogen ausdrücklich überspringen' }).click()
     const groups = page.locator('.feedback-review-editor fieldset')
@@ -137,7 +141,7 @@ test('production demo completes local workflow, exports and isolated recovery', 
     await page.getByRole('button', { name: 'Annotierte Rückmeldung freigeben' }).click()
     await page.getByRole('heading', { name: 'Rückmeldung freigegeben' }).waitFor()
     await page.getByRole('button', { name: 'Zur Generierung' }).click()
-    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
     await page.locator('.g11-export-consent input').check()
     await page.getByRole('button', { name: 'PDF erstellen R001' }).click()
     const [pdfDownload] = await Promise.all([
@@ -167,15 +171,16 @@ test('production demo completes local workflow, exports and isolated recovery', 
     assert.equal(backup.workspace.sessions[0].analytics.generation_backend_commit, '0'.repeat(40))
     await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
     await page.getByRole('button', { name: 'Demo zurücksetzen' }).click()
-    await page.getByRole('button', { name: 'Demo mit Beispielen starten' }).waitFor()
+    await page.getByRole('button', { name: 'Demo starten' }).waitFor()
     assert.deepEqual(await standardData(page), { key: 'independent-test', value: 'preserve' })
-    await page.getByRole('button', { name: 'Demo mit Beispielen starten' }).click()
+    await page.getByRole('button', { name: 'Demo starten' }).click()
     await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
     await page.locator('input[type=file]').setInputFiles({ name: 'research.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup.workspace)) })
     await page.getByText('Nur kompatible Demo-Sicherungen können wiederhergestellt werden.', { exact: true }).waitFor()
     await page.locator('input[type=file]').setInputFiles({ name: 'demo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) })
     await page.getByText('Arbeitsbereich wiederhergestellt.', { exact: true }).waitFor()
     await page.reload()
+    await page.getByRole('button', { name: 'Analyse', exact: true }).click()
     await page.getByRole('button', { name: 'Reflexion R001 öffnen' }).waitFor()
     assert.deepEqual(await standardData(page), { key: 'independent-test', value: 'preserve' })
     assert.deepEqual(failures, [])
@@ -198,7 +203,7 @@ test('long synthetic analytics correction and feedback rejection persist in demo
   page.setDefaultTimeout(15000)
   try {
     await page.goto(`${origin}/demo/`)
-    await page.getByRole('button', { name: 'Demo mit Beispielen starten' }).click()
+    await page.getByRole('button', { name: 'Demo starten' }).click()
     await page.getByLabel('Ich aktiviere die simulierte Berechtigung für synthetische Demo-Daten.').check()
     await page.getByLabel('Ich aktiviere die simulierte lokale Generierung für diese Demo-Sitzung.').check()
     await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).click()
@@ -209,6 +214,7 @@ test('long synthetic analytics correction and feedback rejection persist in demo
     await page.getByText('Korrektur angewendet.', { exact: false }).waitFor()
     await page.locator('.g11-save-status').getByText('Lokal gespeichert', { exact: true }).waitFor()
     await page.reload()
+    await page.getByRole('button', { name: 'Analyse', exact: true }).click()
     await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).waitFor()
     await page.getByLabel('Ich aktiviere die simulierte Berechtigung für synthetische Demo-Daten.').check()
     await page.getByLabel('Ich aktiviere die simulierte lokale Generierung für diese Demo-Sitzung.').check()
@@ -216,7 +222,7 @@ test('long synthetic analytics correction and feedback rejection persist in demo
     await page.getByRole('button', { name: 'Analyse bearbeiten' }).click()
     await page.locator('.analytics-segment > .analytics-classification-summary').getByText('Außerhalb des Geltungsbereichs', { exact: true }).waitFor()
     await page.getByRole('button', { name: 'Reflexion R002 öffnen' }).click()
-    await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
+    await page.getByRole('button', { name: 'Feedback', exact: true }).click()
     await page.getByRole('button', { name: 'Beide Rückmeldungen generieren' }).click()
     await page.getByRole('button', { name: 'Vergleich und Prüfung öffnen' }).click()
     await page.getByRole('button', { name: 'Verblindeten Vergleich dauerhaft starten' }).click()
@@ -253,18 +259,132 @@ test('demo ignores legacy route parameters and remains usable with keyboard at m
   })
   const page = await context.newPage()
   try {
-    for (const query of ['workflow=review', 'workflow=evaluation', 'workflow=preparation', 'workflow=lecturer&source=api', 'workflow=g1&source=api']) {
+    for (const query of ['workflow=review', 'workflow=evaluation', 'workflow=preparation', 'workflow=lecturer&source=api', 'workflow=g1&source=api', 'view=export&workflow=g1.1&source=api']) {
       await page.goto(`${origin}/demo/?${query}`)
       assert.equal(await page.title(), 'PReBi Demo v0.1')
-      assert.equal(await page.getByRole('button', { name: 'Demo mit Beispielen starten' }).count(), 1)
+      await page.getByRole('button', { name: 'Demo starten' }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Demo starten' }).count(), 1)
       assert.equal(await page.getByRole('link', { name: 'Experten' }).count(), 0)
+      assert.equal(await page.getByRole('button', { name: 'Vorbereitung', exact: true }).getAttribute('aria-current'), 'page')
     }
     await page.keyboard.press('Tab')
-    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'A')
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'BUTTON')
     const dimensions = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: innerWidth }))
     assert.ok(dimensions.document <= dimensions.viewport, JSON.stringify(dimensions))
     assert.deepEqual(rejected, [])
     assert.deepEqual(failures, [])
     assert.deepEqual(errors, [])
+  } finally { await context.close() }
+})
+
+for (const [size, viewport] of [
+  ['desktop', { width: 1440, height: 900 }],
+  ['mobile', { width: 375, height: 812 }],
+]) {
+  test(`demo navigation and welcome work with keyboard at ${size} size`, async () => {
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block' })
+    const requests = [], errors = [], failures = []
+    context.on('page', page => {
+      page.on('pageerror', error => errors.push(error.message))
+      page.on('requestfailed', request => failures.push(request.url()))
+    })
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url())
+      requests.push(`${route.request().method()} ${url.href}`)
+      if (url.origin !== origin || url.pathname.startsWith('/api/')) return route.abort()
+      return route.continue()
+    })
+    const page = await context.newPage()
+    page.setDefaultTimeout(15000)
+    const nav = page.getByRole('navigation', { name: 'Dozierenden-Arbeitsbereich' })
+    const screenshot = async name => {
+      if (process.env.DEMO_SCREENSHOT_DIR) {
+        await page.screenshot({ path: resolve(process.env.DEMO_SCREENSHOT_DIR, `u01-${size}-${name}.png`), fullPage: true })
+      }
+    }
+    const activate = async name => {
+      await nav.getByRole('button', { name, exact: true }).focus()
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(label => {
+        const nav = document.querySelector('.demo-workflow-navigation')
+        return [...nav.querySelectorAll('button')].some(button => button.textContent === label && button.getAttribute('aria-current') === 'page')
+      }, name)
+      assert.equal(await nav.locator('[aria-current="page"]').count(), 1)
+      assert.equal(await page.getByText('Demo v0.1', { exact: true }).count(), 1)
+      const dimensions = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: innerWidth }))
+      assert.ok(dimensions.document <= dimensions.viewport, `${name}: ${JSON.stringify(dimensions)}`)
+    }
+    try {
+      await page.goto(`${origin}/demo/`)
+      assert.deepEqual(await nav.locator('button').allTextContents(), ['Vorbereitung', 'Analyse', 'Feedback', 'Export'])
+      assert.equal(await nav.getByText('in Entwicklung').count(), 0)
+      await page.getByRole('heading', { name: 'Reflexionsanalyse und Feedback', level: 1 }).waitFor()
+      await page.getByText('Sie arbeiten mit synthetischen Beispielen. Analyse und Feedback werden lokal simuliert.', { exact: true }).waitFor()
+      await page.getByText('Keine echten Reflexionen oder Forschungsdaten eingeben.', { exact: true }).waitFor()
+      for (const label of ['Vorbereitung', 'Analyse', 'Feedback', 'Export']) {
+        await page.keyboard.press('Tab')
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), label)
+      }
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.querySelector('.demo-workflow-navigation button:last-child')?.getAttribute('aria-current') === 'page')
+      await activate('Vorbereitung')
+      await page.getByText('R001', { exact: true }).click()
+      await page.getByText('Kurzanleitung', { exact: true }).focus()
+      await page.keyboard.press('Enter')
+      await page.getByText('Diese Version ist nicht zur Veröffentlichung freigegeben.', { exact: false }).waitFor()
+      await screenshot('welcome')
+      await page.getByRole('button', { name: 'Demo starten' }).click()
+      await page.getByRole('button', { name: 'Reflexion R001 öffnen' }).waitFor()
+      await activate('Analyse')
+      await page.getByLabel('Ich aktiviere die simulierte Berechtigung für synthetische Demo-Daten.').check()
+      await page.getByLabel('Ich aktiviere die simulierte lokale Generierung für diese Demo-Sitzung.').check()
+      await page.getByRole('button', { name: 'Reflexion R002 öffnen' }).click()
+      await activate('Feedback')
+      await page.getByRole('heading', { name: 'Rückmeldungen generieren' }).waitFor()
+      assert.equal(await page.getByLabel('Ich aktiviere die simulierte Berechtigung für synthetische Demo-Daten.').isChecked(), true)
+      await screenshot('feedback')
+      await activate('Export')
+      await page.getByRole('button', { name: 'Arbeitsstand exportieren', exact: true }).last().waitFor()
+      await activate('Vorbereitung')
+      await page.getByRole('heading', { name: 'Vorbereitung', level: 2 }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Demo starten' }).count(), 0)
+      await activate('Feedback')
+      await page.getByRole('heading', { name: 'Rückmeldungen generieren' }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Reflexion R002 öffnen' }).getAttribute('aria-current'), 'true')
+      assert.deepEqual(failures, [])
+      assert.deepEqual(errors, [])
+      assert.ok(requests.every(value => value.startsWith(`GET ${origin}/demo/`)), requests.join('\n'))
+    } finally { await context.close() }
+  })
+}
+
+test('demo navigation protects correction drafts and retains an existing workspace after reload', async () => {
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  try {
+    await page.goto(`${origin}/demo/`)
+    await page.getByRole('button', { name: 'Demo starten' }).click()
+    await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).click()
+    await page.getByRole('button', { name: 'Analyse bearbeiten' }).click()
+    await page.getByRole('button', { name: 'Zuordnung bearbeiten' }).click()
+    await page.getByLabel('Geltungsbereich', { exact: true }).selectOption('out_of_scope')
+    await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Nicht gespeicherten Korrekturentwurf verlassen?' }).waitFor()
+    await page.getByRole('button', { name: 'Hier bleiben', exact: true }).click()
+    assert.equal(await page.getByLabel('Geltungsbereich', { exact: true }).inputValue(), 'out_of_scope')
+    assert.equal(await page.getByRole('button', { name: 'Analyse', exact: true }).getAttribute('aria-current'), 'page')
+    await page.getByRole('button', { name: 'Zuordnung speichern' }).click()
+    await page.getByText('Korrektur angewendet.', { exact: false }).waitFor()
+    await page.locator('.g11-save-status').getByText('Lokal gespeichert', { exact: true }).waitFor()
+    await page.reload()
+    await page.getByRole('heading', { name: 'Vorbereitung', level: 2 }).waitFor()
+    await page.getByLabel('Ich aktiviere die simulierte Berechtigung für synthetische Demo-Daten.').waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Demo starten' }).count(), 0)
+    await page.getByRole('button', { name: 'Analyse', exact: true }).click()
+    await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).waitFor()
+    await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).click()
+    await page.getByRole('button', { name: 'Analyse bearbeiten' }).click()
+    await page.locator('.analytics-segment > .analytics-classification-summary').getByText('Außerhalb des Geltungsbereichs', { exact: true }).waitFor()
   } finally { await context.close() }
 })

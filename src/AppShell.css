@@ -7,6 +7,7 @@
 .app-context-summary { display: grid; gap: 3px; }
 .app-context strong { color: var(--ph-moss); }
 .app-context span { line-height: 1.5; }
+.app-demo-indicator { justify-self: end; padding: 2px 8px; border: 1px solid var(--ph-moss); border-radius: 4px; color: var(--ph-moss); font-weight: 700; }
 .application-navigation { display: grid; justify-items: end; gap: 4px; }
 .user-area-navigation, .workflow-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .user-area-navigation { padding: 3px; border-radius: 6px; background: var(--ph-offwhite); }
@@ -16,6 +17,8 @@
 .workflow-navigation a, .workflow-navigation button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 6px 2px; color: var(--ph-moss); text-underline-offset: 4px; }
 .workflow-navigation a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 2px; }
 .workflow-navigation button { border: 0; background: transparent; color: #595959; cursor: not-allowed; }
+.demo-workflow-navigation button { color: var(--ph-moss); font: inherit; cursor: pointer; }
+.demo-workflow-navigation button[aria-current="page"] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .workflow-navigation button small { font-size: 10px; font-weight: 400; }
 .user-area-navigation a:focus-visible, .workflow-navigation a:focus-visible, .workflow-navigation button:focus-visible { outline: 3px solid var(--ph-purple); outline-offset: 2px; }
 .evaluation-start { min-height: calc(100svh - 131px); padding: 56px 24px; background: linear-gradient(180deg, var(--ph-white) 0%, var(--ph-offwhite) 100%); }
@@ -41,6 +44,7 @@
   .app-name { padding-left: 16px; }
   .app-identity .project-logo { width: 110px; }
   .app-context { justify-items: start; width: 100%; text-align: left; }
+  .app-demo-indicator { justify-self: start; }
   .application-navigation { justify-items: start; width: 100%; }
   .user-area-navigation, .workflow-navigation { justify-content: flex-start; }
   .evaluation-start { padding: 36px 20px; }
