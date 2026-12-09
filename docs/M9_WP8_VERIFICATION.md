@@ -1,9 +1,19 @@
 # M9-WP8 integrated verification
 
-Status: verification candidate for independent review, not Gate B acceptance or
-deployment approval. Baseline: `37eab285c71ca47e5e7c862411a743b85a95d3b0`
-on `m5-uat-improvements`. The WP8 commit contains tests and this document only;
-production code and dependencies were not changed.
+Status: M9 WP1–WP8 formally accepted at human Gate B on the technical baseline
+`3cb058fa8fac274f3569164b5fe73286b203b370`; deployment readiness is not
+established. See the [M9 acceptance](https://github.com/nguyenhongquy/prebi-rating-ui/issues/16#issuecomment-7547521276)
+and [WP8 acceptance](https://github.com/nguyenhongquy/prebi-rating-ui/issues/49#issuecomment-7547526503).
+The WP8 starting baseline was `37eab285c71ca47e5e7c862411a743b85a95d3b0`
+on `m5-uat-improvements`. The WP8 verification commit added tests and
+documentation only; production code and dependencies were not changed.
+
+The acceptance records a positive human assessment of all four functional
+categories, not proof of each individual manual fault-injection or external
+M5 mapping subcheck. Independent review inspected source, logs, metrics and
+sampled visuals; it did not independently rerun tests or exhaustively verify
+hashes. The original [WP8 candidate report](https://github.com/nguyenhongquy/prebi-rating-ui/issues/49#issuecomment-7546975119)
+remains historical evidence of its earlier review state.
 
 ## Kurzablauf für Lehrende
 
@@ -41,7 +51,7 @@ The evidence-only GitHub branch and exact commits are referenced in #49.
 | I04 | Actual UI font failure leaves research records unchanged and no individual PDF. Injected PDF-validation and ZIP-assembly failures exercise partial archive, explicit failed-only retry and ZIP-only retry without PDF regeneration; screenshots and archives are retained. `test:m9-wp6` and `test:m9-wp7` cover ownership, authorization withdrawal, replacement, stale artifact suppression, recovery and continued work. Injection and automated actions are not a human walkthrough or a simulation of every storage failure. |
 | Reliability | Ten successive two-document exports and three ten-document mixed exports through the UI each produced valid downloadable ZIPs, with a new operation transition and unchanged research records. Two actual 720-word approved documents span three pages each; all words are checked in order. There were no automatic retries. Repeated passes do **not** establish the cause of the earlier intermittent missing archive. |
 | I05 | The integrated local Vite application and Playwright Chromium 159.0.8154.6 were observed; same-origin HTTP requests were allowed, other HTTP/API requests blocked and none observed during the checkpoint. This is not a full network or WebSocket audit. Basic keyboard and narrow-viewport checks are in `test:m9-wp7` and `test:wp7-browser`; advanced accessibility, printing, other browsers and devices remain unverified. |
-| I06 | Baseline lineage, upstream checks, build and release qualifications are recorded here and in the #49 report. Human lecturer walkthrough and final independent Gate B are still required. |
+| I06 | Baseline lineage, upstream checks, build and release qualifications are recorded here and in the #49 report. Formal Gate B accepted the category-level human validation; unrecorded individual operational subchecks remain open. |
 
 Final focused run, Node 26.13.1 on macOS: short operations 59–739 ms;
 ten-document mixed operations 209–650 ms and ZIPs 99,602 bytes. The browser
@@ -66,14 +76,15 @@ These overlapping counts are not distinct cases.
   OFL and JSZip's MIT notice are documented in the WP5/WP6 reports. Existing
   institutional assets in the application and institutional authorization
   still require owner confirmation; no authorization was inferred.
-- M8 WP6/WP7 were provisionally accepted; the human lecturer walkthrough,
-  usability evaluation, final annotation approval and outstanding M7
-  operational/security qualifications are not silently waived. See
+- M8 WP6/WP7 were provisionally accepted; their separately outstanding
+  lecturer walkthrough, usability evaluation, final annotation approval and M7
+  operational/security qualifications are not silently waived by M9. See
   [M8 WP7 verification](M8_WP7_VERIFICATION.md).
-- Automated screenshots were visually inspected by the assistant, not a human
-  reviewer. A human must independently inspect PDFs, manual failure/recovery,
-  ZIP/retry, accessibility and research workflow before final acceptance.
+- The candidate's automated screenshots were visually inspected by the
+  assistant. Gate B also records independent sampled visual review and human
+  category confirmation; it does not attest individual fault-injection,
+  external mapping or other unrecorded manual subchecks.
 - Cross-browser, advanced accessibility, larger batches and broader Unicode
   remain limited to the approved deferrals. The earlier intermittent archive
-  failure is unexplained. No release, merge, issue closure or Gate B acceptance
-  follows from these checks.
+  failure is unexplained. Gate B does not authorize release, merge, issue
+  closure or deployment.

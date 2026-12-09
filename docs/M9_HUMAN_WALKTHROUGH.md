@@ -1,9 +1,17 @@
 # M9: Funktionaler Prüfablauf für Lehrende
 
-**Status: vorbereitet, nicht durchgeführt.** Diese Prüfung ersetzt weder die
-unabhängige technische Prüfung noch die ausdrückliche Gate-B-Entscheidung.
-Bei jeder Position Ergebnis, Beobachtung und gegebenenfalls Nachweis festhalten;
-nicht durchgeführte Schritte bleiben offen.
+**Status:** Die menschliche Gate-B-Entscheidung bestätigt eine positive
+Gesamtbewertung und alle vier Bereiche auf Kategorieebene:
+Studierendenbriefe/PDF-Navigation, Forschungssicherung/Wiederherstellung/
+Dateizuordnung, Fehler/Wiederherstellung sowie Berechtigung/Schreibschutz.
+Siehe [M9 Gate B](https://github.com/nguyenhongquy/prebi-rating-ui/issues/16#issuecomment-7547521276)
+und [WP8 Gate B](https://github.com/nguyenhongquy/prebi-rating-ui/issues/49#issuecomment-7547526503).
+
+Diese Bestätigung belegt keine einzelnen, nicht dokumentierten Prüfschritte,
+insbesondere keine manuelle Fehler-Injektion oder externe M5-Zuordnung.
+Der folgende Ablauf und das leere Ergebnisprotokoll sind eine Vorlage für
+weitere Prüfungen, kein ausgefüllter Nachweis der bereits bestätigten
+Kategorien. Nicht belegte operative Einzelprüfungen bleiben offen.
 
 ## Vorbereitung
 
@@ -129,7 +137,7 @@ nicht durchgeführte Schritte bleiben offen.
    Entwurfsentscheidung bewusst **Hier bleiben** wählen und den Inhalt
    erhalten; keine ungewollte Verwerfung bestätigen.
 
-## Ergebnisprotokoll
+## Ergebnisprotokoll für eine zusätzliche Prüfung
 
 | Bereich | Ergebnis (Bestanden / Fehlgeschlagen / Nicht geprüft) | Beobachtung, Schritte, synthetischer Nachweis |
 | --- | --- | --- |
@@ -146,6 +154,6 @@ Betriebssystem: __________ Commit: __________
 
 Offene Punkte und Abweichungen: ________________________________
 
-Eine bestandene Teilprüfung ist keine Freigabe. Unabhängige Review,
-institutionelle Freigaben, Sicherheitsbefunde und menschliches Gate B bleiben
-separat zu entscheiden.
+Eine zusätzliche Teilprüfung ist keine Einsatzfreigabe. Die technische
+Gate-B-Abnahme ist erfolgt; institutionelle Freigaben, Sicherheitsbefunde und
+weitere Einsatzvoraussetzungen bleiben gesondert zu klären.
