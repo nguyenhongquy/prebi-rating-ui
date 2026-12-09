@@ -364,7 +364,7 @@ async function verify() {
           rubricDimensions.scrollWidth > rubricDimensions.clientWidth,
           `Rubric must be horizontally scrollable at narrow width: ${JSON.stringify(rubricDimensions)}`,
         )
-        await page.locator('a[href="#zw-lf-bewertungsanker"]').focus()
+        await page.locator('h2#zw-lf-bewertungsanker > a[aria-label="Link to this Section"]').focus()
         await page.keyboard.press('Tab')
         assert.equal(
           await rubric.evaluate(element => element === document.activeElement),
