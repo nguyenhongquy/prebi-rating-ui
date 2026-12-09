@@ -12,6 +12,7 @@
     "test:wp6": "node tests/run.mjs --wp6",
     "test:wp6-browser": "node tests/run.mjs --wp6-browser",
     "test:m9-wp6": "node tests/run.mjs --m9-wp6",
+    "test:m9-wp7": "node tests/run.mjs --m9-wp7",
     "test:wp7": "node tests/run.mjs --wp7",
     "test:wp7-browser": "node tests/run.mjs --wp7-browser",
     "generate:wp7-workspace": "node tests/run.mjs --wp7-export",

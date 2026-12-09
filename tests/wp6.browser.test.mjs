@@ -392,7 +392,7 @@ test('parent normal export checkpoints review input and initiates a download', a
   const ui = await openParent([first])
   const { page } = ui
   try {
-    await page.getByText('Arbeitsbereich verwalten').click()
+    await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
     await page.getByLabel('Stärken 1').fill('Parent normal export edit')
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -424,7 +424,7 @@ for (const name of ['Reflexionspaket importieren', 'Arbeitsstand wiederherstelle
     const ui = await openParent([first])
     const { page } = ui
     try {
-      await page.getByText('Arbeitsbereich verwalten').click()
+      await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
       await page.getByLabel('Stärken 1').fill('Parent file navigation edit')
       const [chooser] = await Promise.all([
         page.waitForEvent('filechooser', { timeout: 5000 }),

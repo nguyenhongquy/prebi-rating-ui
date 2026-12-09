@@ -29,6 +29,9 @@ import { consumeWorkspaceTransferReceipt, localTransferReceiptStorage } from './
 import { PreparationStore } from './preparationPersistence'
 import { createFeedbackReviewWorkflow } from './feedbackReviewWorkflow'
 import FeedbackReviewWorkbench from './FeedbackReviewWorkbench'
+import FeedbackLetterEditor from './FeedbackLetterEditor'
+import G11Export from './G11Export'
+import type { FeedbackLetterConfiguration } from './feedbackLetterConfiguration'
 import './G11Workbench.css'
 
 type DraftDestination =
@@ -36,6 +39,7 @@ type DraftDestination =
   | { kind: 'view'; view: AnalyticsReviewView }
   | { kind: 'review-step'; step: 'review' | 'completion' }
   | { kind: 'route'; href: string }
+  | { kind: 'workspace-section'; section: 'analysis' | 'export' }
   | { kind: 'finalize'; decision: AnalyticsReviewDecision }
   | { kind: 'import' | 'restore' | 'export' | 'emergency-export' }
 
@@ -91,6 +95,9 @@ const reviewScaleQuestions = analyticsReviewQuestionnaire.items.slice(0, 2) as A
 const reviewCommentQuestion = analyticsReviewQuestionnaire.items[2]
 
 export default function G11Workbench() {
+  const [workspaceSection, setWorkspaceSection] = useState<'analysis' | 'export'>(
+    () => new URLSearchParams(window.location.search).get('view') === 'export' ? 'export' : 'analysis',
+  )
   const statuses = useRef(new Map<string, PersistenceState>())
   const [persistenceBySession, setPersistenceBySession] = useState<Record<string, PersistenceState>>({})
   const [generationProgress, setGenerationProgress] = useState<GenerationProgress>({
@@ -98,6 +105,7 @@ export default function G11Workbench() {
   })
   const [consent, setConsent] = useState(false)
   const consentRef = useRef(false)
+  const disclosureEpoch = useRef(0)
   const preparationComplete = useRef(new URLSearchParams(window.location.search).get('preparationComplete') === '1')
   const [batchSelection, setBatchSelection] = useState<ResearchSession['session_id'][]>([])
   const [feedbackBatchSelection, setFeedbackBatchSelection] = useState<ResearchSession['session_id'][]>([])
@@ -476,6 +484,7 @@ export default function G11Workbench() {
   async function performDestination(destination: DraftDestination) {
     const activeEvaluation = evaluationDraftRef.current
     const leavesEvaluationSession = destination.kind === 'route'
+      || destination.kind === 'workspace-section'
       || destination.kind === 'import'
       || destination.kind === 'restore'
       || (destination.kind === 'review-step' && destination.step === 'review')
@@ -497,6 +506,20 @@ export default function G11Workbench() {
     }
     if (destination.kind === 'review-step') {
       setReviewStep(destination.step)
+      return
+    }
+    if (destination.kind === 'workspace-section') {
+      if (destination.section === 'analysis') {
+        setWorkspaceSection('analysis')
+        return
+      }
+      await reviewFlush.current(async () => {
+        await autosaver.current.flush()
+        if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
+          throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
+        }
+        setWorkspaceSection(destination.section)
+      })
       return
     }
     if (destination.kind === 'route' || destination.kind === 'import' || destination.kind === 'restore') {
@@ -757,6 +780,7 @@ export default function G11Workbench() {
   }
 
   function changeConsent(value: boolean) {
+    if (!value && consentRef.current) disclosureEpoch.current++
     consentRef.current = value
     setConsent(value)
   }
@@ -944,6 +968,12 @@ export default function G11Workbench() {
       return
     }
     setNotice('Der exakte gespeicherte Arbeitsstand wurde erneut gesichert. Eine Analyseanfrage wird nicht automatisch gestartet; setzen Sie die Warteschlange ausdrücklich fort.')
+  }
+
+  async function saveLetterConfiguration(value: FeedbackLetterConfiguration) {
+    await workspace.current.saveLetterConfiguration(value)
+    await refresh()
+    setNotice('Die Briefvorlage wurde lokal gespeichert.')
   }
 
   async function exportWorkspace(emergency = false) {
@@ -1254,10 +1284,13 @@ export default function G11Workbench() {
     feedbackBatchEligibility,
   )
 
-  return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}>
+  return <AppShell workflow="G1.1 workspace" onNavigate={handleAppNavigation}
+    workspaceSection={workspaceSection} onWorkspaceSectionChange={section => {
+      if (!pendingFinalization && section !== workspaceSection) requestDestination({ kind: 'workspace-section', section })
+    }}>
     <main className="g11-workspace">
       <header className="g11-page-heading">
-        <h1>Reflexionsanalyse</h1>
+        <h1>{workspaceSection === 'export' ? 'Export' : 'Reflexionsanalyse'}</h1>
         <p>Der Arbeitsbereich wird lokal in diesem Browser gespeichert. Lokale Daten sind keine externe Sicherung und können durch Browserdatenlöschung oder Geräteausfall verloren gehen.</p>
       </header>
       {!writable && <section className="g11-warning" role="status">
@@ -1286,9 +1319,24 @@ export default function G11Workbench() {
               {' · Letzter Export: '}{latestExport}. Eine externe oder sichere Aufbewahrung ist nicht bestätigt.
             </p>
             <p>Vor einem Austausch oder einer Wiederherstellung exportieren Sie bei Bedarf den aktuellen Stand. Ein heruntergeladener Export bestätigt keine externe sichere Aufbewahrung.</p>
+            <FeedbackLetterEditor configuration={metadata.letter_configuration} disabled={!writable || busy || workspace.current.generationActive} onSave={saveLetterConfiguration} />
           </div>
         </details>
 
+        <div hidden={workspaceSection !== 'export'}>
+          <G11Export workspace={workspace.current} context={{
+            currentLecturerId: () => metadataRef.current?.lecturer_id ?? null,
+            hasResearchConsent: () => consentRef.current,
+            hasPendingRecovery: () => feedbackReviewWorkflow.current.hasPendingRecovery,
+            flushPendingAutosave: () => autosaver.current.flush(),
+          }} sessions={appliedSessions} persistedSessions={persistedSessions} configuration={metadata.letter_configuration}
+          writable={writable} consent={consent} busy={busy || Boolean(pendingFinalization)}
+          changedSinceExport={changedSinceExport} latestExport={latestExport} saveState={stateLabels[workspaceSaveState]}
+          onConsent={changeConsent} onResearchExport={() => requestDestination({ kind: 'export' })}
+          onEmergencyExport={() => requestDestination({ kind: 'emergency-export' })} onSaveConfiguration={saveLetterConfiguration}
+          getDisclosureEpoch={() => disclosureEpoch.current} />
+        </div>
+        <div hidden={workspaceSection !== 'analysis'}>
         <nav className="g11-generation-task-switch" aria-label="Generierungsaufgabe auswählen">
           <div role="group" aria-label="Generierungsaufgabe">
             <button
@@ -1846,6 +1894,7 @@ export default function G11Workbench() {
                 </details>
               </>}
           </div>
+        </div>
         </div>
       </>}
       {pendingDraftDestination && correctionDraft && <div className="g11-draft-dialog-backdrop">

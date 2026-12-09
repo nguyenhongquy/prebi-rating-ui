@@ -6,11 +6,13 @@ function ProjectLogo({ className = '' }: { className?: string }) {
   return <img className={`project-logo ${className}`} src={`${import.meta.env.BASE_URL}PReBi_Logo.png`} alt="PReBi" width={1758} height={864} />
 }
 
-export function AppShell({ workflow, context, children, onNavigate }: {
+export function AppShell({ workflow, context, children, onNavigate, workspaceSection, onWorkspaceSectionChange }: {
   workflow: string
   context?: ReactNode
   children: ReactNode
   onNavigate?: (href: string) => boolean
+  workspaceSection?: 'analysis' | 'export'
+  onWorkspaceSectionChange?: (section: 'analysis' | 'export') => void
 }) {
   const lecturer = workflow === 'Lecturer generation' || workflow === 'Lecturer API'
   const lecturerApi = workflow === 'Lecturer API'
@@ -48,9 +50,19 @@ export function AppShell({ workflow, context, children, onNavigate }: {
             {lecturerArea
               ? <>
                 <a href="?workflow=preparation" onClick={handleNavigation} aria-current={preparation ? 'page' : undefined}>Vorbereitung</a>
-                <a href="?workflow=g1.1" onClick={handleNavigation} aria-current={g11 ? 'page' : undefined}>Analyse</a>
+                <a href="?workflow=g1.1" onClick={event => {
+                  if (g11 && onWorkspaceSectionChange && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+                    event.preventDefault()
+                    onWorkspaceSectionChange('analysis')
+                  } else handleNavigation(event)
+                }} aria-current={g11 && workspaceSection !== 'export' ? 'page' : undefined}>Analyse</a>
                 <button type="button" disabled title="Wird mit M7 verfügbar">Feedback <small>in Entwicklung</small></button>
-                <button type="button" disabled title="Wird mit M9 verfügbar">Export <small>in Entwicklung</small></button>
+                <a href="?workflow=g1.1&view=export" onClick={event => {
+                  if (g11 && onWorkspaceSectionChange && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+                    event.preventDefault()
+                    onWorkspaceSectionChange('export')
+                  } else handleNavigation(event)
+                }} aria-current={g11 && workspaceSection === 'export' ? 'page' : undefined}>Export</a>
               </>
               : <a href="?workflow=pairwise" onClick={handleNavigation} aria-current={expertEvaluation ? 'page' : undefined}>Expertenevaluation</a>}
           </nav>

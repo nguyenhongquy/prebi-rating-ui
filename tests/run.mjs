@@ -22,7 +22,9 @@ try {
   renameSync(join(temporaryDirectory, 'reviewContract.js'), reviewModulePath)
   const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', 'src/researchContracts.ts', 'src/preparationDraft.ts', 'src/preparationReview.ts', 'src/preparationPersistence.ts', 'src/preparationFinalization.ts', 'src/analyticsCorrectionDomain.ts', 'src/analyticsSessionCorrection.ts', 'src/analyticsReviewDraft.ts', 'src/analyticsReviewCompletion.ts', 'src/analyticsReviewPresentation.ts', 'src/analyticsApi.ts', 'src/analyticsGeneration.ts', 'src/feedbackContracts.ts', 'src/studentFeedbackProjection.ts', 'src/studentLetterPresentation.ts', 'src/studentPdfBatchSnapshot.ts', 'src/studentPdfBatchExport.ts', 'src/studentPdfZip.ts', 'src/feedbackReviewDisclosure.ts', 'src/feedbackReviewWorkflow.ts', 'src/feedbackApi.ts', 'src/feedbackGeneration.ts', 'src/feedbackGenerationPresentation.ts', 'src/generationLifecycle.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--resolveJsonModule', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--lib', 'ES2024,DOM', '--types', 'node', '--rootDir', 'src', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
-  const testFiles = process.argv.includes('--wp7-export')
+  const testFiles = process.argv.includes('--m9-wp7')
+    ? ['tests/m9-wp7.browser.test.mjs']
+    : process.argv.includes('--wp7-export')
     ? ['tests/wp7/generateWorkspace.mjs']
     : process.argv.includes('--m9-wp6')
     ? ['tests/m9-wp6.test.mjs']

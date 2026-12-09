@@ -114,6 +114,13 @@ after the baseline is durably resolved. Annotation labels and uncertainty are
 shown without a final color convention; presentation conventions remain subject
 to M9-WP1 and separate human approval.
 
+The workspace Export view keeps research JSON backups separate from student
+letters. It previews saved, approved content and produces individual PDFs or
+ZIPs of up to ten letters; filenames must be mapped and distributed manually.
+The shared letter template is available in workspace settings and Export.
+Exports are generated locally and are not a substitute for a secure backup.
+The WP7 integration remains subject to independent review and acceptance.
+
 Implementation entry points:
 
 - [`src/FeedbackReviewWorkbench.tsx`](./src/FeedbackReviewWorkbench.tsx): review,
@@ -124,8 +131,9 @@ Implementation entry points:
   allowlisted comparison, baseline and informed-review projections.
 
 Run `npm test` for domain/persistence tests and existing research regressions,
-and `npm run build` for type-checking and a production build. Browser checks
-were performed using the VS Code browser tools; no browser test runner was added.
+`npm run test:m9-wp7` for synthetic export interaction checks, and
+`npm run build` for type-checking and a production build. The browser checks use
+the existing isolated Playwright installation under `docs/user-guide`.
 Real API integration and real-data readiness remain separately gated.
 
 ## Local lecturer API integration (developers)

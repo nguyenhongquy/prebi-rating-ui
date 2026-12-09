@@ -9,6 +9,16 @@
 .g11-workspace button { margin: .35rem; padding: .55rem .8rem; }
 .g11-page-heading { max-width: 62rem; }
 .g11-page-heading p { line-height: 1.55; }
+.g11-export { max-width: 62rem; }
+.g11-export-list { list-style: none; padding: 0; }
+.g11-export-list li { padding: .5rem; border-bottom: 1px solid #d5dbe2; overflow-wrap: anywhere; }
+.g11-export-list label { display: flex; align-items: center; gap: .5rem; }
+.g11-export-list input { width: 1.15rem; min-height: 1.15rem; }
+.g11-letter-editor { margin: 1rem 0; padding: .75rem; border: 1px solid #c8d1da; border-radius: .4rem; }
+.g11-letter-editor summary { cursor: pointer; font-weight: 700; }
+.g11-letter-editor textarea { min-height: 3rem; }
+.g11-student-preview { padding: 1rem; border: 1px solid #c8d1da; background: white; overflow-wrap: anywhere; }
+.g11-student-preview p, .g11-student-preview li, .g11-student-preview h3, .g11-student-preview h4 { white-space: pre-wrap; }
 .g11-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .g11-generation-task-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: 1rem 0; padding: .5rem .75rem; border: 1px solid #c8d1da; border-radius: .5rem; background: #fbfcfd; }
 .g11-generation-task-switch > div { display: flex; flex-wrap: wrap; gap: .35rem; }
@@ -66,8 +76,8 @@
 .g11-research-record pre { max-height: 24rem; overflow: auto; padding: .75rem; background: #f5f7f9; font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .g11-notice { padding: .75rem; border-left: .25rem solid #28603b; background: #f1f8f2; }
 .g11-warning, .g11-error { color: #842029; }
-.g11-consent input { width: 1.1rem; min-height: 1.1rem; }
-.g11-consent { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: .6rem !important; }
+.g11-consent input, .g11-export-consent input { width: 1.1rem; min-height: 1.1rem; }
+.g11-consent, .g11-export-consent { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: .6rem !important; }
 .analytics-review { background: #fbfcfd; }
 .analytics-review, .analytics-segments, .analytics-segment, .analytics-inline-draft, .analytics-draft-editor { min-width: 0; }
 .analytics-review-views, .analytics-correction-actions, .analytics-draft-actions, .g11-draft-dialog-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
