@@ -155,14 +155,12 @@ export class StudentPdfBatchExportController {
 
   async retryFailed(
     generatePdf: StudentPdfGenerator,
-    contextIsCurrent: StudentPdfContextGuard,
     onProgress?: StudentPdfProgressListener,
   ): Promise<StudentPdfProgress> {
     this.acquire()
     this.archive = undefined
     try {
       if (!this.snapshot || this.snapshot.mode === 'individual') throw new Error('Für diesen Export ist keine Stapelwiederholung verfügbar.')
-      this.contextIsCurrent = contextIsCurrent
       this.assertContext()
       const failed = this.progress.items.filter(item => item.status === 'failed')
       const zipOnly = failed.length === 0 && this.progress.zipStatus === 'failed'

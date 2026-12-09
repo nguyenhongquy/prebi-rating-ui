@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { createServer } from 'vite'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { buildWp7Sessions } from './wp7/fixtures.mjs'
+import { createExpandedWp5Fixture, createStressWp5Fixture, WP5_STRESS_COUNTS } from './wp5PdfFixtures.mjs'
 import { confirmPair, createConfirmedSession, now } from './feedbackTestUtils.mjs'
 
 const require = createRequire(import.meta.url)
@@ -121,36 +122,9 @@ test('WP5 approved snapshot and actual browser PDF suites', async () => {
   const mixedLines = structuredClone(historical)
   mixedLines.configuration.introduction = '  BeginnCR \t\r \tErsteCR\r\nZweiteCRLF\nDritteLF\r\r\nDoppelEnde\r\n\nGemischtEnde  '
 
-  const fixture = structuredClone(snapshot)
-  fixture.reflectionLabel = 'R123'
-  fixture.configuration = {
-    title: 'Synthetischer Titel', salutation: 'Liebe Studierende,', introduction: 'Einleitung',
-    reflection_heading: 'Reflexion', section_headings: { strengths: 'Stärken', weaknesses: 'Hinweise', suggestions: 'Nächste Schritte' },
-    closing: 'Mit freundlichen Grüßen', signature: 'Das Team',
-  }
-  const long = Array.from({ length: 720 }, (_, index) => `Testwort${index}`).join(' ')
-  fixture.content = {
-    scope: 'annotated_reflection_and_feedback',
-    segments: [
-      { display_id: 'S1', text: '  Grüße,\t Straße: „Prüfung“ – 12,50 €; äöü a\u0308o\u0308u\u0308 ß.\n\nZweite\u2003Zeile.  ', scope: 'in_scope', scope_confidence: 'confirmed', boundary_uncertain: false, process_labels: [] },
-      { display_id: 'S2', text: 'Zweiter Abschnitt. Unterrichtsreflexionsentwicklung.\rErsteCR\r\nZweiteCRLF\nDritteLF', scope: 'out_of_scope', scope_confidence: 'uncertain', boundary_uncertain: true, process_labels: [{ label: 'UA', confidence: 'uncertain' }] },
-      { display_id: 'S3', text: long, scope: 'uncertain', scope_confidence: 'confirmed', boundary_uncertain: false, process_labels: [{ label: 'SW', confidence: 'confirmed' }, { label: 'HA', confidence: 'uncertain' }] },
-      { display_id: 'S4', text: 'Letzter Abschnitt.', scope: 'in_scope', scope_confidence: 'confirmed', boundary_uncertain: false, process_labels: [{ label: 'SW', confidence: 'confirmed' }, { label: 'UA', confidence: 'confirmed' }, { label: 'HA', confidence: 'confirmed' }] },
-    ],
-    sections: [
-      { category: 'strengths', items: [{ message: 'Ein Beleg, <nicht interpretiert>. https://example.invalid', references: ['S2', 'S1', 'S3', 'S4'] }, { message: '', references: [] }, { message: 'Ein Beleg, <nicht interpretiert>.', references: [] }] },
-      { category: 'weaknesses', items: [{ message: 'Weitere Hinweise.', references: [] }] },
-      { category: 'suggestions', items: [{ message: 'Ein nächster Schritt.', references: [] }] },
-    ],
-  }
-  fixture.researchOnly = 'SENTINEL_RESEARCH_ONLY'
+  const fixture = createExpandedWp5Fixture(snapshot)
   const fixtureBefore = JSON.stringify(fixture)
-  const stress = structuredClone(fixture)
-  const stressCounts = [330, 340, 350, 360]
-  for (const [index, segment] of stress.content.segments.entries()) {
-    segment.text = Array.from({ length: stressCounts[index] }, (_, word) => `Abschnitt${index + 1}wort${word}`).join(' ')
-  }
-  stress.content.sections = [{ category: 'strengths', items: [{ message: Array.from({ length: 950 }, (_, i) => `Rueckmeldung${i}`).join(' '), references: ['S1', 'S2', 'S3', 'S4'] }] }]
+  const stress = createStressWp5Fixture(fixture)
   const server = await createServer({ configFile: false, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
   await server.listen()
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`
@@ -357,7 +331,7 @@ test('WP5 approved snapshot and actual browser PDF suites', async () => {
           id: segment.display_id,
           pattern: new RegExp(`Abschnitt${index + 1}wort\\d+`),
           words: new RegExp(`Abschnitt${index + 1}wort\\d+`, 'g'),
-          expectedWords: Array.from({ length: stressCounts[index] }, (_, i) => `Abschnitt${index + 1}wort${i}`),
+          expectedWords: Array.from({ length: WP5_STRESS_COUNTS[index] }, (_, i) => `Abschnitt${index + 1}wort${i}`),
         })))
         assert.deepEqual(text.match(/Rueckmeldung\d+/g), Array.from({ length: 950 }, (_, i) => `Rueckmeldung${i}`))
         assert.ok(contexts.some(context => context.headers.length === 0), 'feedback-only pages must have no segment headers')

@@ -51,17 +51,43 @@ cross-browser capacity guarantee. The enforced maximum is ten PDFs; larger
 selections are rejected, never truncated. Batches beyond ten and extended
 browser coverage remain unverified.
 
+## RC01 correction and representative batch
+
+The original export context guard remains bound throughout retries; retry
+callers cannot replace it. Ownership loss, consent withdrawal and workspace
+replacement invalidate and discard held artifacts before retry. Ordinary
+selection and configuration changes leave the frozen snapshot intact.
+
+The RC01 synthetic mixed batch uses four expanded three-page WP5 fixtures,
+two eleven-page WP5 stress fixtures and four one-page documents. The actual
+renderer and ZIP builder completed ten PDFs in 815.4 ms: 803.7 ms rendering
+and 4.8 ms ZIP assembly. The STORE archive was 173,856 bytes; 23 timer
+callbacks ran. Text order, PDF page bounds and numbering, ZIP filenames and
+entry-byte equality were checked. Representative pages were inspected.
+Chromium reported a constant 10 MB in sampled `performance.memory` values
+(3.76 GB limit); this coarse observation is not a peak-memory measurement.
+The ten-document limit remains in place; longer documents, other browsers,
+slower devices and true peak memory remain unverified.
+
 ## Verification
 
-- `npm run test:m9-wp6`: 8/8 focused tests passed.
+- Original WP6 `npm run test:m9-wp6`: 8/8 focused tests passed.
 - `npm test`: 534/534 passed.
 - `npm run test:wp5`: 2/2; `npm run test:wp6`: 3/3; `npm run test:wp7`: 2/2.
 - `npm run test:wp6-browser`: 29/29; `npm run test:wp7-browser`: 24/24.
 - `npm run build`, `npm ls --all --omit=optional` and `git diff --check` passed.
   Build retains the existing >500 kB chunk warning. The dependency tree has no
   missing required packages; platform-specific optional packages are omitted.
+- RC01: focused WP6 12/12, full suite 534/534, WP5 2/2, WP6 3/3, WP7 2/2,
+  WP6 browser 29/29 and WP7 browser 24/24 passed; build and diff check passed.
+  One intermediate run of the original short-document browser scenario failed
+  because its archive was absent; the initial test did not preserve the
+  underlying failure. Subsequent instrumented runs passed; the cause remains
+  unverified and is a residual reliability concern for independent review.
 
-Focused reproductions and actual PDF/ZIP evidence are attached to the WP6
-implementation report. WP7 UI integration, WP8 representative end-to-end
-verification, inherited audit remediation, institutional asset authorization,
-independent review and combined Gate B remain outstanding.
+The original WP6 report recorded hashes for locally retained synthetic files,
+but did not attach them. RC01 publishes those files and its own synthetic
+evidence separately from the implementation branch. WP7 UI integration, WP8
+representative end-to-end verification, inherited audit remediation,
+institutional asset authorization, independent review and combined Gate B
+remain outstanding.

@@ -7,6 +7,7 @@ import test from 'node:test'
 import { createServer } from 'vite'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { buildWp7Sessions } from './wp7/fixtures.mjs'
+import { createExpandedWp5Fixture, createStressWp5Fixture, WP5_STRESS_COUNTS } from './wp5PdfFixtures.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = createRequire(new URL('../docs/user-guide/package.json', import.meta.url))('playwright')
@@ -328,7 +329,7 @@ test('WP6 E03/E04: sequential export, exact ZIP entries, failed-only retry, and 
     retryCalls.push(item.identity.sessionId)
     assert.equal(controller.getArchive(), undefined, 'stale partial archive invalidated before retry')
     return pdfBlob(item.identity.sessionId)
-  }, () => true)
+  })
   assert.equal(retried.phase, 'complete')
   assert.deepEqual(retryCalls, [snapshot.items[1].identity.sessionId])
   assert.deepEqual([...calls.values()], [1, 1, 1])
@@ -337,6 +338,91 @@ test('WP6 E03/E04: sequential export, exact ZIP entries, failed-only retry, and 
   for (const item of snapshot.items) {
     assert.equal(await completedZip.files[item.filename].async('string'), `%PDF-1.7\n${item.identity.sessionId}`)
   }
+})
+
+test('WP6 RC01 B01: retry cannot replace the original disclosure guard', async () => {
+  for (const reason of ['ownership', 'consent', 'replacement']) {
+    const sessions = duplicateApprovedSessions(2)
+    const fixture = await createWorkspace(sessions)
+    let consent = true
+    fixture.context.hasResearchConsent = () => consent
+    try {
+      const snapshot = await createStudentPdfExportSnapshot(
+        fixture.workspace, fixture.context, 'all-approved',
+      )
+      let generated = 0
+      let assembled = 0
+      const controller = new StudentPdfBatchExportController(async entries => {
+        assembled++
+        return buildStudentPdfArchive(entries)
+      })
+      const guard = () => isStudentPdfSnapshotContextCurrent(fixture.workspace, fixture.context, snapshot)
+      const result = await controller.run(snapshot, async () => {
+        generated++
+        if (generated === 2) throw new Error('synthetic failure')
+        return pdfBlob()
+      }, guard)
+      assert.equal(result.progress.phase, 'partial')
+      assert.equal(assembled, 1)
+
+      if (reason === 'ownership') await fixture.workspace.releaseEditing()
+      if (reason === 'consent') consent = false
+      if (reason === 'replacement') {
+        const bundle = domain.createReflectionBundle([{ reflection_label: 'R099', prepared_text: 'Neue synthetische Reflexion.' }])
+        await fixture.workspace.importBundle(bundle, randomUUID())
+      }
+      let replacementCalls = 0
+      await assert.rejects(controller.retryFailed(async () => {
+        generated++
+        return pdfBlob()
+      }, () => { replacementCalls++; return true }), /geändert/, reason)
+      assert.equal(replacementCalls, 0, reason)
+      assert.equal(generated, 2, reason)
+      assert.equal(assembled, 1, reason)
+      assert.equal(controller.getArchive(), undefined, reason)
+      assert.equal(controller.getIndividualPdf(), undefined, reason)
+      assert.equal(controller.generated.size, 0, reason)
+      assert.equal(controller.snapshot, undefined, reason)
+      assert.equal(controller.isBusy, false, reason)
+      assert.equal((await new StudentPdfBatchExportController().run(
+        fakeSnapshot('individual', 1), async () => pdfBlob(), () => true,
+      )).progress.phase, 'complete', reason)
+    } finally { await fixture.close() }
+  }
+})
+
+test('WP6 RC01 B01: selection and configuration changes preserve frozen retry inputs', async () => {
+  const sessions = duplicateApprovedSessions(2)
+  const fixture = await createWorkspace(sessions)
+  try {
+    const snapshot = await createStudentPdfExportSnapshot(fixture.workspace, fixture.context, 'all-approved')
+    const controller = new StudentPdfBatchExportController()
+    let calls = 0
+    await controller.run(snapshot, async () => {
+      if (++calls === 2) throw new Error('synthetic failure')
+      return pdfBlob()
+    }, () => isStudentPdfSnapshotContextCurrent(fixture.workspace, fixture.context, snapshot))
+    await fixture.workspace.select(sessions[1].session_id)
+    await fixture.workspace.saveLetterConfiguration({ ...configuration, title: 'Spätere Änderung' })
+    const retry = await controller.retryFailed(async item => {
+      assert.equal(item.presentation.configuration.title, configuration.title)
+      assert.equal(item.identity.sessionId, sessions[1].session_id)
+      return pdfBlob()
+    })
+    assert.equal(retry.phase, 'complete')
+  } finally { await fixture.close() }
+})
+
+test('WP6 RC01 B01: lost context suppresses an individual result and discards held inputs', async () => {
+  let current = true
+  const controller = new StudentPdfBatchExportController()
+  await controller.run(fakeSnapshot('individual', 1), async () => pdfBlob(), () => current)
+  current = false
+  assert.equal(controller.getIndividualPdf(), undefined)
+  assert.equal(controller.getArchive(), undefined)
+  assert.equal(controller.generated.size, 0)
+  assert.equal(controller.snapshot, undefined)
+  assert.equal(controller.isBusy, false)
 })
 
 test('WP6 E03/E04/F01/F06/F07/F08: individual, ZIP-only retry, sanitized errors, invalidation, and cleanup', async () => {
@@ -365,7 +451,7 @@ test('WP6 E03/E04/F01/F06/F07/F08: individual, ZIP-only retry, sanitized errors,
   assert.equal(failedZip.progress.phase, 'zip-failed')
   assert.equal(zipOnly.getArchive(), undefined)
   assert.equal(failedZip.progress.zipError, 'Das ZIP-Archiv konnte nicht erstellt werden.')
-  const ready = await zipOnly.retryFailed(async () => { generated++; return pdfBlob() }, () => true)
+  const ready = await zipOnly.retryFailed(async () => { generated++; return pdfBlob() })
   assert.equal(ready.phase, 'complete')
   assert.equal(generated, 2, 'ZIP-only retry does not regenerate PDFs')
   assert.deepEqual(zipCalls, [2, 2])
@@ -447,9 +533,10 @@ test('WP6 E03/E05/E06: browser generates individual, selected, and ten-file all-
     page.on('request', request => { if (!request.url().startsWith(origin)) external.push(request.url()) })
     await page.goto(`${origin}/tests/wp6.test.mjs`)
     const result = await page.evaluate(async ({ single, selected, many }) => {
-      const [{ renderStudentFeedbackPdf }, { StudentPdfBatchExportController }] = await Promise.all([
+      const [{ renderStudentFeedbackPdf }, { StudentPdfBatchExportController }, { buildStudentPdfArchive }] = await Promise.all([
         import('/src/studentLetterPdfRenderer.ts'),
         import('/src/studentPdfBatchExport.ts'),
+        import('/src/studentPdfZip.ts'),
       ])
       const makePdf = item => renderStudentFeedbackPdf(item.presentation)
       const individualController = new StudentPdfBatchExportController()
@@ -461,15 +548,28 @@ test('WP6 E03/E05/E06: browser generates individual, selected, and ten-file all-
         : null
 
       const executeArchive = async snapshot => {
-        const controller = new StudentPdfBatchExportController()
         const generated = []
+        const errors = []
+        const controller = new StudentPdfBatchExportController(async entries => {
+          try { return await buildStudentPdfArchive(entries) }
+          catch (error) {
+            errors.push(String(error))
+            throw error
+          }
+        })
         const started = performance.now()
         const batch = await controller.run(snapshot, async item => {
-          const blob = await makePdf(item)
-          generated.push({ filename: item.filename, bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), size: blob.size })
-          return blob
+          try {
+            const blob = await makePdf(item)
+            generated.push({ filename: item.filename, bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), size: blob.size })
+            return blob
+          } catch (error) {
+            errors.push(String(error))
+            throw error
+          }
         }, () => true)
         const archive = controller.getArchive()
+        if (!archive) throw new Error(`Synthetic archive missing: ${JSON.stringify({ progress: batch.progress, errors })}`)
         return {
           progress: batch.progress,
           generated,
@@ -572,6 +672,149 @@ test('WP6 E03/E05/E06: browser generates individual, selected, and ten-file all-
       storageUnchanged: result.storageUnchanged,
       pages: pdf.numPages,
     }))
+  } finally {
+    await browser?.close()
+    await server?.close()
+    await fixture.close()
+  }
+})
+
+test('WP6 RC01 B02: mixed ten-document batch preserves multipage content and ZIP bytes', { timeout: 120_000 }, async () => {
+  const sessions = duplicateApprovedSessions(10)
+  const fixture = await createWorkspace(sessions)
+  let server
+  let browser
+  try {
+    const snapshot = structuredClone(await createStudentPdfExportSnapshot(fixture.workspace, fixture.context, 'all-approved'))
+    const kinds = ['expanded', 'stress', 'short', 'expanded', 'short', 'stress', 'expanded', 'short', 'expanded', 'short']
+    for (const [index, item] of snapshot.items.entries()) {
+      if (kinds[index] === 'short') continue
+      const expanded = createExpandedWp5Fixture(item.presentation)
+      item.presentation = kinds[index] === 'stress' ? createStressWp5Fixture(expanded) : expanded
+      item.presentation.reflectionLabel = item.identity.reflectionLabel
+    }
+
+    server = await createServer({ configFile: false, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+    await server.listen()
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    browser = await chromium.launch({ headless: true })
+    const page = await browser.newPage()
+    const external = []
+    page.on('request', request => { if (!request.url().startsWith(origin)) external.push(request.url()) })
+    await page.goto(`${origin}/tests/wp6.test.mjs`)
+    const result = await page.evaluate(async snapshot => {
+      const [{ renderStudentFeedbackPdf }, { StudentPdfBatchExportController }, { buildStudentPdfArchive }] = await Promise.all([
+        import('/src/studentLetterPdfRenderer.ts'),
+        import('/src/studentPdfBatchExport.ts'),
+        import('/src/studentPdfZip.ts'),
+      ])
+      let renderMs = 0
+      let assemblyMs = 0
+      const generated = []
+      const heap = []
+      const readHeap = () => performance.memory?.usedJSHeapSize ?? null
+      heap.push(readHeap())
+      const controller = new StudentPdfBatchExportController(async entries => {
+        const start = performance.now()
+        const zip = await buildStudentPdfArchive(entries)
+        assemblyMs += performance.now() - start
+        return zip
+      })
+      const timer = setInterval(() => heap.push(readHeap()), 20)
+      const start = performance.now()
+      const outcome = await controller.run(snapshot, async item => {
+        const renderStart = performance.now()
+        const pdf = await renderStudentFeedbackPdf(item.presentation)
+        renderMs += performance.now() - renderStart
+        generated.push({ filename: item.filename, bytes: Array.from(new Uint8Array(await pdf.arrayBuffer())) })
+        return pdf
+      }, () => true)
+      const totalMs = performance.now() - start
+      clearInterval(timer)
+      heap.push(readHeap())
+      const archive = controller.getArchive()
+      return {
+        phase: outcome.progress.phase,
+        generated,
+        zip: Array.from(new Uint8Array(await archive.arrayBuffer())),
+        renderMs, assemblyMs, totalMs, heap,
+        memoryLimit: performance.memory?.jsHeapSizeLimit ?? null,
+      }
+    }, snapshot)
+    assert.equal(result.phase, 'complete')
+    assert.equal(result.generated.length, 10)
+    assert.ok(result.heap.length > 2, 'timer callbacks must execute during the batch')
+    assert.deepEqual(external, [])
+    const zipBytes = Uint8Array.from(result.zip)
+    const zip = await JSZip.loadAsync(zipBytes)
+    assert.deepEqual(Object.keys(zip.files).sort(), snapshot.items.map(item => item.filename).sort())
+    const pageCounts = []
+    const evidenceDir = process.env.WP6_RC01_EVIDENCE_DIR
+    if (evidenceDir) {
+      await mkdir(evidenceDir, { recursive: true })
+      await writeFile(join(evidenceDir, 'mixed-10.zip'), zipBytes)
+    }
+    for (const [index, generated] of result.generated.entries()) {
+      const bytes = Uint8Array.from(generated.bytes)
+      assert.deepEqual(await zip.files[generated.filename].async('uint8array'), bytes)
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise
+      pageCounts.push(pdf.numPages)
+      if (kinds[index] !== 'short') assert.ok(pdf.numPages > 1, `${kinds[index]} must span multiple pages`)
+      const pages = []
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const pdfPage = await pdf.getPage(n)
+        const items = (await pdfPage.getTextContent()).items
+        pages.push(items.map(item => item.str).join(' '))
+        assert.ok(items.some(item => item.str.includes(`Seite ${n} / ${pdf.numPages}`)))
+        for (const item of items) {
+          assert.ok(item.transform[4] >= 0 && item.transform[4] + item.width <= 595.3
+            && item.transform[5] >= 0 && item.transform[5] <= 841.9, `document ${index + 1}, page ${n} bounds`)
+        }
+        if (evidenceDir && (index === 0 || index === 1) && (n === 1 || n === Math.ceil(pdf.numPages / 2) || n === pdf.numPages)) {
+          const viewport = pdfPage.getViewport({ scale: 1.5 })
+          const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height))
+          await pdfPage.render({ canvasContext: canvas.getContext('2d'), canvas, viewport }).promise
+          await writeFile(join(evidenceDir, `${kinds[index]}-page-${n}.png`), canvas.toBuffer('image/png'))
+        }
+      }
+      const text = pages.join(' ')
+      assert.ok(text.includes(snapshot.items[index].identity.reflectionLabel))
+      assert.ok(!text.includes('SENTINEL_RESEARCH_ONLY'))
+      if (kinds[index] === 'expanded') {
+        assert.deepEqual(text.match(/Testwort\d+/g), Array.from({ length: 720 }, (_, i) => `Testwort${i}`))
+        const ordered = ['Grüße', 'Straße', '„Prüfung“', '12,50 €', 'Zweite Zeile.', 'Zweiter Abschnitt.',
+          'Unterrichtsreflexionsentwicklung', 'ErsteCR', 'ZweiteCRLF', 'DritteLF', 'Testwort0', 'Testwort719',
+          'Letzter Abschnitt.', 'Ein Beleg, <nicht interpretiert>.', 'https://example.invalid',
+          'Weitere Hinweise.', 'Ein nächster Schritt.']
+        let previous = -1
+        for (const marker of ordered) {
+          assert.ok(text.includes(marker), `${generated.filename}: ${marker}`)
+          const position = text.indexOf(marker, previous + 1)
+          assert.ok(position > previous, `${generated.filename}: ordering of ${marker}`)
+          previous = position
+        }
+        assert.ok(text.normalize('NFC').includes('äöü äöü ß'))
+        assert.equal((text.match(/Ein Beleg, <nicht interpretiert>/g) ?? []).length, 2)
+      } else if (kinds[index] === 'stress') {
+        const expected = WP5_STRESS_COUNTS.flatMap((count, segment) =>
+          Array.from({ length: count }, (_, word) => `Abschnitt${segment + 1}wort${word}`))
+        assert.deepEqual(text.match(/Abschnitt\d+wort\d+/g), expected)
+        assert.deepEqual(text.match(/Rueckmeldung\d+/g), Array.from({ length: 950 }, (_, i) => `Rueckmeldung${i}`))
+      } else {
+        for (const segment of snapshot.items[index].presentation.content.segments) assert.ok(text.includes(segment.text))
+      }
+      if (evidenceDir) await writeFile(join(evidenceDir, generated.filename), bytes)
+      await pdf.cleanup()
+    }
+    const metrics = {
+      suite: 'WP6 RC01 B02 representative mixed batch',
+      kinds, pageCounts, renderMs: result.renderMs, assemblyMs: result.assemblyMs, totalMs: result.totalMs,
+      zipBytes: zipBytes.length, pdfBytes: result.generated.map(item => item.bytes.length),
+      timerTicks: result.heap.length - 2, heapSamples: result.heap, memoryLimit: result.memoryLimit,
+      externalRequests: external.length,
+    }
+    if (evidenceDir) await writeFile(join(evidenceDir, 'metrics.json'), JSON.stringify(metrics, null, 2))
+    console.log(JSON.stringify(metrics))
   } finally {
     await browser?.close()
     await server?.close()
