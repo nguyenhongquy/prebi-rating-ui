@@ -77,8 +77,20 @@ test('the rubric contains exactly four anchor rows across SW, UA and HA', async 
   assert.match(rubric, /min-width: 64rem/)
   assert.ok(rubric.includes('0, 0.5, 1, 1.5, 2, 2.5 und 3'))
   const normalizedRubric = rubric.replace(/\s+/g, ' ')
+  assert.ok(normalizedRubric.includes(
+    'Die Bewertungsskala ist ordinal: Höhere Werte stehen für eine stärker ausgeprägte Reflexionsleistung. Die Zwischenwerte sind eine Bewertungskonvention. Sie bedeuten nicht, dass die Abstände zwischen den Bewertungsstufen gleich groß sind.',
+  ))
   assert.match(normalizedRubric, /zulässig sind Mittelung, Rundung, arithmetische Interpolation/)
   assert.match(normalizedRubric, /oder ein Gesamtwert/)
+})
+
+test('research-use guidance defers independent research assessments to the protocol', async () => {
+  for (const filename of ['bewertungsraster.md', 'ki-ergebnisse-verstehen.md']) {
+    const text = (await readGuideFile(filename)).replace(/\s+/g, ' ')
+    assert.ok(text.includes(
+      'Diese Erläuterungen dienen der allgemeinen Orientierung und der informierten Prüfung von Rückmeldungen. Für unabhängige Bewertungen im Rahmen der Forschung gelten die Vorgaben des Forschungsprotokolls.',
+    ), `Missing research-use boundary in ${filename}`)
+  }
 })
 
 test('guide release remains draft and preserves C2a archive provenance', async () => {

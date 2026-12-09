@@ -16,6 +16,10 @@ forschungsbezogene Prüfung. Sie führen keine neuen Bewertungskriterien oder
 Forschungsregeln ein.
 :::
 
+Diese Erläuterungen dienen der allgemeinen Orientierung und der informierten
+Prüfung von Rückmeldungen. Für unabhängige Bewertungen im Rahmen der Forschung
+gelten die Vorgaben des Forschungsprotokolls.
+
 ## Drei unterschiedliche Prüfgegenstände
 
 - **Analysequalität:** Wie nachvollziehbar sind Segmentierung,

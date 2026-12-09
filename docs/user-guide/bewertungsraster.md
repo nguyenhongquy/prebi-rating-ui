@@ -18,6 +18,10 @@ Seite ist weder ein neues Instrument noch eine Anleitung zur Veränderung von
 Forschungsverfahren.
 :::
 
+Diese Erläuterungen dienen der allgemeinen Orientierung und der informierten
+Prüfung von Rückmeldungen. Für unabhängige Bewertungen im Rahmen der Forschung
+gelten die Vorgaben des Forschungsprotokolls.
+
 ## Zwölf Bewertungsanker
 
 Die drei Dimensionen werden unabhängig voneinander anhand des vollständigen
@@ -82,8 +86,14 @@ Checkliste einzelner Segmente verwendet.
    wesentliche Grenzen oder Unsicherheiten. Fehlende Evidenz darf nur anhand
    des vollständig vorliegenden Dokuments beurteilt werden.
 
-Zulässige Dokumentwerte sind **0, 0.5, 1, 1.5, 2, 2.5 und 3**. Ein
-Zwischenwert ist ein begründetes Urteil zwischen benachbarten Hauptankern,
+Zulässige Dokumentwerte sind **0, 0.5, 1, 1.5, 2, 2.5 und 3**.
+
+Die Bewertungsskala ist ordinal: Höhere Werte stehen für eine stärker
+ausgeprägte Reflexionsleistung. Die Zwischenwerte sind eine
+Bewertungskonvention. Sie bedeuten nicht, dass die Abstände zwischen den
+Bewertungsstufen gleich groß sind.
+
+Ein Zwischenwert ist ein begründetes Urteil zwischen benachbarten Hauptankern,
 keine Berechnung:
 
 - **0.5:** Hauptanker 0 ist erfüllt; konkrete Merkmale von Anker 1 sind

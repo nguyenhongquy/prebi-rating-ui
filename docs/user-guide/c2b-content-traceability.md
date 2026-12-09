@@ -39,6 +39,8 @@ annotation records, provider output, or model request was used.
 | C2BI-R08 — introductions, contextual links, FAQ | `index.md`, `arbeitsablauf.md`, relevant chapter cross-links | Lecturer-oriented entry points link to existing procedural chapters; C12 remains the FAQ destination. |
 | C2BI-R09 — separate technical startup from orientation | `index.md`, `c01-anwendung-starten.md` | The local Vite commands and routes remain explicitly development/test instructions, not deployment or supported-service guidance. |
 | C2BI-R10 — traceability, tests and draft archive | This record; guide content and archive tests | Source traceability, C01–C12 navigation, all twelve rubric cells, responsive rubric, representative search and links are checked by the existing guide toolchain and focused regressions. |
+| M10-C2BI-RC01 / GB-N01 — ordinal scoring | `bewertungsraster.md` | The approved clarification identifies ordered scores and the half-step convention without assuming equal intervals. |
+| M10-C2BI-RC01 / GB-N02 — research-use boundary | `bewertungsraster.md`, `ki-ergebnisse-verstehen.md` | General orientation and informed feedback review do not replace the research protocol for independent research assessments. |
 
 ## Research-sensitive draft passages for human review
 
