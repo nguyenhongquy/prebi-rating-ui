@@ -19,12 +19,17 @@ authorized**, and publication is blocked by outstanding decisions below.
   Hardening: `1039c60701c9cefbb72c09d9c7e3870ae3a686b6`; additional
   provenance tests and final candidate source/build-input commit:
   `4a8eb20e71e9d53f9c7c1454c37cb37a363d3af0`.
+- DEMO-REL02 began on clean `demo-v0.1` at
+  `28e13d7f19223da7f2aac3b1c6cdd5059fb7e7`.
+  Release-input implementation:
+  `e4673aac7989a578d9465e9798768ccb0d97e946`; test synchronization and final
+  candidate build-input commit: `f7758755557ec2f3e2776800476b26af229f4374`.
 - This report is committed separately; its exact commit is available in
   `git log -- docs/DEMO_V0_1_IMPLEMENTATION_REPORT.md`.
 - Issue #60 and its comments were retrieved with `gh issue view`. Earlier
-  continuation and U01 commits were pushed at the user's subsequent request.
-  No REL01 commit was pushed and no deployment, issue modification or
-  infrastructure creation was performed. The existing Pages workflow is unchanged.
+  continuation, U01 and REL01 commits were pushed at the user's subsequent
+  requests. No REL02 commit was pushed and no deployment, issue modification
+  or infrastructure creation was performed. The existing Pages workflow is unchanged.
 
 ## Implementation and provenance
 
@@ -151,7 +156,10 @@ These results describe the earlier continuation. REL01 results below supersede
 its dependency and recovery findings. Browser tests are focused scenarios, not
 a proof of every path or a security penetration test.
 
-## DEMO-REL01 release preparation
+## DEMO-REL01 release preparation (historical)
+
+This section records the REL01 state at its original commit; the REL02 section
+below supersedes its remaining verification and candidate inventory.
 
 | Requirement | Status | Evidence and limitations |
 | --- | --- | --- |
@@ -279,6 +287,139 @@ not acceptance**. Resolve the outstanding origin/security, notice/asset,
 feedback and legal/privacy decisions and additional focused checks before
 proposing publication. Deployment remains separately authorized.
 
+## DEMO-REL02 final release closure
+
+The REL02 issue comment was retrieved through GitHub. The following supersedes
+the REL01 results where it adds evidence; REL01's manifest is historical.
+Scope remains frozen, and no new dependency, backend, research instrument or
+active deployment workflow was added.
+
+| Requirement | Disposition | Evidence and remaining work |
+| --- | --- | --- |
+| RC01 | Prepared; human decision pending | The inactive [Pages workflow example](demo-pages-workflow.example.yml) requires an approved target, distinct HTTPS host, source SHA, locked toolchain, exact manifest, manual trigger and protected deployment job. It is not in an active workflows directory and cannot select or create a hostname. Review action pins, target access, host control, permissions and protection before use. The original Pages workflow/site are unchanged. |
+| RC02 | Tested; security disposition pending | The CSP review below covers every directive and the AJV alternative. Production browser tests recorded and blocked unexpected external/API requests; direct unsupported adapter inputs fail without global `fetch`. Meta CSP and same-origin policies are not a security boundary or proof about untested paths. |
+| RC03 | Blocked | The candidate emits `THIRD_PARTY_NOTICES.txt` based on 52 actual bundled npm packages and Figtree. Five packages have no complete installed or upstream notice; nested components and version-specific upstream attribution require review. Legal/institutional redistribution clearance remains outstanding. |
+| RC04 | Focused tests passed | T01–T08 are mapped below. These tests use synthetic browser storage, fault injection and Chromium; they do not prove every race, browser, quota failure or same-origin threat is safe. |
+| RC05 | Focused tests passed; human walkthrough pending | A keyboard-driven desktop journey covers permissions, four destinations, selection, correction, a draft dialog and focus wrap/Escape, explicit failed-edit recovery, comparison, editing, approval, JSON export and reset cancellation. The 375×812 journey exercises approval, PDF/ZIP/JSON, reset and restoration. Dialog confirmations were accepted/dismissed by the Playwright dialog handler, not by physical keyboard. This is not a full WCAG or assistive-technology audit. |
+| RC06 | Candidate prepared; publication blocked | Both standard and demo builds, regressions, browser checks and audits ran. Two demo builds from the final source commit with the same installed dependency tree and toolchain matched on all 15 paths and SHA-256 hashes. A separate clean-install/cross-platform reproduction and notice clearance remain required before release. |
+
+### Focused storage and recovery evidence
+
+| Test | Result | Production-browser evidence |
+| --- | --- | --- |
+| T01 | Passed | Two fresh tabs loaded concurrently; only the lock owner could initialize. The resulting store had exactly three sessions, with no second start control or replacement from the read-only tab. |
+| T02 | Passed | A second tab with the first tab owning the lock saw reset disabled; the full demo store remained unchanged. |
+| T03 | Passed | A valid older backup was restored over a corrected workspace with a `QuotaExceededError` injected after transaction deletes were queued. The transaction aborted, every stored entry remained identical, and the correction survived reload. |
+| T04 | Passed | A paired G1 response was stalled after its pending attempt was durable; reopening marked that same attempt interrupted with no generated original or automatic retry. |
+| T05 | Passed | A feedback-draft write was failed, the entered text remained visible, explicit exact recovery completed, and the recovered draft survived reload. The keyboard journey also exercises the error and recovery control. |
+| T06 | Passed | Direct Vite-loaded adapter tests reject unknown/altered reflection inputs, empty or malformed segments, invalid conditions and missing references with explicit invalid-request errors. A throwing global `fetch` recorded zero calls. This direct adapter test is not a production-browser invocation; production browser workflows independently assert no unauthorized requests. |
+| T07 | Passed, scoped | Initialization, reset and compatible restore preserved a complete snapshot of the test standard IndexedDB store, containing synthetic markers at standard workspace, session and preparation keys, plus representative standard localStorage keys. These markers are not a real research workspace or exhaustive storage proof. |
+| T08 | Passed | Research-format, tampered-provenance and unsupported-text backups were rejected; a before/after comparison of every demo store entry showed no partial replacement. |
+
+### REL02 executed verification
+
+- `npm test`: **538 passed, 0 failed**.
+- `npm run test:wp6-browser`: **29 passed, 0 failed**.
+- `npm audit` and `npm audit --omit=dev`: **0 vulnerabilities**.
+- `npm run build -- --outDir <session>/files/rel02-final-standard`: passed.
+- `npm run build:demo -- --outDir <session>/files/rel02-final-candidate` and
+  the same command with `rel02-final-rebuild`: passed. Vite still reports
+  chunks over 500 kB. Both used the same local installed dependencies, not
+  independently installed dependencies.
+- `DEMO_BUILD_DIR=<session>/files/rel02-final-candidate node --test tests/demo.browser.test.mjs tests/demoAdapter.test.mjs`:
+  **16 passed, 0 failed** (15 production-browser scenarios, one direct adapter
+  scenario). An earlier run exposed an asynchronous selection assertion race
+  in the existing mobile navigation test; `f7758755557ec2f3e2776800476b26af229f4374`
+  waits for the selected state. Two targeted reruns and the final full run
+  passed; no production behavior was changed for that test synchronization.
+- The inactive workflow example parsed as YAML, with manual trigger, build
+  dependency and least-privilege deploy-job permissions checked locally. Pages
+  metadata, permissions, hostname and deployment were not tested live.
+- A Vite output chunk-module inventory was rechecked: all 52 observed bundled
+  packages appear in the notices. A limited case-sensitive emitted HTML/JS/CSS
+  scan for private-key headers, common GitHub/AWS token shapes and
+  `PREBI_G1_BACKEND_URL` found no matches. Neither check proves comprehensive
+  provenance, confidentiality or redistribution clearance.
+
+### Directive-by-directive CSP assessment
+
+| Directive | Purpose and remaining risk |
+| --- | --- |
+| `default-src 'self'` | Restricts fallback resource origins, but trusts every application and service worker on the same origin. |
+| `connect-src 'self' data:` | `data:` permits the observed embedded React-PDF WASM fetch; `'self'` permits same-origin network endpoints in principle. Tested workflows made no unauthorized network requests, but CSP alone does not enforce backend isolation. |
+| `script-src 'self' 'unsafe-eval'` | Existing AJV validators compile schemas at runtime. `unsafe-eval` increases the impact of script injection; no new script allowance was added. |
+| `style-src 'self' 'unsafe-inline'` | Existing React/UI styling requires inline styles in current paths; inline CSS remains an injection risk. |
+| `img-src 'self' blob: data:` | Supports local images and blob/data content; these schemes broaden accepted content and their minimum necessity was not fully isolated. |
+| `font-src 'self' data:` | Allows bundled and embedded fonts; `data:` necessity was not independently minimized. |
+| `worker-src 'self' blob:` | Retains compatibility for local/blob workers; the minimum required set was not independently minimized. |
+| `object-src 'none'; base-uri 'none'; form-action 'none'` | Blocks object embedding, base URL changes and form submissions respectively. |
+
+AJV standalone precompilation could remove `unsafe-eval`, but the existing
+shared validators include multiple historical research and feedback schema
+versions, formats and lazy compilation. Replacing them requires a separate
+design, parity tests and contract review rather than a release-scope shortcut.
+GitHub Pages does not offer general repository-controlled response headers;
+meta CSP cannot provide all header-only directives such as `frame-ancestors`.
+A security reviewer must disposition the retained allowances, framing,
+service-worker and same-origin risks and determine host-level mitigations.
+
+### Notice and content review
+
+`licenses/THIRD_PARTY_NOTICES.txt` is emitted at the candidate root. Vite's
+actual output chunk module graph, not lockfile counts alone, identified 52
+packages including React, React-PDF, AJV, JSZip, fast-uri and their emitted
+transitive modules. Available installed license texts and copyright notices are
+reproduced; Figtree's OFL and JSZip's license are also emitted separately.
+Brotli decoder source headers identify Google copyright and Apache 2.0; the
+Apache text is included. JSZip offers MIT or GPL; MIT is the intended choice.
+
+The installed packages and the inspected public upstream repositories provide
+no complete package notice for `brotli`, `dfa`, `hsl-to-hex`,
+`hsl-to-rgb-for-reals` or `media-engine`. React-PDF, Yoga and abs-svg-path
+notices were sourced from public upstream repository snapshots, not verified
+against each exact shipped version. Obtain version-specific copyright/license
+texts or rights-holder confirmation, review embedded components (including
+Yoga WASM), complete the notice inventory and obtain redistribution clearance
+before publication. The notice file explicitly flags these gaps; it is not a
+claim of legal approval.
+
+Synthetic examples and fixtures remain those reviewed in REL01, including the
+long authored synthetic example and generic first-segment feedback limitation.
+The human-confirmed institutional branding authorization covers the two
+project logos, not independent third-party legal clearance. Limited content and
+secret scans do not replace independent review of all emitted material.
+
+### REL02 candidate and reproducibility
+
+Final build input: `f7758755557ec2f3e2776800476b26af229f4374`; the subsequent
+manifest/report commit changes no build input. Platform: Darwin arm64, Node
+`v26.13.1`, npm `11.20.0`, Vite `8.3.3`; lockfile SHA-256
+`2e1824a242b5967defdb75457a6f599d50401b80a3e92bdd3f963c1c35d0ee26`.
+The 15-file SHA-256 inventory is [demo-rel02-SHA256SUMS.txt](demo-rel02-SHA256SUMS.txt).
+Local candidate: `<session>/files/rel02-final-candidate`; matching independent
+output directory: `<session>/files/rel02-final-rebuild`. Both were built from
+the same clean committed checkout and installed dependencies, and their full
+file sets and hashes matched. This is same-environment repeatability, not yet
+an independent clean-install or cross-platform reproduction.
+
+For a future independently authorized reproduction, use an isolated checkout
+of the exact build-input commit, verify the lockfile digest and reviewed
+Node/npm versions, run `npm ci`, the listed audits/tests and
+`npm run build:demo`, then verify every manifest hash and that there are no
+extra files. If source, notices, dependencies, toolchain or assets change,
+rebuild, review and approve a new commit and manifest rather than reusing this
+candidate. A clean `npm ci` was not run in this shared working environment.
+
+The inactive Pages example expects the approved manifest as
+`release/SHA256SUMS` in the separately authorized target configuration. Before
+any future deployment, independently approve the target and distinct host,
+pin action commits, protect the `github-pages` environment, verify source
+access and compare Pages' actual HTTPS host. Retain a previous approved
+artifact and manifest for rollback, or document withdrawal if none exists.
+Live host/header checks, publication and post-deployment smoke tests remain
+deferred. No hostname, target repository, credentials or infrastructure has
+been created.
+
 ## Acceptance evidence
 
 | Criterion | Status | Evidence or remaining gap |
@@ -287,16 +428,16 @@ proposing publication. Deployment remains separately authorized.
 | AC02 | Passed | 537 existing and added regression tests passed. |
 | AC03 | Passed | Production build served under `/demo/`; workflow, reload and required assets worked in Chromium. |
 | AC04 | Passed | Fresh workspace initialized with no backend configuration. |
-| AC05 | Passed | Both local adapters passed existing validators during browser generation and workflow completion. Incompatible backups were rejected; direct unsupported adapter calls remain untested. |
+| AC05 | Passed | Both local adapters passed existing validators during browser generation; direct unsupported adapter inputs and incompatible backups were rejected in REL02. |
 | AC06 | Passed | Correction, confirmation, comparison, editing, evaluation, approval and rejection exercised; independent human functional review remains required. |
 | AC07 | Passed | No API, failed, or external requests observed in the exercised production workflow. This does not prove every possible path. |
 | AC08 | Passed | Tested legacy, preparation, review, evaluation and API query parameters did not activate those routes or requests. |
-| AC09 | Blocked | Reset and restore preserved a standard IndexedDB sentinel; complete standard storage and all failure/race paths were not independently verified. |
-| AC10 | Blocked | Saved correction survives reload, another tab is read-only, and interrupted request and injected failed-save retry were exercised. All persistence failure and race paths were not tested. |
+| AC09 | Blocked | RC04/T07 preserved synthetic markers at standard workspace, session and preparation IndexedDB keys and representative localStorage keys through initialization, reset and restoration. Real standard workspaces and every race/failure path were not independently verified; same-origin storage is not a security boundary. |
+| AC10 | Passed, focused | RC04/T01–T05 and T08 exercised locking, reload, interrupted paired and analytics requests, transactional restore failure, invalid backups and explicit save recovery. Exhaustive race and cross-browser coverage is not claimed. |
 | AC11 | Passed | Downloaded PDF and ZIP PDF text identify demo; backup is wrapped, restores in demo, and standard research import rejects the wrapper. Protection is against accidents, not tampering. |
-| AC12 | Blocked | The candidate inventory, synthetic fixture review and limited secret-pattern scan are recorded; independent confidential-content and complete redistribution/notice clearance remain. |
+| AC12 | Blocked | REL02 inventories emitted files and actual bundled packages and repeats a limited pattern scan; independent confidential-content review and complete third-party notice/redistribution clearance remain. |
 | AC13 | Blocked | Dependency audits are clean and branding is authorized; CSP, origin, feedback destination, legal/privacy and remaining redistribution decisions are open. |
-| AC14 | Blocked | German instructions, desktop/mobile workflow and keyboard navigation were checked; a full keyboard-only journey and human accessibility review remain outstanding. |
+| AC14 | Blocked | REL02 exercised German instructions, a keyboard-driven desktop journey and representative mobile workflow; human functional/accessibility walkthrough and broader assistive-technology testing remain outstanding. |
 | AC15 | Passed | Source commit, build manifest, conditional publication and rollback procedure are recorded below. This does not authorize release. |
 
 ## Publication blockers and recommended decisions
@@ -312,11 +453,11 @@ proposing publication. Deployment remains separately authorized.
    narrow provenance exception have been confirmed; simulated consent is not
    approval for research data.
 4. **Verification:** independently review the implementation and candidate;
-   exercise direct unsupported adapter calls, additional storage/race cases
-   and a full keyboard-only journey. Gate B and deployment authorization
-   remain separate human decisions.
+   conduct the human walkthrough, additional storage/race and accessibility
+   checks, and an isolated clean-install reproduction. Gate B and deployment
+   authorization remain separate human decisions.
 
-## REL01 local candidate manifest
+## Historical REL01 local candidate manifest
 
 Source and build input: `4a8eb20e71e9d53f9c7c1454c37cb37a363d3af0`,
 including code commit `1039c60701c9cefbb72c09d9c7e3870ae3a686b6`; subsequent
@@ -427,6 +568,13 @@ The continuation implementation commit changes:
   `tests/feedbackContracts.test.mjs`, `tests/researchContracts.test.mjs`.
 
 The later U01 changes and screenshots are listed in the U01 section above.
-REL01 changes `package.json`, `package-lock.json`, `src/G11Workbench.tsx`,
+REL01 changed `package.json`, `package-lock.json`, `src/G11Workbench.tsx`,
 `vite.config.ts`, `tests/demo.browser.test.mjs`, and this report. No Pages
 workflow or standard research contract was modified.
+
+REL02 changed `src/demoGeneration.ts`, `vite.config.ts`, `tests/run.mjs`,
+`tests/demo.browser.test.mjs`, and added `tests/demoAdapter.test.mjs`,
+`licenses/THIRD_PARTY_NOTICES.txt` and
+`docs/demo-pages-workflow.example.yml`. This report and
+`docs/demo-rel02-SHA256SUMS.txt` are committed separately as documentation;
+they are not build inputs. The existing active Pages workflow remains unchanged.
