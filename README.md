@@ -35,6 +35,9 @@ does not guarantee that the provider stopped processing or billing.
 
 ## Lecturer workflow demo (developers)
 
+The [German user-guide prototype](docs/user-guide/index.md) documents this
+synthetic legacy demo only; it is not G1.1 pilot guidance.
+
 The existing evaluator remains the default. A separate **synthetic-only**
 lecturer workspace is available at `?workflow=lecturer`:
 
