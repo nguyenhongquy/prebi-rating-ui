@@ -350,10 +350,10 @@ async function verify() {
         `Unexpected narrow-screen overflow at ${pathname}: ${JSON.stringify(dimensions)}`,
       )
       if (pathname === '/bewertungsraster/') {
-        const rubric = page.locator('.rubric-scroll')
+        const rubric = page.locator('.rubric-scroll .overflow-auto')
         assert.equal(await rubric.getAttribute('role'), 'region')
         assert.equal(await rubric.getAttribute('tabindex'), '0')
-        assert.match(await rubric.getAttribute('aria-label'), /horizontal verschiebbare Tabelle/)
+        assert.ok(await rubric.getAttribute('aria-label'), 'Rubric scroller must have an accessible label.')
         const rubricDimensions = await rubric.evaluate(element => ({
           clientWidth: element.clientWidth,
           scrollWidth: element.scrollWidth,
@@ -363,6 +363,19 @@ async function verify() {
         assert.ok(
           rubricDimensions.scrollWidth > rubricDimensions.clientWidth,
           `Rubric must be horizontally scrollable at narrow width: ${JSON.stringify(rubricDimensions)}`,
+        )
+        await page.locator('a[href="#zw-lf-bewertungsanker"]').focus()
+        await page.keyboard.press('Tab')
+        assert.equal(
+          await rubric.evaluate(element => element === document.activeElement),
+          true,
+          'Keyboard tab order must reach the rubric scroller.',
+        )
+        const previousScrollLeft = await rubric.evaluate(element => element.scrollLeft)
+        await page.keyboard.press('ArrowRight')
+        assert.ok(
+          await rubric.evaluate(element => element.scrollLeft) > previousScrollLeft,
+          'Keyboard arrow navigation must scroll the rubric horizontally.',
         )
       }
     }

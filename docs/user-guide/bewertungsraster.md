@@ -24,7 +24,9 @@ Die drei Dimensionen werden unabhängig voneinander anhand des vollständigen
 Dokuments beurteilt. Die folgenden Anker geben die Kriterien der
 Dokumentrubrik 1.3.0 wieder.
 
-<div class="rubric-scroll" role="region" aria-label="Bewertungsraster für SW, UA und HA; horizontal verschiebbare Tabelle" tabindex="0" style="max-width: 100%; overflow-x: auto">
+:::{div}
+:class: rubric-scroll
+
 <table style="min-width: 64rem; width: 100%; table-layout: fixed">
 <caption>Vier Hauptanker für die drei Reflexionsdimensionen</caption>
 <thead>
@@ -62,7 +64,7 @@ Dokumentrubrik 1.3.0 wieder.
 </tr>
 </tbody>
 </table>
-</div>
+:::
 
 Die Anker sind die vier Hauptstufen der Rubrik. Sie werden nicht als
 Checkliste einzelner Segmente verwendet.

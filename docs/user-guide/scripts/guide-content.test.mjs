@@ -73,7 +73,7 @@ test('the rubric contains exactly four anchor rows across SW, UA and HA', async 
       assert.ok(cell.length > 100, `Anchor ${index} is missing substantive source text`)
     }
   }
-  assert.match(rubric, /class="rubric-scroll" role="region"[^>]+tabindex="0"/)
+  assert.match(rubric, /:::\{div\}\s*\n:class:\s*rubric-scroll/)
   assert.match(rubric, /min-width: 64rem/)
   assert.ok(rubric.includes('0, 0.5, 1, 1.5, 2, 2.5 und 3'))
   const normalizedRubric = rubric.replace(/\s+/g, ' ')
