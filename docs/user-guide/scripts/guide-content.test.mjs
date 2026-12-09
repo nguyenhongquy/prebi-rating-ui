@@ -52,19 +52,29 @@ test('navigation retains C01-C12 and groups the lecturer guide content', async (
 
 test('the rubric contains exactly four anchor rows across SW, UA and HA', async () => {
   const rubric = await readGuideFile('bewertungsraster.md')
-  const table = rubric.match(/\| Hauptanker \| SW — Situationswahrnehmung[\s\S]*?(?=\n\n)/)?.[0]
+  const table = rubric.match(/<table\b[^>]*>[\s\S]*?<\/table>/)?.[0]
   assert.ok(table, 'Missing the single 4-by-3 anchor table')
 
-  const rows = table.split('\n').filter(line => line.startsWith('|'))
-  assert.equal(rows.length, 6, 'Expected one header, one separator, and four anchor rows')
-  const anchors = rows.slice(2).map(line => line.split('|').slice(1, -1).map(cell => cell.trim()))
-  assert.deepEqual(anchors.map(row => row[0]), ['**0**', '**1**', '**2**', '**3**'])
+  const rows = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) => row)
+  assert.equal(rows.length, 5, 'Expected one header and four anchor rows')
+  const cells = rows.map(row => [...row.matchAll(/<(?:th|td)\b[^>]*>([\s\S]*?)<\/(?:th|td)>/g)]
+    .map(([, cell]) => cell.replace(/<[^>]+>/g, '').trim()))
+  assert.deepEqual(cells[0], [
+    'Hauptanker',
+    'SW — Situationswahrnehmung',
+    'UA — Ursachenanalyse',
+    'HA — Handlungsalternativen',
+  ])
+  const anchors = cells.slice(1)
+  assert.deepEqual(anchors.map(row => row[0]), ['0', '1', '2', '3'])
   for (const [index, row] of anchors.entries()) {
     assert.equal(row.length, 4, `Anchor ${index} must have one cell for each of SW, UA and HA`)
     for (const cell of row.slice(1)) {
       assert.ok(cell.length > 100, `Anchor ${index} is missing substantive source text`)
     }
   }
+  assert.match(rubric, /class="rubric-scroll" role="region"[^>]+tabindex="0"/)
+  assert.match(rubric, /min-width: 64rem/)
   assert.ok(rubric.includes('0, 0.5, 1, 1.5, 2, 2.5 und 3'))
   const normalizedRubric = rubric.replace(/\s+/g, ' ')
   assert.match(normalizedRubric, /zulässig sind Mittelung, Rundung, arithmetische Interpolation/)

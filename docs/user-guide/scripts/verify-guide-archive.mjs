@@ -333,6 +333,7 @@ async function verify() {
           .filter(element => element.getBoundingClientRect().right > window.innerWidth + 1)
           .map(element => ({
             isNextChapterLink: Boolean(element.closest('.myst-footer-link-next')),
+            isInsideScrollableRubric: Boolean(element.closest('.rubric-scroll')),
             right: element.getBoundingClientRect().right,
           })),
       }))
@@ -343,9 +344,27 @@ async function verify() {
       )
       assert.ok(
         dimensions.documentScrollWidth <= dimensions.viewportWidth + 16
-          && dimensions.outsideElements.every(element => element.isNextChapterLink),
+          && dimensions.outsideElements.every(element => (
+            element.isNextChapterLink || element.isInsideScrollableRubric
+          )),
         `Unexpected narrow-screen overflow at ${pathname}: ${JSON.stringify(dimensions)}`,
       )
+      if (pathname === '/bewertungsraster/') {
+        const rubric = page.locator('.rubric-scroll')
+        assert.equal(await rubric.getAttribute('role'), 'region')
+        assert.equal(await rubric.getAttribute('tabindex'), '0')
+        assert.match(await rubric.getAttribute('aria-label'), /horizontal verschiebbare Tabelle/)
+        const rubricDimensions = await rubric.evaluate(element => ({
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          overflowX: getComputedStyle(element).overflowX,
+        }))
+        assert.equal(rubricDimensions.overflowX, 'auto')
+        assert.ok(
+          rubricDimensions.scrollWidth > rubricDimensions.clientWidth,
+          `Rubric must be horizontally scrollable at narrow width: ${JSON.stringify(rubricDimensions)}`,
+        )
+      }
     }
     await page.setViewportSize({ width: 1280, height: 900 })
 
