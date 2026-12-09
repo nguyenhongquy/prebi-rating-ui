@@ -16,6 +16,12 @@ filenames are validated before archive assembly. Context loss discards held
 results and disables retry. Errors exposed in progress are sanitized. No
 generated files are written to research persistence.
 
+Under WP7 AC-01, the UI's snapshot guard requires both the session-local
+research prerequisite confirmation and the separate local student-disclosure
+authorization. External-processing authorization is independent and is not
+required for student export. Withdrawal of either required authorization
+invalidates held results; granting it again does not restore them.
+
 ## Acceptance trace
 
 | Suite | Coverage |
@@ -32,10 +38,9 @@ PDF entries. The selected MIT notice is retained in
 [`licenses/JSZip-LICENSE.markdown`](../licenses/JSZip-LICENSE.markdown).
 The baseline audit reported moderate `fast-uri` and high Vite findings; the
 post-addition audit reported the same two findings and no new JSZip advisory.
-No unrelated upgrades were applied. Because WP7 has not yet connected the
-execution service to its lecturer UI, the production build does not yet include
-the JSZip module in an application chunk; UI bundle impact must be remeasured
-when that authorized integration occurs.
+No unrelated upgrades were applied. At the WP6 baseline the execution
+service was not yet connected to the lecturer UI. WP7 integration and its
+production bundle impact are documented in the WP7 implementation report.
 
 ## Measured operating boundary
 
@@ -87,7 +92,6 @@ slower devices and true peak memory remain unverified.
 
 The original WP6 report recorded hashes for locally retained synthetic files,
 but did not attach them. RC01 publishes those files and its own synthetic
-evidence separately from the implementation branch. WP7 UI integration, WP8
-representative end-to-end verification, inherited audit remediation,
-institutional asset authorization, independent review and combined Gate B
-remain outstanding.
+evidence separately from the implementation branch. WP7 independent review,
+WP8 representative end-to-end verification, inherited audit remediation,
+institutional asset authorization and combined Gate B remain outstanding.

@@ -896,13 +896,13 @@ test('WP7 two-label student projection survives preview, approval export and fre
   try {
     await clickReviews(page, 'R007', { acceptConsent: false })
     assert.equal(await page.locator('.feedback-review-segment').count(), 0)
-    const researchConsent = page.locator('.g11-consent input[type=checkbox]').first()
+    const researchConsent = page.locator('.g11-research-consent input[type=checkbox]')
     if (!await researchConsent.isChecked()) await researchConsent.check()
     await enterReviewWorkbench(page)
     await page.getByRole('heading', { name: 'Rückmeldung freigegeben' }).waitFor()
     const workspaceState = await readWorkspaceState(page)
     assert.equal(workspaceState['g1.1::workspace'].selected_session_id, workspace.sessions[6].session_id)
-    assert.equal(await page.locator('.g11-consent input[type=checkbox]').first().isChecked(), true)
+    assert.equal(await page.locator('.g11-research-consent input[type=checkbox]').isChecked(), true)
     const terminal = page.locator('.feedback-review-step[role="status"]')
     await terminal.waitFor()
     await page.waitForFunction(() => {

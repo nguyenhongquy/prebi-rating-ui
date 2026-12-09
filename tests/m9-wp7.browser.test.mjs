@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { buildWp7WorkspaceExport } from './wp7/fixtures.mjs'
@@ -15,6 +15,7 @@ const JSZip = require('jszip')
 const { createCanvas } = require('@napi-rs/canvas')
 const { createStudentLetterPresentation } = require(process.env.PREBI_STUDENT_LETTER_PRESENTATION_MODULE)
 const domain = require(process.env.PREBI_RESEARCH_CONTRACTS_MODULE)
+const { canReviewResearch, canProcessExternally, canDiscloseToStudents } = require(join(dirname(process.env.PREBI_G11_WORKSPACE_MODULE), 'workspaceAuthorizations.js'))
 let browser
 let harness
 let workspace
@@ -26,8 +27,14 @@ before(async () => {
 })
 after(async () => { await browser?.close(); await harness?.close() })
 
-async function openExport() {
+async function authorizeResearch(page, label = 'R010') {
+  await page.getByRole('button', { name: `Reflexion ${label} öffnen` }).click()
+  await page.locator('.g11-research-consent input').check()
+}
+
+async function openExport({ researchConsent = true } = {}) {
   const fixture = await harness.openWorkspace(workspace)
+  if (researchConsent) await authorizeResearch(fixture.page)
   await fixture.page.getByRole('link', { name: 'Export', exact: true }).click()
   await fixture.page.getByRole('heading', { name: 'Rückmeldungen für Studierende' }).waitFor()
   return fixture
@@ -72,9 +79,10 @@ test('WP7 shared navigation, research export, persisted template and approved pr
   const fixture = await openExport()
   const { page } = fixture
   try {
-    assert.match(await page.locator('.g11-export').innerText(), /10 Reflexionen · 2 freigegeben · 2 für Studierende exportierbar/)
+    assert.match(await page.locator('.g11-export').innerText(), /10 Reflexionen · 2 freigegeben · 2 inhaltlich geeignet · 0 aktuell exportierbar/)
     assert.equal(await page.getByRole('button', { name: 'PDF erstellen R008' }).count(), 0)
     await page.locator('.g11-export-consent input').check()
+    assert.match(await page.locator('.g11-export').innerText(), /2 aktuell exportierbar/)
     await page.getByRole('button', { name: 'Vorschau R007' }).click()
     const preview = page.getByRole('article', { name: 'Vorschau des Briefinhalts' })
     await preview.waitFor()
@@ -132,6 +140,8 @@ test('WP7 generates actual individual and ZIP downloads and revokes disclosure o
   const { page } = fixture
   try {
     await page.locator('.g11-export-consent input').check()
+    await page.getByRole('button', { name: 'Vorschau R007' }).click()
+    await page.getByRole('heading', { name: 'Vorschau R007' }).waitFor()
     await page.getByRole('button', { name: 'PDF erstellen R007' }).click()
     await page.getByRole('button', { name: 'PDF herunterladen' }).waitFor({ timeout: 30000 })
     const [single] = await Promise.all([
@@ -166,8 +176,10 @@ test('WP7 generates actual individual and ZIP downloads and revokes disclosure o
     await page.getByRole('button', { name: 'ZIP herunterladen' }).waitFor()
     await page.locator('.g11-export-consent input').uncheck()
     assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
+    assert.equal(await page.getByRole('heading', { name: 'Vorschau R007' }).count(), 0)
     await page.locator('.g11-export-consent input').check()
     assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
+    assert.equal(await page.getByRole('heading', { name: 'Vorschau R007' }).count(), 0)
     assert.match(await page.locator('.g11-export').innerText(), /Ergebnisse verworfen/)
   } finally { await fixture.close() }
 })
@@ -190,6 +202,7 @@ test('WP7 navigation, consent and preview controls support keyboard activation',
   const fixture = await harness.openWorkspace(workspace)
   const { page } = fixture
   try {
+    await authorizeResearch(page)
     const exportLink = page.getByRole('link', { name: 'Export', exact: true })
     await exportLink.focus()
     await page.keyboard.press('Enter')
@@ -268,6 +281,9 @@ test('WP7 workspace replacement discards previously generated archive and previe
   const { page } = fixture
   try {
     await page.locator('.g11-export-consent input').check()
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    await page.locator('.g11-generation .g11-consent input').check()
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
     await page.getByRole('button', { name: 'Vorschau R007' }).click()
     await page.getByRole('heading', { name: 'Vorschau R007' }).waitFor()
     await page.getByRole('button', { name: 'Alle Freigaben als ZIP erstellen' }).click()
@@ -281,6 +297,27 @@ test('WP7 workspace replacement discards previously generated archive and previe
     assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
     assert.equal(await page.getByRole('heading', { name: 'Vorschau R007' }).count(), 0)
     assert.match(await page.locator('.g11-export').innerText(), /Ergebnisse verworfen/)
+    assert.equal(await page.locator('.g11-research-consent input').isChecked(), false)
+    assert.equal(await page.locator('.g11-export-consent input').isChecked(), false)
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    assert.equal(await page.locator('.g11-generation .g11-consent input').isChecked(), false)
+    await page.locator('.g11-research-consent input').check()
+    await page.locator('.g11-generation .g11-consent input').check()
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    await page.locator('.g11-export-consent input').check()
+    const newLecturer = 'wp7-synthetic-replacement'
+    const changedLecturer = {
+      ...replacement, lecturer_id: newLecturer,
+      sessions: replacement.sessions.map(item => ({ ...item, lecturer_id: newLecturer })),
+    }
+    await page.locator('input[type=file]').nth(1).setInputFiles({
+      name: 'synthetic-new-lecturer.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(changedLecturer)),
+    })
+    await page.getByText(newLecturer, { exact: true }).waitFor()
+    assert.equal(await page.locator('.g11-research-consent input').isChecked(), false)
+    assert.equal(await page.locator('.g11-export-consent input').isChecked(), false)
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    assert.equal(await page.locator('.g11-generation .g11-consent input').isChecked(), false)
   } finally { await fixture.close() }
 })
 
@@ -370,6 +407,7 @@ test('WP7 rejects oversized selection without truncation and supports read-only 
   let readonly
   try {
     const { page } = fixture
+    await authorizeResearch(page, 'R001')
     await page.getByRole('link', { name: 'Export', exact: true }).click()
     await page.locator('.g11-export-consent input').check()
     assert.equal(await page.getByRole('button', { name: 'Alle Freigaben als ZIP erstellen' }).isDisabled(), true)
@@ -384,6 +422,7 @@ test('WP7 rejects oversized selection without truncation and supports read-only 
     await readonly.page.setViewportSize({ width: 375, height: 812 })
     await readonly.page.getByRole('link', { name: 'Export', exact: true }).click()
     await readonly.page.locator('.g11-export').getByText(/Der Arbeitsbereich ist schreibgeschützt/).waitFor()
+    assert.match(await readonly.page.locator('.g11-export').innerText(), /11 inhaltlich geeignet · 0 aktuell exportierbar/)
     assert.equal(await readonly.page.getByRole('button', { name: 'PDF erstellen R001' }).isDisabled(), true)
     assert.equal(await readonly.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     await evidence('readonly-mobile.png', await readonly.page.screenshot({ fullPage: true }))
@@ -391,4 +430,223 @@ test('WP7 rejects oversized selection without truncation and supports read-only 
     if (readonly) await readonly.page.close()
     await fixture.close()
   }
+})
+
+test('RC01 local export consent does not grant research or external processing consent', async () => {
+  const fixture = await openExport({ researchConsent: false })
+  const { page } = fixture
+  try {
+    assert.match(await page.locator('.g11-export').innerText(), /2 inhaltlich geeignet/)
+    assert.match(await page.locator('.g11-export').innerText(), /0 aktuell exportierbar/)
+    await page.locator('.g11-export-consent input').check()
+    assert.equal(await page.getByRole('button', { name: 'PDF erstellen R007' }).isDisabled(), true)
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    await page.getByRole('button', { name: 'Reflexion R010 öffnen' }).click()
+    assert.equal(await page.locator('.g11-generation .g11-consent input').isChecked(), false)
+    await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
+    assert.equal(await page.locator('.g11-generation .g11-consent input').isChecked(), false)
+    assert.equal(await page.getByRole('button', { name: 'Fehlende Variante erneut anfragen' }).count(), 0)
+    await page.locator('.g11-research-consent input').check()
+    assert.equal(await page.locator('.g11-generation .g11-consent input').isChecked(), false)
+    await page.locator('.g11-generation .g11-consent input').check()
+    await page.getByRole('button', { name: 'Fehlende Variante erneut anfragen' }).waitFor()
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    assert.equal(await page.getByRole('button', { name: 'PDF erstellen R007' }).isEnabled(), true)
+  } finally { await fixture.close() }
+})
+
+test('RC01 blocked navigation retains an emergency route with the exact failed candidate', async () => {
+  const fixture = await openExport()
+  const { page } = fixture
+  try {
+    await page.locator('.g11-export-consent input').check()
+    await page.getByRole('button', { name: 'Vorschau R007' }).click()
+    await page.getByRole('heading', { name: 'Vorschau R007' }).waitFor()
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    await clickReviews(page, 'R005')
+    await enterReviewWorkbench(page)
+    await page.evaluate(() => { window.__wp7Fault = 'checkpoint' })
+    await page.getByLabel('Stärken 1').fill('Synthetische Wiederherstellung RC01.')
+    await page.getByLabel('Stärken 1').blur()
+    await page.getByRole('button', { name: 'Exakte nicht gespeicherte Änderung wiederherstellen' }).waitFor()
+    const candidate = await page.evaluate(() => window.__wp7FailedCandidate)
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    await page.getByText(/Eine exakte Änderung wartet auf Wiederherstellung/).first().waitFor()
+    assert.equal(await page.getByRole('heading', { name: 'Rückmeldungen für Studierende' }).isVisible(), false)
+    assert.equal(await page.getByRole('heading', { name: 'Vorschau R007' }).isVisible(), false)
+    await evidence('rc01-recovery.png', await page.screenshot({ fullPage: true }))
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('button', { name: 'Notexport zur Wiederherstellung' }).click(),
+    ])
+    const recoveryBytes = await bytes(download)
+    await evidence('recovery.json', recoveryBytes)
+    const exported = domain.parseWorkspaceExport(JSON.parse(recoveryBytes.toString()))
+    assert.deepEqual(exported.sessions.find(item => item.session_id === candidate.session_id), candidate)
+    assert.notDeepEqual(await readDurableSession(page, candidate.session_id), candidate)
+    const writesBefore = await page.evaluate(() => window.__wp7CommittedSessionWrites)
+    await page.getByRole('button', { name: 'Exakte nicht gespeicherte Änderung wiederherstellen' }).click()
+    await page.waitForFunction(count => window.__wp7CommittedSessionWrites > count, writesBefore)
+    assert.deepEqual(await readDurableSession(page, candidate.session_id), candidate)
+  } finally { await fixture.close() }
+})
+
+test('AC-01 review authorization does not grant external processing', async () => {
+  const fixture = await harness.openWorkspace(workspace)
+  const { page } = fixture
+  try {
+    await clickReviews(page, 'R005')
+    await enterReviewWorkbench(page)
+    const reviewConsent = page.locator('.g11-research-consent input')
+    await reviewConsent.uncheck()
+    await reviewConsent.check()
+    await page.getByLabel('Stärken 1').waitFor()
+    await page.getByRole('button', { name: 'Zur Generierung', exact: true }).click()
+    await page.locator('.g11-generation .g11-consent input').waitFor()
+    assert.equal(await page.locator('.g11-generation .g11-consent input').isChecked(), false)
+    await page.getByRole('button', { name: 'Reflexion R010 öffnen' }).click()
+    await page.locator('.g11-selected-reflection').getByRole('heading', { name: 'R010' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Fehlende Variante erneut anfragen' }).count(), 0)
+    await page.locator('.g11-generation .g11-consent input').check()
+    await page.getByRole('button', { name: 'Fehlende Variante erneut anfragen' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Fehlende Variante erneut anfragen' }).isEnabled(), true)
+  } finally { await fixture.close() }
+})
+
+test('AC-01 predicates cover all authorization combinations', () => {
+  for (const research of [false, true]) for (const external of [false, true]) for (const student of [false, true]) {
+    const authorizations = { research, external, student }
+    assert.equal(canReviewResearch(authorizations), research)
+    assert.equal(canProcessExternally(authorizations), research && external)
+    assert.equal(canDiscloseToStudents(authorizations), research && student)
+  }
+})
+
+test('AC-01 external withdrawal preserves local artifacts; research withdrawal revokes them', async () => {
+  const fixture = await openExport()
+  const { page } = fixture
+  try {
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    await page.locator('.g11-generation .g11-consent input').check()
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    await page.locator('.g11-export-consent input').check()
+    await page.getByRole('button', { name: 'Vorschau R007' }).click()
+    await page.getByRole('heading', { name: 'Vorschau R007' }).waitFor()
+    await page.getByRole('button', { name: 'Alle Freigaben als ZIP erstellen' }).click()
+    await page.getByRole('button', { name: 'ZIP herunterladen' }).waitFor({ timeout: 30000 })
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    await page.locator('.g11-generation .g11-consent input').uncheck()
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    assert.equal(await page.getByRole('heading', { name: 'Vorschau R007' }).isVisible(), true)
+    assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).isVisible(), true)
+    await evidence('ac01-independent-export.png', await page.screenshot({ fullPage: true }))
+    await page.locator('.g11-research-consent input').uncheck()
+    assert.equal(await page.getByRole('heading', { name: 'Vorschau R007' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
+    await page.locator('.g11-research-consent input').check()
+    assert.equal(await page.getByRole('heading', { name: 'Vorschau R007' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
+    assert.match(await page.locator('.g11-export').innerText(), /Ergebnisse verworfen/)
+  } finally { await fixture.close() }
+})
+
+test('AC-01 authorization withdrawal discards partial batch and retry', async () => {
+  const fixture = await openExport()
+  const { page } = fixture
+  try {
+    await page.locator('.g11-export-consent input').check()
+    await page.evaluate(() => {
+      const original = Blob.prototype.slice
+      window.__failNextPdf = true
+      Blob.prototype.slice = function (start, end, type) {
+        if (window.__failNextPdf && this.type === 'application/pdf' && start === 0 && end === 5) {
+          window.__failNextPdf = false
+          throw new Error('synthetic failure')
+        }
+        return original.call(this, start, end, type)
+      }
+    })
+    await page.getByRole('button', { name: 'Alle Freigaben als ZIP erstellen' }).click()
+    await page.getByText('Exportstatus: Teilweise erfolgreich', { exact: true }).waitFor({ timeout: 30000 })
+    assert.equal(await page.getByRole('button', { name: 'Fehlgeschlagene Dateien / ZIP wiederholen' }).isVisible(), true)
+    await page.locator('.g11-research-consent input').uncheck()
+    assert.equal(await page.getByRole('button', { name: 'Fehlgeschlagene Dateien / ZIP wiederholen' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
+    await page.locator('.g11-research-consent input').check()
+    assert.equal(await page.getByRole('button', { name: 'Fehlgeschlagene Dateien / ZIP wiederholen' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
+    await page.evaluate(() => { window.__failNextPdf = true })
+    await page.getByRole('button', { name: 'Alle Freigaben als ZIP erstellen' }).click()
+    await page.getByText('Exportstatus: Teilweise erfolgreich', { exact: true }).waitFor({ timeout: 30000 })
+    await page.locator('.g11-export-consent input').uncheck()
+    assert.equal(await page.getByRole('button', { name: 'Fehlgeschlagene Dateien / ZIP wiederholen' }).count(), 0)
+    await page.locator('.g11-export-consent input').check()
+    assert.equal(await page.getByRole('button', { name: 'Fehlgeschlagene Dateien / ZIP wiederholen' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'ZIP herunterladen' }).count(), 0)
+  } finally { await fixture.close() }
+})
+
+test('AC-01 application restart clears all authorizations', async () => {
+  const fixture = await openExport()
+  const { page } = fixture
+  try {
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    await page.locator('.g11-generation .g11-consent input').check()
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    await page.locator('.g11-export-consent input').check()
+    await page.reload()
+    await page.locator('.g11-research-consent input').waitFor()
+    assert.equal(await page.locator('.g11-research-consent input').isChecked(), false)
+    await page.getByRole('link', { name: 'Export', exact: true }).click()
+    assert.equal(await page.locator('.g11-export-consent input').isChecked(), false)
+    await page.getByRole('link', { name: 'Analyse', exact: true }).click()
+    await page.getByRole('button', { name: 'Reflexion R010 öffnen' }).click()
+    assert.equal(await page.locator('.g11-generation .g11-consent input').isChecked(), false)
+  } finally { await fixture.close() }
+})
+
+test('AC-01 external analytics and feedback dispatch require both authorizations', async () => {
+  const base = workspace.sessions[0]
+  const prepared = domain.createResearchSession(
+    domain.brandId(workspace.lecturer_id), domain.brandUUID(base.bundle_id),
+    { reflection_id: domain.brandUUID(randomUUID()), reflection_label: 'R011', prepared_text: 'Synthetische Reflexion für die Analyse.' },
+    randomUUID(), now, 10,
+  )
+  const fixture = await harness.openWorkspace({ ...workspace, sessions: [...workspace.sessions, prepared] })
+  const { page } = fixture
+  const requests = []
+  try {
+    await page.route('**/api/**', async route => {
+      requests.push(new URL(route.request().url()).pathname)
+      await route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'invalid_request' }) })
+    })
+    await page.getByRole('button', { name: 'Reflexion R011 öffnen' }).click()
+    const external = page.locator('.g11-generation .g11-consent input')
+    const research = page.locator('.g11-research-consent input')
+    const analytics = page.getByRole('button', { name: 'Analyse für diese Reflexion starten' })
+    assert.equal(await research.isChecked(), false)
+    assert.equal(await external.isChecked(), false)
+    await external.check()
+    assert.equal(await analytics.isDisabled(), true)
+    assert.deepEqual(requests, [])
+    await research.check()
+    await analytics.waitFor({ state: 'visible' })
+    await page.waitForFunction(() => !document.querySelector('.g11-generation-actions button:nth-child(2)')?.disabled)
+    await analytics.click()
+    await page.waitForFunction(() => document.body.innerText.includes('Fehlgeschlagene Analyse ausdrücklich erneut versuchen'))
+    assert.deepEqual(requests, ['/api/g1.1/analytics'])
+    await external.uncheck()
+    assert.equal(await page.getByRole('button', { name: 'Fehlgeschlagene Analyse ausdrücklich erneut versuchen' }).isDisabled(), true)
+    await page.getByRole('button', { name: 'Reflexion R010 öffnen' }).click()
+    await page.locator('.g11-selected-reflection').getByRole('heading', { name: 'R010' }).waitFor()
+    await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
+    assert.equal(await page.getByRole('button', { name: 'Fehlende Variante erneut anfragen' }).count(), 0)
+    await external.check()
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/api/v2/feedback')),
+      page.getByRole('button', { name: 'Fehlende Variante erneut anfragen' }).click(),
+    ])
+    assert.deepEqual(requests, ['/api/g1.1/analytics', '/api/v2/feedback'])
+    await external.uncheck()
+    assert.deepEqual(requests, ['/api/g1.1/analytics', '/api/v2/feedback'])
+  } finally { await fixture.close() }
 })

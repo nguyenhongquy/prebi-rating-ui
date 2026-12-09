@@ -311,7 +311,7 @@ async function openParent(sessions) {
   }, sessions)
   await page.goto(`${origin}/?workflow=g1.1`)
   await page.getByRole('button', { name: 'Rückmeldungen', exact: true }).click()
-  await page.getByText('Ich stimme der Verwendung der ausgewählten Reflexion und Rückmeldungen', { exact: false }).click()
+  await page.locator('.g11-research-consent input').check()
   await page.getByLabel('Stärken 1').waitFor()
   return {
     page,

@@ -5,6 +5,7 @@ import type { G11Workspace, ResearchSession } from './g11Workspace'
 import { canonicalJson } from './ratingValidation'
 import { createStudentLetterPresentation, type StudentLetterPresentation } from './studentLetterPresentation'
 import { StudentPdfBatchExportController, type StudentPdfProgress } from './studentPdfBatchExport'
+import { canDiscloseToStudents } from './workspaceAuthorizations'
 import { renderStudentFeedbackPdf } from './studentLetterPdfRenderer'
 import {
   createStudentPdfExportSnapshot, deriveStudentPdfFilenames, isStudentPdfSnapshotContextCurrent,
@@ -41,7 +42,7 @@ function StudentPreview({ presentation }: { presentation: StudentLetterPresentat
   </article>
 }
 
-export default function G11Export({ workspace, context, sessions, persistedSessions, configuration, writable, consent, busy, changedSinceExport, latestExport, saveState, onConsent, onResearchExport, onEmergencyExport, onSaveConfiguration, getDisclosureEpoch }: {
+export default function G11Export({ workspace, context, sessions, persistedSessions, configuration, writable, consent, researchConsent, busy, changedSinceExport, latestExport, saveState, onConsent, onResearchExport, onEmergencyExport, onSaveConfiguration, getDisclosureEpoch }: {
   workspace: G11Workspace
   context: StudentPdfSnapshotContext
   sessions: ResearchSession[]
@@ -49,6 +50,7 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
   configuration: FeedbackLetterConfiguration
   writable: boolean
   consent: boolean
+  researchConsent: boolean
   busy: boolean
   changedSinceExport: boolean
   latestExport: string
@@ -89,7 +91,7 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
       revokeUrls()
       if (progress.phase !== 'invalidated') setProgress(next)
     }
-  }, [workspace, context, preview, sessions, writable, consent, busy, progress.phase])
+  }, [workspace, context, preview, sessions, writable, consent, researchConsent, busy, progress.phase])
 
   const identityResult = useMemo(() => {
     try {
@@ -108,7 +110,15 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
   const approvedCount = sessions.filter(item => item.stage === 'approved').length
   const eligibleIds = new Set(eligible.map(item => item.session_id))
   const selection = selected.filter(id => eligibleIds.has(id))
-  const blocked = !writable || !consent || busy || working || workspace.generationActive || context.hasPendingRecovery() || Boolean(identityResult.error)
+  const persistenceReady = workspace.workspacePersistenceState(sessions.map(item => item.session_id)) === 'saved'
+    && sessions.length === persistedSessions.length
+    && sessions.every(item => {
+      const saved = persistedSessions.find(candidate => candidate.session_id === item.session_id)
+      return saved && canonicalJson(saved) === canonicalJson(item)
+    })
+  const blocked = !writable || !canDiscloseToStudents({ research: researchConsent, student: consent })
+    || !persistenceReady || busy || working
+    || workspace.generationActive || context.hasPendingRecovery() || Boolean(identityResult.error)
 
   async function snapshot(mode: StudentPdfExportMode, ids: ResearchSession['session_id'][]) {
     return createStudentPdfExportSnapshot(workspace, context, mode, ids)
@@ -181,7 +191,7 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
   return <div className="g11-export">
     <section aria-labelledby="g11-research-export-heading">
       <h2 id="g11-research-export-heading">Forschungsdaten</h2>
-      <p>{sessions.length} Reflexionen · {approvedCount} freigegeben · {eligible.length} für Studierende exportierbar</p>
+      <p>{sessions.length} Reflexionen · {approvedCount} freigegeben · {eligible.length} inhaltlich geeignet · {blocked ? 0 : eligible.length} aktuell exportierbar</p>
       <p role="status">{saveState} · {changedSinceExport ? 'Export des aktuellen Stands empfohlen' : 'Export des aktuellen Stands initiiert'} · Letzter Export: {latestExport}.</p>
       <p>Speichern Sie die JSON-Datei als Sicherung. Ein Download bestätigt keine sichere externe Aufbewahrung. Die Wiederherstellung finden Sie unter „Arbeitsbereich verwalten“.</p>
       <button type="button" disabled={!writable || busy} onClick={onResearchExport}>Arbeitsstand exportieren</button>
@@ -192,7 +202,10 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
       <p>PDFs und ZIPs entstehen vorübergehend lokal im Browser. Ordnen Sie die angezeigten Dateikennungen manuell Ihrer M5-Zuordnung zu und verteilen Sie die Dateien selbst sicher. Keine Namen oder Zuordnungsdateien werden erzeugt.</p>
       {!writable && <p role="status">Der Arbeitsbereich ist schreibgeschützt. Aktivieren Sie die Bearbeitung für den Export.</p>}
       {context.hasPendingRecovery() && <p role="status">Ein ausstehender Arbeitsstand muss zuerst wiederhergestellt werden.</p>}
-      {!consent && <p>Für die Vorschau und den PDF-Export ist Ihre Zustimmung erforderlich.</p>}
+      {!persistenceReady && <p role="status">Der gesamte Arbeitsstand muss vor dem PDF-Export dauerhaft gespeichert sein.</p>}
+      {(busy || working || workspace.generationActive) && <p role="status">Ein anderer Vorgang läuft; der PDF-Export ist vorübergehend gesperrt.</p>}
+      {!researchConsent && <p>Bestätigen Sie zuerst die Forschungsvoraussetzungen für diesen Arbeitsbereich.</p>}
+      {!consent && <p>Für die lokale Vorschau und den PDF-Export ist eine gesonderte Zustimmung erforderlich.</p>}
       <label className="g11-export-consent"><input type="checkbox" checked={consent} onChange={event => {
         onConsent(event.target.checked)
         if (!event.target.checked) {
@@ -201,7 +214,7 @@ export default function G11Export({ workspace, context, sessions, persistedSessi
           setProgress(controller.current.getProgress())
         }
       }} />
-        Ich stimme der Verwendung der freigegebenen Reflexionen und Rückmeldungen in dieser Anwendungssitzung zu.</label>
+        Ich stimme der lokalen Erstellung und Vorschau der freigegebenen Rückmeldungen in dieser Anwendungssitzung zu. Dies erlaubt keine externe Verarbeitung.</label>
       <FeedbackLetterEditor configuration={configuration} disabled={!writable || busy || working} onSave={onSaveConfiguration} />
       {identityResult.error && <p role="alert">{identityResult.error}</p>}
       {!eligible.length && <p>Keine dauerhaft gespeicherten, exportierbaren Freigaben vorhanden.</p>}

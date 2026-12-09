@@ -145,15 +145,8 @@ export async function clickReviews(page, label, { acceptConsent = true } = {}) {
   await page.locator('.g11-selected-reflection').getByRole('heading', { name: label }).waitFor()
   const task = page.getByRole('button', { name: 'Rückmeldungen', exact: true })
   if (await task.getAttribute('aria-pressed') !== 'true') await task.click()
-  let consent
-  const workbench = page.locator('.feedback-review-workbench')
-  if (await workbench.count()) consent = page.locator('.g11-consent input[type=checkbox]')
-  else {
-    await page.locator('.g11-generation').waitFor()
-    consent = page.locator('.g11-generation input[type=checkbox]')
-  }
-  await consent.first().waitFor()
-  consent = consent.first()
+  const consent = page.locator('.g11-research-consent input[type=checkbox]')
+  await consent.waitFor()
   if (acceptConsent && !await consent.isChecked()) await consent.check()
 }
 

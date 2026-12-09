@@ -32,6 +32,7 @@ import FeedbackReviewWorkbench from './FeedbackReviewWorkbench'
 import FeedbackLetterEditor from './FeedbackLetterEditor'
 import G11Export from './G11Export'
 import type { FeedbackLetterConfiguration } from './feedbackLetterConfiguration'
+import { canDiscloseToStudents, canProcessExternally, canReviewResearch } from './workspaceAuthorizations'
 import './G11Workbench.css'
 
 type DraftDestination =
@@ -105,6 +106,16 @@ export default function G11Workbench() {
   })
   const [consent, setConsent] = useState(false)
   const consentRef = useRef(false)
+  const [externalConsent, setExternalConsent] = useState(false)
+  const externalConsentRef = useRef(false)
+  const [exportConsent, setExportConsent] = useState(false)
+  const exportConsentRef = useRef(false)
+  const authorizations = () => ({
+    research: consentRef.current, external: externalConsentRef.current, student: exportConsentRef.current,
+  })
+  const currentAuthorizations = { research: consent, external: externalConsent, student: exportConsent }
+  const externalAllowed = canProcessExternally(currentAuthorizations)
+  const reviewAllowed = canReviewResearch(currentAuthorizations)
   const disclosureEpoch = useRef(0)
   const preparationComplete = useRef(new URLSearchParams(window.location.search).get('preparationComplete') === '1')
   const [batchSelection, setBatchSelection] = useState<ResearchSession['session_id'][]>([])
@@ -136,11 +147,11 @@ export default function G11Workbench() {
   const feedbackReviewWorkflow = useRef(createFeedbackReviewWorkflow(workspace.current, {
     currentSessionId: () => selectedId.current,
     currentLecturerId: () => metadataRef.current?.lecturer_id ?? null,
-    hasResearchConsent: () => consentRef.current,
+    hasResearchConsent: () => canReviewResearch(authorizations()),
     flushPendingAutosave: () => autosaver.current.flush(),
   }))
   const coordinator = useRef(new AnalyticsGenerationCoordinator(workspace.current, {
-    hasConsent: () => consentRef.current,
+    hasConsent: () => canProcessExternally(authorizations()),
     onChange: setGenerationProgress,
   }))
   const [feedbackProgress, setFeedbackProgress] = useState<FeedbackGenerationProgress>({
@@ -156,7 +167,7 @@ export default function G11Workbench() {
     message: '',
   })
   const feedbackCoordinator = useRef(new PairedFeedbackGenerationCoordinator(workspace.current, {
-    hasConsent: () => consentRef.current,
+    hasConsent: () => canProcessExternally(authorizations()),
     onChange: setFeedbackProgress,
   }))
   const feedbackRemainingTasks = feedbackCoordinator.current.remainingTasks
@@ -207,6 +218,7 @@ export default function G11Workbench() {
   async function refresh(selected?: string | null) {
     const snapshot = await refreshCoordinator.current.refresh(selected)
     if (!snapshot) return
+    if (metadataRef.current && snapshot.metadata?.lecturer_id !== metadataRef.current.lecturer_id) resetAuthorizations()
     if (!snapshot.metadata) {
       setMetadata(undefined)
       setSessions([])
@@ -252,7 +264,7 @@ export default function G11Workbench() {
       if (active) setSelectedEligibility(value)
     })
     return () => { active = false }
-  }, [session?.session_id, session?.revision, session?.stage, consent, writable, saveState, persistenceBySession])
+  }, [session?.session_id, session?.revision, session?.stage, consent, externalConsent, writable, saveState, persistenceBySession])
 
   useEffect(() => {
     let active = true
@@ -268,7 +280,7 @@ export default function G11Workbench() {
         if (active) setError(message(caught))
       })
     return () => { active = false }
-  }, [metadata?.lecturer_id, sessions, consent, writable, persistenceBySession])
+  }, [metadata?.lecturer_id, sessions, consent, externalConsent, writable, persistenceBySession])
 
   useEffect(() => {
     let active = true
@@ -287,7 +299,7 @@ export default function G11Workbench() {
         if (active) setError('Die Feedbackberechtigung konnte nicht sicher geprüft werden. Prüfen Sie den Speicherstatus und laden Sie den Arbeitsbereich erneut.')
       })
     return () => { active = false }
-  }, [metadata?.lecturer_id, sessions, consent, writable, persistenceBySession])
+  }, [metadata?.lecturer_id, sessions, consent, externalConsent, writable, persistenceBySession])
 
   useEffect(() => {
     setReviewView(session?.analytics?.reviewed ? 'working' : 'original')
@@ -785,6 +797,23 @@ export default function G11Workbench() {
     setConsent(value)
   }
 
+  function changeExportConsent(value: boolean) {
+    if (!value && exportConsentRef.current) disclosureEpoch.current++
+    exportConsentRef.current = value
+    setExportConsent(value)
+  }
+
+  function changeExternalConsent(value: boolean) {
+    externalConsentRef.current = value
+    setExternalConsent(value)
+  }
+
+  function resetAuthorizations() {
+    changeConsent(false)
+    changeExternalConsent(false)
+    changeExportConsent(false)
+  }
+
   function toggleBatchSelection(sessionId: ResearchSession['session_id']) {
     setBatchSelection(current => current.includes(sessionId)
       ? current.filter(id => id !== sessionId)
@@ -1022,6 +1051,7 @@ export default function G11Workbench() {
         refreshCoordinator.current.invalidate()
         outcome = await workspace.current.restore(imported, true)
       }
+      if (outcome === 'restored') resetAuthorizations()
       const recovered = await workspace.current.recover()
       refreshCoordinator.current.clearIntendedSelection()
       await refresh()
@@ -1205,8 +1235,8 @@ export default function G11Workbench() {
                   ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
                   : !writable
                     ? 'Der Arbeitsbereich ist schreibgeschützt.'
-                    : !consent
-                      ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+                    : !externalAllowed
+                      ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
                       : selectedEligibility?.eligible
                         ? 'Analyse kann gestartet werden.'
                         : selectedEligibility?.reason ?? 'Startberechtigung wird geprüft.'
@@ -1226,15 +1256,15 @@ export default function G11Workbench() {
                 ? 'Schließen Sie zuerst die geöffnete Abschlussentscheidung ab oder brechen Sie sie ab.'
                 : !writable
                   ? 'Der Arbeitsbereich ist schreibgeschützt.'
-                  : !consent
-                    ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+                  : !externalAllowed
+                    ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
                     : selectedFeedbackEligibility?.eligible
                         ? 'Die fehlenden Rückmeldungen können angefragt werden.'
                         : selectedFeedbackEligibility?.reason ?? 'Startberechtigung wird geprüft.'
   const batchActionReason = !writable
     ? 'Der Arbeitsbereich ist schreibgeschützt.'
-    : !consent
-      ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+    : !externalAllowed
+      ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
       : !batchSelection.length
         ? 'Wählen Sie mindestens eine analysierbare Reflexion aus.'
         : !batchSelection.some(id => eligibleBatchIds.includes(id))
@@ -1248,8 +1278,8 @@ export default function G11Workbench() {
                   : ''
   const feedbackBatchActionReason = !writable
     ? 'Der Arbeitsbereich ist schreibgeschützt.'
-    : !consent
-      ? 'Erteilen Sie vor dem Start ausdrücklich Ihre Zustimmung zur externen Verarbeitung.'
+    : !externalAllowed
+      ? 'Bestätigen Sie die Forschungsvoraussetzungen und die externe Verarbeitung.'
       : !feedbackBatchSelection.length
         ? 'Wählen Sie mindestens eine generierungsfähige Reflexion aus.'
         : !feedbackBatchSelection.some(id => eligibleFeedbackIds.includes(id))
@@ -1297,12 +1327,23 @@ export default function G11Workbench() {
         <p>{error || 'Der Arbeitsbereich ist schreibgeschützt. Nur ein Fenster kann gleichzeitig bearbeiten.'}</p>
         <button onClick={() => void takeLock()}>Bearbeitung aktivieren</button>
       </section>}
+      {metadata && (workspaceSaveState !== 'saved' || feedbackReviewWorkflow.current.hasPendingRecovery) && <section className="g11-warning" role="status">
+        <p>Ein Arbeitsstand ist nicht dauerhaft gespeichert oder wartet auf Wiederherstellung. Der Notexport erhält den letzten wiederherstellbaren Stand; nicht gespeicherte Eingaben bleiben in der Prüfung.</p>
+        <button type="button" disabled={busy} onClick={() => requestDestination({ kind: 'emergency-export' })}>Notexport zur Wiederherstellung</button>
+      </section>}
       {metadata === undefined && <section>
         <h2>Arbeitsbereich einrichten</h2>
         <label>Arbeitsbereichscode <input value={lecturerId} onChange={event => setLecturerId(event.target.value)} disabled={!writable} /></label>
         <button disabled={!writable || !lecturerId.trim()} onClick={() => void initialize()}>Arbeitsbereich initialisieren</button>
       </section>}
       {metadata && <>
+        <section aria-label="Forschungsvoraussetzungen">
+          <label className="g11-consent g11-research-consent">
+            <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} />
+            Ich bestätige für diese Anwendungssitzung, dass die Forschungsvoraussetzungen für die Verwendung dieser Daten erfüllt sind.
+          </label>
+          <p>Diese Bestätigung ersetzt weder die Einwilligung der Teilnehmenden noch die institutionelle Genehmigung.</p>
+        </section>
         <details className="g11-management">
           <summary>Arbeitsbereich verwalten</summary>
           <div className="g11-management-content">
@@ -1326,13 +1367,13 @@ export default function G11Workbench() {
         <div hidden={workspaceSection !== 'export'}>
           <G11Export workspace={workspace.current} context={{
             currentLecturerId: () => metadataRef.current?.lecturer_id ?? null,
-            hasResearchConsent: () => consentRef.current,
+            hasResearchConsent: () => canDiscloseToStudents(authorizations()),
             hasPendingRecovery: () => feedbackReviewWorkflow.current.hasPendingRecovery,
             flushPendingAutosave: () => autosaver.current.flush(),
           }} sessions={appliedSessions} persistedSessions={persistedSessions} configuration={metadata.letter_configuration}
-          writable={writable} consent={consent} busy={busy || Boolean(pendingFinalization)}
+          writable={writable} consent={exportConsent} researchConsent={consent} busy={busy || Boolean(pendingFinalization)}
           changedSinceExport={changedSinceExport} latestExport={latestExport} saveState={stateLabels[workspaceSaveState]}
-          onConsent={changeConsent} onResearchExport={() => requestDestination({ kind: 'export' })}
+          onConsent={changeExportConsent} onResearchExport={() => requestDestination({ kind: 'export' })}
           onEmergencyExport={() => requestDestination({ kind: 'emergency-export' })} onSaveConfiguration={saveLetterConfiguration}
           getDisclosureEpoch={() => disclosureEpoch.current} />
         </div>
@@ -1503,8 +1544,8 @@ export default function G11Workbench() {
                   <h2 id="g11-generation-title">Analyse starten</h2>
                   <p>Für die Analyse werden Reflexionskennung und vorbereiteter Text übertragen. Anfragen werden einzeln und nacheinander verarbeitet; nach einem Neustart erfolgt keine automatische Wiederholung.</p>
                   <label className="g11-consent">
-                    <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
-                    Ich stimme der externen Verarbeitung der ausgewählten Reflexionen durch den Analysedienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+                    <input type="checkbox" checked={externalConsent} onChange={event => changeExternalConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
+                    Ich stimme der externen Verarbeitung der ausgewählten Reflexionen und ihrer bestätigten Analysen durch den Analyse- und Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
                   </label>
                   <p className="g11-selected-status">
                     Status: <strong>{selectedSessionSummary
@@ -1515,7 +1556,7 @@ export default function G11Workbench() {
                   <div className="g11-generation-actions">
                     <button
                       type="button"
-                      disabled={!writable || !consent || !batchSelection.length || !batchSelection.some(id => eligibleBatchIds.includes(id)) || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      disabled={!writable || !externalAllowed || !batchSelection.length || !batchSelection.some(id => eligibleBatchIds.includes(id)) || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
                       onClick={() => void startBatchGeneration()}
                     >
                       Ausgewählte Reflexionen nacheinander analysieren ({batchSelection.length})
@@ -1523,7 +1564,7 @@ export default function G11Workbench() {
                     {selectedRequestState === 'idle' || selectedRequestState === 'failed' || selectedRequestState === 'interrupted'
                       ? <button
                         type="button"
-                        disabled={!writable || !consent || !selectedEligibility?.eligible || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                        disabled={!writable || !externalAllowed || !selectedEligibility?.eligible || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
                         onClick={() => void startIndividualGeneration(selectedRequestState === 'failed' || selectedRequestState === 'interrupted')}
                       >
                         {selectedRequestState === 'failed'
@@ -1568,7 +1609,7 @@ export default function G11Workbench() {
                     </p>
                     <p>{generationProgress.message}</p>
                     {generationProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => coordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
-                    {generationProgress.paused && workspace.current.generationActive && <button disabled={!writable || !consent || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
+                    {generationProgress.paused && workspace.current.generationActive && <button disabled={!writable || !externalAllowed || generationProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)} onClick={() => void resumeGeneration()}>Warteschlange ausdrücklich fortsetzen</button>}
                     {affectedGenerationSessions.length > 0 && <div className="g11-generation-attention">
                       <h3>Betroffene Reflexionen</h3>
                       <ul>{affectedGenerationSessions.map(item => <li key={item.session_id}>
@@ -1585,16 +1626,12 @@ export default function G11Workbench() {
                   </div>}
                 </section> : reviewWorkbenchOpen && session?.feedback?.format === 'paired_document_generation'
                   ? <>
-                    <label className="g11-consent">
-                      <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
-                      Ich stimme der Verwendung der ausgewählten Reflexion und Rückmeldungen für die verblindete Prüfung zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
-                    </label>
                     <FeedbackReviewWorkbench
                       key={session.session_id}
                       session={session}
                       workflow={feedbackReviewWorkflow.current}
                       writable={writable}
-                      consent={consent}
+                      consent={reviewAllowed}
                       onClose={() => setReviewWorkbenchOpen(false)}
                       onEmergencyExport={() => requestDestination({ kind: 'emergency-export' })}
                       onRegisterFlush={registerReviewFlush}
@@ -1605,8 +1642,8 @@ export default function G11Workbench() {
                   <p>Für jede Reflexion werden beide fehlenden Rückmeldungen nacheinander angefragt. Die erste berechtigte Anfrage sperrt die bestätigte Analyse dauerhaft; alle weiteren Anfragen verwenden exakt denselben gespeicherten Stand.</p>
                   <p>Ein vollständiges Paar ist nur dann für den nachgelagerten Rückmeldungsvergleich bereit, wenn beide vergleichbaren Originale dauerhaft gespeichert sind. Der nachgelagerte Review-Workbench öffnet sich erst nach ausdrücklichem Start.</p>
                   <label className="g11-consent">
-                    <input type="checkbox" checked={consent} onChange={event => changeConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
-                    Ich stimme der externen Verarbeitung der ausgewählten Reflexionen durch den Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
+                    <input type="checkbox" checked={externalConsent} onChange={event => changeExternalConsent(event.target.checked)} disabled={Boolean(pendingFinalization)} />
+                    Ich stimme der externen Verarbeitung der ausgewählten Reflexionen und ihrer bestätigten Analysen durch den Analyse- und Feedbackdienst zu. Diese Zustimmung gilt nur für diese Anwendungssitzung.
                   </label>
                   <p className="g11-selected-status">
                     Status: <strong>{selectedFeedbackPair?.status ?? 'Keine Reflexion ausgewählt.'}</strong>
@@ -1617,7 +1654,7 @@ export default function G11Workbench() {
                   <div className="g11-generation-actions">
                     <button
                       type="button"
-                      disabled={!writable || !consent || !feedbackBatchSelection.length || !feedbackBatchSelection.some(id => eligibleFeedbackIds.includes(id)) || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      disabled={!writable || !externalAllowed || !feedbackBatchSelection.length || !feedbackBatchSelection.some(id => eligibleFeedbackIds.includes(id)) || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
                       onClick={() => void startFeedbackBatch()}
                     >
                       Ausgewählte Reflexionen nacheinander bearbeiten ({feedbackBatchSelection.length})
@@ -1625,7 +1662,7 @@ export default function G11Workbench() {
                     {selectedFeedbackEligibility?.eligible && selectedFeedbackPair?.missingConditions.length
                       ? <button
                         type="button"
-                        disabled={!writable || !consent || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                        disabled={!writable || !externalAllowed || generationPreparing || workspace.current.generationActive || Boolean(correctionDraft) || Boolean(pendingFinalization)}
                         onClick={() => void startFeedbackIndividual()}
                       >
                         {selectedFeedbackPair.missingConditions.length === 2
@@ -1639,7 +1676,7 @@ export default function G11Workbench() {
                         && selectedFeedbackPair?.state === 'noncomparable'
                         ? <p role="status">Das vollständige, nicht vergleichbare Paar bleibt unverändert erhalten. Eine erneute Generierung oder ein Vergleich ist gesperrt.</p>
                         : selectedFeedbackPair?.ready
-                          ? <button type="button" disabled={!writable || !consent || workspace.current.generationActive || saveState !== 'saved'}
+                          ? <button type="button" disabled={!writable || !reviewAllowed || workspace.current.generationActive || saveState !== 'saved'}
                             onClick={() => setReviewWorkbenchOpen(true)}>Vergleich und Prüfung öffnen</button>
                           : null}
                     {saveState === 'failed' && <button type="button" disabled={!writable || busy} onClick={() => void retrySessionSave(session.session_id)}>Exakten Stand erneut speichern</button>}
@@ -1670,7 +1707,7 @@ export default function G11Workbench() {
                     <p>{feedbackProgress.message}</p>
                     {feedbackProgress.running && <button disabled={Boolean(pendingFinalization)} onClick={() => feedbackCoordinator.current.pause()}>Nach der aktiven Anfrage pausieren</button>}
                     {feedbackProgress.paused && workspace.current.generationActive && <button
-                      disabled={!writable || !consent || feedbackProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)}
+                      disabled={!writable || !externalAllowed || feedbackProgress.running || Boolean(correctionDraft) || Boolean(pendingFinalization)}
                       onClick={() => void resumeFeedbackGeneration()}
                     >Warteschlange fortsetzen</button>}
                     {feedbackProgress.selectedSessionIds.map(sessionId => {
