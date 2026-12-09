@@ -24,7 +24,9 @@ try {
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
   const authorizationCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/workspaceAuthorizations.ts', '--target', 'ES2022', '--module', 'CommonJS', '--strict', '--skipLibCheck', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (authorizationCompilation.status !== 0) throw new Error('Could not compile workspace authorizations for tests.')
-  const testFiles = process.argv.includes('--m9-wp7')
+  const testFiles = process.argv.includes('--m9-wp8')
+    ? ['tests/m9-wp8.browser.test.mjs']
+    : process.argv.includes('--m9-wp7')
     ? ['tests/m9-wp7.browser.test.mjs']
     : process.argv.includes('--wp7-export')
     ? ['tests/wp7/generateWorkspace.mjs']
