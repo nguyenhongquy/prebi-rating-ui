@@ -1,4 +1,5 @@
 import { listSessions, readSession, replaceSessions, writeSession, writeSessionsAtomically } from './localSessions'
+import { isDemoBuild } from './demoMode'
 import { canonicalJson } from './ratingValidation'
 import { defaultFeedbackLetterConfiguration, parseFeedbackLetterConfiguration, type FeedbackLetterConfiguration } from './feedbackLetterConfiguration'
 import { validateWorkspaceExportEligibility } from './workspaceExportEligibility'
@@ -22,7 +23,7 @@ import {
 export const G11_PREFIX = 'g1.1::'
 export const MAX_WORKSPACE_EXPORT_BYTES = 50_000_000
 const METADATA_KEY = `${G11_PREFIX}workspace`
-const LOCK_NAME = 'prebi:g1.1:workspace'
+const LOCK_NAME = isDemoBuild ? 'prebi:demo-v0.1:g1.1:workspace' : 'prebi:g1.1:workspace'
 const SESSION_PREFIX = `${G11_PREFIX}session::`
 
 export type { ReflectionBundle, ResearchSession, WorkspaceExport } from './researchContracts'

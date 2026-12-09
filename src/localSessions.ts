@@ -1,9 +1,11 @@
+import { isDemoBuild } from './demoMode'
+
 type Entry<T> = { key: string; value: T }
 let database: Promise<IDBDatabase> | undefined
 
 function openDatabase(): Promise<IDBDatabase> {
   if (!database) database = new Promise((resolve, reject) => {
-    const request = indexedDB.open('prebi-local-sessions', 1)
+    const request = indexedDB.open(isDemoBuild ? 'prebi-demo-v0.1-local-sessions' : 'prebi-local-sessions', 1)
     request.onupgradeneeded = () => request.result.createObjectStore('sessions', { keyPath: 'key' })
     request.onsuccess = () => {
       const connection = request.result

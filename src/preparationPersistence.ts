@@ -1,9 +1,10 @@
 import { deleteSession, readSession, writeSession } from './localSessions'
+import { isDemoBuild } from './demoMode'
 import { createPreparationDraft, parsePreparationDraft, type PreparationDraft } from './preparationDraft'
 
 export const PREPARATION_PREFIX = 'g1.1-preparation::'
 const DRAFT_KEY = `${PREPARATION_PREFIX}draft`
-const LOCK_NAME = 'prebi:g1.1:preparation'
+const LOCK_NAME = isDemoBuild ? 'prebi:demo-v0.1:g1.1:preparation' : 'prebi:g1.1:preparation'
 
 export type PreparationPersistenceState = 'saved' | 'saving' | 'failed'
 type Storage = Pick<typeof import('./localSessions'), 'readSession' | 'writeSession' | 'deleteSession'>

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:demo": "tsc --noEmit && vite build --mode demo --outDir dist-demo",
     "test": "node tests/run.mjs",
     "test:cr01": "node tests/run.mjs --cr01",
     "test:wp3": "node tests/run.mjs --wp3",
