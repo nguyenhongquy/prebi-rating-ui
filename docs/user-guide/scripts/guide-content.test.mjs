@@ -90,6 +90,33 @@ test('research-use guidance defers independent research assessments to the proto
   }
 })
 
+test('segment bands distinguish known in-scope absence from unknown and document scores', async () => {
+  const interpretation = (await readGuideFile('ki-ergebnisse-verstehen.md')).replace(/\s+/g, ' ')
+  for (const statement of [
+    'Nicht jede aktuelle Analyseausgabe enthält solche Segmentbänder; eine Prozesszuordnung allein ist kein Segmentband.',
+    'Band 0 bedeutet, dass die betreffende Reflexionsdimension im Segment nicht vorhanden ist.',
+    'Die Bänder A, B und C sind geordnete Kategorien für vorhandene Reflexionsprozesse.',
+    'Band 0 ist weder mit einer unklaren Zuordnung noch mit einer Textstelle außerhalb des Geltungsbereichs gleichzusetzen.',
+    'eine unbekannte Annotation ist keine bekannte Abwesenheit.',
+    'Zulässig sind 0, 0,5, 1, 1,5, 2, 2,5 und 3.',
+    'Segmentbänder werden nicht in Dokumentwerte umgerechnet oder gemittelt.',
+    'Eine mechanische Aggregation von Segmentbändern zu Dokumentwerten ist nicht zulässig.',
+  ]) {
+    assert.ok(interpretation.includes(statement), `Missing terminology safeguard: ${statement}`)
+  }
+  assert.match(interpretation, /bekannte Zuordnung innerhalb des Geltungsbereichs/)
+  assert.match(interpretation, /Band 0 beschreibt keine geringe Reflexionsqualität des Dokuments/)
+  assert.match(interpretation, /Gesamtevidenz des vollständigen Reflexionsdokuments/)
+})
+
+test('C07 retains the literal UI label while identifying a document value', async () => {
+  const chapter = (await readGuideFile('c07-rueckmeldungen-ueberarbeiten.md')).replace(/\s+/g, ' ')
+  assert.match(chapter, /\*\*Band \(0 bis 3 in halben Schritten\)\*\*/)
+  assert.match(chapter, /es bezeichnet hier einen Dokumentwert, kein Segmentband/)
+  const analysis = (await readGuideFile('c04-analysen-pruefen.md')).replace(/\s+/g, ' ')
+  assert.match(analysis, /Segmentierung\*\* und \*\*Klassifikation\*\* jeweils optional auf einer Skala von 1 bis 5/)
+})
+
 test('guide release remains draft and preserves C2a archive provenance', async () => {
   const manifest = JSON.parse(await readGuideFile('release-manifest.json'))
   assert.equal(manifest.guide_version, '0.3.0-draft')

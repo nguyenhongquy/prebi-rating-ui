@@ -38,6 +38,11 @@ können Sie:
 - Segmente **teilen** oder **zusammenführen**, wenn die Abgrenzung nicht
   passt.
 
+Die Prozesszuordnungen zeigen nicht notwendigerweise Segmentbänder. Wo
+Segmentband-Annotationen vorliegen, unterscheiden sie sich von den
+Dokumentwerten; siehe
+[Segmentbänder und Dokumentwerte](ki-ergebnisse-verstehen.md#segmentb-nder-und-dokumentwerte).
+
 ### Vorläufige Entwürfe und übernommene Korrekturen
 
 Ihre Änderungen sind zunächst ein **vorläufiger Entwurf** („Vorläufiger

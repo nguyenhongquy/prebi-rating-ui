@@ -70,6 +70,32 @@ Lesen Sie die Textstelle im Kontext; bei Mehrdeutigkeit bleibt die
 Unsicherheit sichtbar. Details zu den Aufgaben und Korrekturmöglichkeiten
 finden Sie in [C04](c04-analysen-pruefen.md).
 
+### Segmentbänder und Dokumentwerte
+
+Wenn entsprechende Segmentband-Annotationen vorliegen, beziehen sich die
+folgenden Bezeichnungen auf eine bekannte Zuordnung innerhalb des
+Geltungsbereichs. Nicht jede aktuelle Analyseausgabe enthält solche
+Segmentbänder; eine Prozesszuordnung allein ist kein Segmentband.
+
+Auf Segmentebene werden die Bezeichnungen Band 0, Band A, Band B und Band C
+verwendet. Band 0 bedeutet, dass die betreffende Reflexionsdimension im Segment
+nicht vorhanden ist. Die Bänder A, B und C sind geordnete Kategorien für
+vorhandene Reflexionsprozesse.
+
+Band 0 ist weder mit einer unklaren Zuordnung noch mit einer Textstelle
+außerhalb des Geltungsbereichs gleichzusetzen. Band 0 beschreibt keine geringe
+Reflexionsqualität des Dokuments; eine unbekannte Annotation ist keine bekannte
+Abwesenheit.
+
+Auf Dokumentebene wird für jede Reflexionsdimension ein eigenständiger
+Dokumentwert vergeben. Zulässig sind 0, 0,5, 1, 1,5, 2, 2,5 und 3.
+
+Segmentbänder werden nicht in Dokumentwerte umgerechnet oder gemittelt. Die
+Dokumentbewertung erfolgt anhand der Bewertungsanker und der Gesamtevidenz des
+vollständigen Reflexionsdokuments. Dabei werden auch Zusammenhänge zwischen
+verschiedenen Textstellen berücksichtigt. Eine mechanische Aggregation von
+Segmentbändern zu Dokumentwerten ist nicht zulässig.
+
 ## Evidenzsynthese und Grenzen
 
 Eine **Evidenzsynthese** verbindet relevante Textstellen im vollständigen

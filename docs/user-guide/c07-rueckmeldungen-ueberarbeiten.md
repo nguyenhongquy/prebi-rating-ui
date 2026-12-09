@@ -57,11 +57,14 @@ Sie Ihre Änderungen an der jeweiligen Komponente.
 
 ### Bewertung überarbeiten
 
-In der Ansicht **Bewertung** können Sie je Dimension die Bewertungsstufe
-(**Band**, 0 bis 3 in halben Schritten), die **Begründung**, die
-**Erklärung des Zwischenwerts** und die **Belegstellen** anpassen. Wenn Sie
-eine Stufe ändern, erinnert die Anwendung daran zu prüfen, ob Begründung,
-Zwischenwert-Erklärung und Belegstellen weiterhin passen.
+In der Ansicht **Bewertung** können Sie je Dimension den Dokumentwert, die
+**Begründung**, die **Erklärung des Zwischenwerts** und die **Belegstellen**
+anpassen. Das Eingabefeld heißt in diesem provisorischen UI-Stand
+**Band (0 bis 3 in halben Schritten)**; es bezeichnet hier einen
+Dokumentwert, kein Segmentband. Wenn Sie den Dokumentwert ändern, erinnert
+die Anwendung daran zu prüfen, ob Begründung, Zwischenwert-Erklärung und
+Belegstellen weiterhin passen. Zur Unterscheidung siehe
+[Segmentbänder und Dokumentwerte](ki-ergebnisse-verstehen.md#segmentb-nder-und-dokumentwerte).
 
 ### Evidenzsynthese (nur lesen)
 

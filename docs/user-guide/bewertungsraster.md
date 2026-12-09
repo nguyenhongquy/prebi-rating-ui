@@ -28,6 +28,11 @@ Die drei Dimensionen werden unabhängig voneinander anhand des vollständigen
 Dokuments beurteilt. Die folgenden Anker geben die Kriterien der
 Dokumentrubrik 1.3.0 wieder.
 
+Die Bewertungsanker beschreiben Dokumentwerte und sind keine Segmentbänder.
+Sofern Segmentband-Annotationen verfügbar sind, dürfen diese nicht in
+Dokumentwerte umgerechnet, gemittelt oder mechanisch aggregiert werden; siehe
+[Segmentbänder und Dokumentwerte](ki-ergebnisse-verstehen.md#segmentb-nder-und-dokumentwerte).
+
 ### SW — Situationswahrnehmung
 
 - **Stufe 0:** Keine hinreichend nachvollziehbare reflexionsrelevante Unterrichtssituation wird rekonstruiert. Einzelne Hinweise auf Unterricht, pauschale Aussagen oder bruchstückhafte Beobachtungen können vorhanden sein.

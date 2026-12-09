@@ -16,6 +16,7 @@ or final Batch C acceptance.
 | Process codebook | `src/reflection_assessment_feedback/resources/codebooks/0.2.0/reflection_process_codebook.md` | Version 0.2.0, provisional and not empirically validated. Used for distinctions among labels, scope, context, uncertainty, and document-level depth. |
 | Operational process extract | `src/reflection_assessment_feedback/resources/codebooks/operational/0.1.0/reflection_process_operational.md` | Version 0.1.0 draft; not fachlich freigegeben. Supporting terminology only, not treated as an approved instrument. |
 | Generation prompt | `src/reflection_assessment_feedback/resources/prompts/generation/3.0.0/system.md` | Historical prompt contract for whole-document synthesis, independent assessment dimensions, evidence references, uncertainty, and feedback structure; not a claim of current application compatibility. |
+| Historical segment bands | `prebi_pilot_v1` `8b63f986eb54d2362f2cdc7dfca7531728c15067`, `data/provisional_segment_splits/README.md` | Known in-scope 0 denotes dimension absence; A/B/C are ordered present-process categories. Unknown labels and out-of-scope targets are distinct. Historical modeling terminology, not proof all current outputs contain bands. |
 | C2a content traceability | `docs/design/m10-c2a-content-traceability.md` | Retained chapter-by-chapter source mapping for C01–C12. |
 | C2a archive | `prebi-user-guide-0.2.0-draft.zip`, SHA-256 `0f32d1c0cae4619ea603cdc7eb535ba6dc066f9e8da1e563a4495d5ca5bdecfb` | Recorded read-only before this increment. The historical archive and its checksum were not changed. |
 
@@ -42,6 +43,21 @@ annotation records, provider output, or model request was used.
 | M10-C2BI-RC01 / GB-N01 — ordinal scoring | `bewertungsraster.md` | The approved clarification identifies ordered scores and the half-step convention without assuming equal intervals. |
 | M10-C2BI-RC01 / GB-N02 — research-use boundary | `bewertungsraster.md`, `ki-ergebnisse-verstehen.md` | General orientation and informed feedback review do not replace the research protocol for independent research assessments. |
 | M10-C2BI-RC02 — responsive rubric | `bewertungsraster.md` | The twelve unchanged rubric 1.3.0 anchor descriptions are grouped by dimension and level as always-visible lists instead of a wide table. |
+| M10-C2BI-RC03 — segment bands and document values | `ki-ergebnisse-verstehen.md`, `bewertungsraster.md`, `glossar.md`, `c04-analysen-pruefen.md`, `c07-rueckmeldungen-ueberarbeiten.md` | Historical segment-band definitions and generation prompt 3.0.0; known absence is distinct from unknown and out-of-scope, and document values cannot be computed mechanically from segment bands. |
+
+RC03 UI correspondence at provisional FE `0b9b975d1226ff4eeb71c1b98bd7aee8359d4b84`:
+`src/AnalyticsReviewPanel.tsx` lines 30–42 and 134–150 uses SW/UA/HA,
+Geltungsbereich and confidence controls rather than segment-depth band
+controls. `src/FeedbackReviewWorkbench.tsx` lines 622–625 displays scope and
+process labels; lines 895 and 903–908 display `Band` / `Band (0 bis 3 in
+halben Schritten)` for the document assessment, with internal field `band`.
+The guide preserves that literal UI label while distinguishing its conceptual
+document value from segment bands. This UI terminology discrepancy requires
+candidate-specific review in C2b-II; no UI or API rename is made here.
+`src/SegmentSummaryPanel.tsx` lines 15–25 also uses A/B/C for a separate
+reference-summary context and notes that A can include missing or insufficient
+performance; do not assume that wording or historical annotations are
+interchangeable across contexts. Reconcile this distinction in C2b-II.
 
 ## Research-sensitive draft passages for human review
 
