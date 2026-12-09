@@ -181,6 +181,12 @@ for (const [size, viewport] of [
     assert.equal(backup.kind, 'prebi_demo_backup')
     assert.equal(backup.workspace.sessions[0].stage, 'approved')
     assert.equal(backup.workspace.sessions[0].analytics.generation_backend_commit, '0'.repeat(40))
+    for (const condition of ['G1', 'G1.1']) {
+      const provenance = backup.workspace.sessions[0].feedback.conditions[condition].original.provenance
+      assert.equal(provenance.backend_commit, '0'.repeat(40))
+      assert.equal(provenance.model_name, 'synthetic-fixture-model-no-provider')
+      assert.equal(provenance.generation_parameters.fixture_mode, 'synthetic-no-provider')
+    }
     await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
     await page.getByRole('button', { name: 'Demo zurücksetzen' }).click()
     await page.getByRole('button', { name: 'Demo starten' }).waitFor()
@@ -193,6 +199,11 @@ for (const [size, viewport] of [
     tampered.workspace.sessions[0].feedback.conditions.G1.original.provenance.model_name = 'unapproved-model'
     await page.locator('input[type=file]').setInputFiles({ name: 'invalid-demo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(tampered)) })
     await page.getByText('Synthetic backend commit sentinel is not valid generation evidence.', { exact: true }).waitFor()
+    const unsupported = structuredClone(backup)
+    unsupported.workspace.sessions[0].prepared_text += ' not bundled'
+    await page.locator('input[type=file]').setInputFiles({ name: 'unsupported-demo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(unsupported)) })
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')]
+      .some(element => element.textContent && !element.textContent.includes('Synthetic backend commit sentinel')))
     await page.locator('input[type=file]').setInputFiles({ name: 'demo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) })
     await page.getByText('Arbeitsbereich wiederhergestellt.', { exact: true }).waitFor()
     await page.reload()
