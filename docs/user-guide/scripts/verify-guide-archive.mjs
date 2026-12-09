@@ -223,7 +223,10 @@ async function verify() {
     page.on('pageerror', error => pageErrors.push(error.message))
     const response = await page.goto(`${localServer.origin}/`, { waitUntil: 'networkidle' })
     assert.equal(response.status(), 200)
-    await page.getByRole('heading', { name: 'PReBi-Benutzerhandbuch' }).waitFor()
+    await page.getByRole('heading', {
+      name: 'PReBi-Benutzerhandbuch 0.3.0 (Entwurf)',
+      exact: true,
+    }).waitFor()
 
     const internalTargets = new Map()
     for (const [label, slug, heading] of chapterLinks) {
