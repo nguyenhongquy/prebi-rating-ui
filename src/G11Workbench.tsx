@@ -1383,10 +1383,10 @@ export default function G11Workbench() {
     <main className="g11-workspace">
       {isDemoBuild && <section aria-label="Demo-Hinweis" className="g11-demo-intro">
         <p>Sie arbeiten mit synthetischen Beispielen. Analyse und Feedback werden lokal simuliert.</p>
-        <p><strong>Keine echten Reflexionen oder Forschungsdaten eingeben.</strong></p>
+        <p><strong>Keine echten Reflexionen, personenbezogenen Daten oder Forschungsdaten eingeben.</strong></p>
         <details><summary>Kurzanleitung</summary>
           <p>Starten Sie die Demo, aktivieren Sie die simulierten Berechtigungen und wählen Sie eine Reflexion. Prüfen und bestätigen Sie die Analyse; anschließend können Sie Rückmeldungen vergleichen, bearbeiten und entscheiden.</p>
-          <p>Es findet keine KI- oder Backend-Verarbeitung statt. Rückmeldekanal und rechtliche Informationen sind noch nicht institutionell freigegeben. Diese Version ist nicht zur Veröffentlichung freigegeben. Der getrennte lokale Speicher ist keine Sicherheitsgrenze gegenüber anderen Anwendungen derselben Web-Origin.</p>
+          <p>Es findet keine KI- oder Backend-Verarbeitung statt. Das allgemeine Beispiel-Feedback bezieht sich technisch auf das erste Segment und ist keine inhaltliche Bewertung. Rückmeldekanal und rechtliche Informationen sind noch nicht institutionell freigegeben. Diese Version ist nicht zur Veröffentlichung freigegeben. Der getrennte lokale Speicher ist keine Sicherheitsgrenze gegenüber anderen Anwendungen derselben Web-Origin.</p>
         </details>
       </section>}
       <header className="g11-page-heading">

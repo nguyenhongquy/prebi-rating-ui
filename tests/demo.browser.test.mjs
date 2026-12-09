@@ -66,9 +66,18 @@ async function standardData(page, write = false) {
   }, write)
 }
 
-test('production demo completes local workflow, exports and isolated recovery', async () => {
-  const context = await browser.newContext({ acceptDownloads: true, serviceWorkers: 'block' })
-  const requests = [], errors = [], failures = []
+for (const [size, viewport] of [
+  ['desktop', { width: 1440, height: 900 }],
+  ['mobile', { width: 375, height: 812 }],
+]) test(`production demo completes local workflow, exports and isolated recovery on ${size}`, async () => {
+  const context = await browser.newContext({ viewport, acceptDownloads: true, serviceWorkers: 'block' })
+  const requests = [], errors = [], failures = [], cspViolations = []
+  await context.exposeBinding('recordDemoCspViolation', (_source, violation) => cspViolations.push(violation))
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', event => {
+      window.recordDemoCspViolation(`${event.violatedDirective}: ${event.blockedURI} (${event.sourceFile}:${event.lineNumber}:${event.columnNumber})`)
+    })
+  })
   context.on('page', page => {
     page.on('dialog', dialog => dialog.accept())
     page.on('pageerror', error => errors.push(error.message))
@@ -119,6 +128,7 @@ test('production demo completes local workflow, exports and isolated recovery', 
     await page.getByRole('button', { name: 'Feedback', exact: true }).click()
     await page.getByRole('button', { name: 'Beide Rückmeldungen generieren' }).click()
     await page.getByRole('button', { name: 'Vergleich und Prüfung öffnen' }).click()
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.getByRole('button', { name: 'Verblindeten Vergleich dauerhaft starten' }).click()
     await page.getByLabel('Freigabebereitschaft').nth(0).selectOption('ready')
     await page.getByLabel('Freigabebereitschaft').nth(1).selectOption('edit')
@@ -129,7 +139,9 @@ test('production demo completes local workflow, exports and isolated recovery', 
     await page.getByLabel('Stärken 1').fill('Synthetisch überarbeitete Stärke.')
     await page.getByLabel('Stärken 1').blur()
     await page.getByRole('button', { name: 'Analyse', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('.demo-workflow-navigation button:nth-child(2)')?.getAttribute('aria-current') === 'page')
     await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('.demo-workflow-navigation button:nth-child(3)')?.getAttribute('aria-current') === 'page')
     await page.getByLabel('Stärken 1').waitFor()
     assert.equal(await page.getByLabel('Stärken 1').inputValue(), 'Synthetisch überarbeitete Stärke.')
     await page.getByRole('tab', { name: 'Vorschau und Abschluss' }).click()
@@ -177,6 +189,10 @@ test('production demo completes local workflow, exports and isolated recovery', 
     await page.getByText('Arbeitsbereich verwalten', { exact: true }).click()
     await page.locator('input[type=file]').setInputFiles({ name: 'research.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup.workspace)) })
     await page.getByText('Nur kompatible Demo-Sicherungen können wiederhergestellt werden.', { exact: true }).waitFor()
+    const tampered = structuredClone(backup)
+    tampered.workspace.sessions[0].feedback.conditions.G1.original.provenance.model_name = 'unapproved-model'
+    await page.locator('input[type=file]').setInputFiles({ name: 'invalid-demo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(tampered)) })
+    await page.getByText('Synthetic backend commit sentinel is not valid generation evidence.', { exact: true }).waitFor()
     await page.locator('input[type=file]').setInputFiles({ name: 'demo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) })
     await page.getByText('Arbeitsbereich wiederhergestellt.', { exact: true }).waitFor()
     await page.reload()
@@ -185,6 +201,7 @@ test('production demo completes local workflow, exports and isolated recovery', 
     assert.deepEqual(await standardData(page), { key: 'independent-test', value: 'preserve' })
     assert.deepEqual(failures, [])
     assert.deepEqual(errors, [])
+    assert.deepEqual(cspViolations, [])
     assert.ok(requests.every(value => value.startsWith(`GET ${origin}/demo/`)), requests.join('\n'))
   } finally { await context.close() }
 })
@@ -320,7 +337,7 @@ for (const [size, viewport] of [
       assert.equal(await nav.getByText('in Entwicklung').count(), 0)
       await page.getByRole('heading', { name: 'Reflexionsanalyse und Feedback', level: 1 }).waitFor()
       await page.getByText('Sie arbeiten mit synthetischen Beispielen. Analyse und Feedback werden lokal simuliert.', { exact: true }).waitFor()
-      await page.getByText('Keine echten Reflexionen oder Forschungsdaten eingeben.', { exact: true }).waitFor()
+      await page.getByText('Keine echten Reflexionen, personenbezogenen Daten oder Forschungsdaten eingeben.', { exact: true }).waitFor()
       for (const label of ['Vorbereitung', 'Analyse', 'Feedback', 'Export']) {
         await page.keyboard.press('Tab')
         assert.equal(await page.evaluate(() => document.activeElement?.textContent), label)
@@ -383,6 +400,116 @@ test('demo navigation protects correction drafts and retains an existing workspa
     assert.equal(await page.getByRole('button', { name: 'Demo starten' }).count(), 0)
     await page.getByRole('button', { name: 'Analyse', exact: true }).click()
     await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).waitFor()
+    await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).click()
+    await page.getByRole('button', { name: 'Analyse bearbeiten' }).click()
+    await page.locator('.analytics-segment > .analytics-classification-summary').getByText('Außerhalb des Geltungsbereichs', { exact: true }).waitFor()
+  } finally { await context.close() }
+})
+
+test('interrupted local generation recovers without automatic retry', async () => {
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  const requests = []
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url())
+    requests.push(`${route.request().method()} ${url.href}`)
+    if (url.origin !== origin || url.pathname.startsWith('/api/')) return route.abort()
+    return route.continue()
+  })
+  await context.addInitScript(() => {
+    const read = Response.prototype.text
+    Response.prototype.text = function () {
+      if (window.__stallDemoResponse) {
+        window.__demoResponseStalled = true
+        return new Promise(() => {})
+      }
+      return read.call(this)
+    }
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  try {
+    await page.goto(`${origin}/demo/`)
+    await page.getByRole('button', { name: 'Demo starten' }).click()
+    await page.getByLabel('Ich aktiviere die simulierte Berechtigung für synthetische Demo-Daten.').check()
+    await page.getByLabel('Ich aktiviere die simulierte lokale Generierung für diese Demo-Sitzung.').check()
+    await page.evaluate(() => { window.__stallDemoResponse = true })
+    await page.getByRole('button', { name: 'Analyse für diese Reflexion starten' }).click()
+    await page.waitForFunction(() => window.__demoResponseStalled === true)
+    await page.waitForFunction(async () => {
+      const db = await new Promise((resolveDb, reject) => {
+        const request = indexedDB.open('prebi-demo-v0.1-local-sessions')
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const values = await new Promise((resolveValues, reject) => {
+        const request = db.transaction('sessions').objectStore('sessions').getAll()
+        request.onsuccess = () => resolveValues(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      db.close()
+      return values.some(item => item.value?.reflection_label === 'R001' && item.value.analytics_request?.state === 'pending')
+    })
+    await page.close()
+    const recovered = await context.newPage()
+    recovered.setDefaultTimeout(15000)
+    await recovered.goto(`${origin}/demo/`)
+    await recovered.getByRole('button', { name: 'Analyse', exact: true }).click()
+    if (await recovered.getByRole('button', { name: 'Bearbeitung aktivieren' }).isVisible()) {
+      await recovered.getByRole('button', { name: 'Bearbeitung aktivieren' }).click()
+    }
+    await recovered.getByRole('button', { name: 'Reflexion R001 öffnen' }).waitFor()
+    const notices = await recovered.locator('[role="status"], [role="alert"]').allTextContents()
+    await recovered.getByRole('button', { name: 'Reflexion R001 öffnen' }).waitFor()
+    const state = await recovered.evaluate(async () => {
+      const db = await new Promise((resolveDb, reject) => {
+        const request = indexedDB.open('prebi-demo-v0.1-local-sessions')
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const values = await new Promise((resolveValues, reject) => {
+        const request = db.transaction('sessions').objectStore('sessions').getAll()
+        request.onsuccess = () => resolveValues(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      db.close()
+      const session = values.find(item => item.value?.reflection_label === 'R001').value
+      return { request: session.analytics_request, analytics: session.analytics }
+    })
+    assert.equal(state.request.state, 'interrupted', JSON.stringify(state))
+    assert.equal(state.analytics, null)
+    assert.ok(notices.some(notice => notice.includes('unterbrochene Anfrage')), notices.join('\n'))
+    assert.ok(requests.every(value => value.startsWith(`GET ${origin}/demo/`)), requests.join('\n'))
+  } finally { await context.close() }
+})
+
+test('demo reports a failed correction save and retries the exact working state', async () => {
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  await context.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (entry, ...args) {
+      if (window.__failDemoWrite && entry?.key?.startsWith('g1.1::session::')) {
+        window.__failDemoWrite = false
+        throw new DOMException('Synthetic persistence failure', 'QuotaExceededError')
+      }
+      return put.call(this, entry, ...args)
+    }
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  try {
+    await page.goto(`${origin}/demo/`)
+    await page.getByRole('button', { name: 'Demo starten' }).click()
+    await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).click()
+    await page.getByRole('button', { name: 'Analyse bearbeiten' }).click()
+    await page.getByRole('button', { name: 'Zuordnung bearbeiten' }).click()
+    await page.getByLabel('Geltungsbereich', { exact: true }).selectOption('out_of_scope')
+    await page.evaluate(() => { window.__failDemoWrite = true })
+    await page.getByRole('button', { name: 'Zuordnung speichern' }).click()
+    await page.locator('.g11-save-status').getByText('Speichern fehlgeschlagen', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Exakten Stand erneut speichern' }).first().click()
+    await page.locator('.g11-save-status').getByText('Lokal gespeichert', { exact: true }).waitFor()
+    await page.reload()
+    await page.getByRole('button', { name: 'Analyse', exact: true }).click()
     await page.getByRole('button', { name: 'Reflexion R003 öffnen' }).click()
     await page.getByRole('button', { name: 'Analyse bearbeiten' }).click()
     await page.locator('.analytics-segment > .analytics-classification-summary').getByText('Außerhalb des Geltungsbereichs', { exact: true }).waitFor()

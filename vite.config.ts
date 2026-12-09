@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
           order: 'pre' as const,
           handler: (html: string) => html.replace('/src/main.tsx', '/src/demoEntry.tsx').replace(
             '<meta charset="UTF-8" />',
-            `<meta charset="UTF-8" /><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">`,
+            `<meta charset="UTF-8" /><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' data:; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">`,
           ),
         },
         generateBundle() {
