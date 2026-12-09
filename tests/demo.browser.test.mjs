@@ -424,6 +424,7 @@ for (const [size, viewport] of [
       assert.equal(await page.getByRole('button', { name: 'Demo starten' }).count(), 0)
       await activate('Feedback')
       await page.getByRole('heading', { name: 'Rückmeldungen generieren' }).waitFor()
+      await page.waitForFunction(() => document.querySelector('button[aria-label="Reflexion R002 öffnen"]')?.getAttribute('aria-current') === 'true')
       assert.equal(await page.getByRole('button', { name: 'Reflexion R002 öffnen' }).getAttribute('aria-current'), 'true')
       assert.deepEqual(failures, [])
       assert.deepEqual(errors, [])
