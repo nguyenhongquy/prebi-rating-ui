@@ -20,15 +20,15 @@ authorized**, and publication is blocked by outstanding decisions below.
   provenance tests and final candidate source/build-input commit:
   `4a8eb20e71e9d53f9c7c1454c37cb37a363d3af0`.
 - DEMO-REL02 began on clean `demo-v0.1` at
-  `28e13d7f19223da7f2aac3b1c6cdd5059fb7e7`.
+  `28e13d7f19223da7f2aac3b1c6cdd5059fb9cee7`.
   Release-input implementation:
   `e4673aac7989a578d9465e9798768ccb0d97e946`; test synchronization and final
   candidate build-input commit: `f7758755557ec2f3e2776800476b26af229f4374`.
 - This report is committed separately; its exact commit is available in
   `git log -- docs/DEMO_V0_1_IMPLEMENTATION_REPORT.md`.
-- Issue #60 and its comments were retrieved with `gh issue view`. Earlier
-  continuation, U01 and REL01 commits were pushed at the user's subsequent
-  requests. No REL02 commit was pushed and no deployment, issue modification
+- Issue #60 and its comments were retrieved through GitHub. Earlier
+  continuation, U01, REL01 and REL02 commits were pushed at the user's
+  subsequent requests. LIC01 is local only; no deployment, issue modification
   or infrastructure creation was performed. The existing Pages workflow is unchanged.
 
 ## Implementation and provenance
@@ -420,12 +420,70 @@ Live host/header checks, publication and post-deployment smoke tests remain
 deferred. No hostname, target repository, credentials or infrastructure has
 been created.
 
+## DEMO-LIC01 targeted licensing remediation
+
+The parent issue and LIC01 approval comment were retrieved through GitHub.
+LIC01 began on clean `demo-v0.1` at
+`164d4039138b568200c4a39c061f42c84b7e04d3`. The exact candidate build input
+is `bdc3e189f6475716e752ce554fc9ab2defeefdbe`. The subsequent manifest/report
+commit changes no build input; its exact hash is available through
+`git log -1 -- docs/DEMO_V0_1_IMPLEMENTATION_REPORT.md`.
+
+| Criterion | Status | Evidence or remaining gap |
+| --- | --- | --- |
+| LIC-AC01 | Blocked on notices | All five exact archives and available published revisions were investigated. Brotli's Google decoder copyright attribution and Apache-2.0 text are retained alongside the unresolved port license. HSL-to-hex declares MIT in metadata but ISC in its README; the HSL fork inherits the original. Complete notices and rights remain unresolved for all five. |
+| LIC-AC02 | Root notices mapped | The 13 exact package versions match manifests at their npm gitHeads. The corresponding root MIT notices are included, including the 2017 historical text for fns and reconciler; nested/generated material needs further review. |
+| LIC-AC03 | Partially verified | The abs-svg-path 0.1.1 source and notice match its tag. Yoga's selected Node.cpp source and root MIT notice match v3.2.1, but published WASM/toolchain component attribution and notices are not yet established. |
+| LIC-AC04 | Passed, qualified | The [evidence register](DEMO_THIRD_PARTY_LICENSE_EVIDENCE.md) records all 20 exact integrity values, revisions, source links, findings and explicit uncertainties. |
+| LIC-AC05 | Updated; clearance blocked | The emitted notices retain existing attribution and disclaimers and add verified historical attribution and unresolved disclosures. They are not represented as a complete redistribution notice. |
+| LIC-AC06 | Passed | Only the evidence register and notice file changed in the build-input commit; application source, CSP, package manifests, lockfile and deployment workflow were unchanged. |
+| LIC-AC07 | Passed, same environment | Both builds and checks below ran from the committed build input. The [15-file manifest](demo-lic01-SHA256SUMS.txt) covers the candidate; a separate clean-install reproduction remains open. |
+| LIC-AC08 | Escalated | Clarification drafts are recorded in the evidence register and were not sent. Institutional legal review and redistribution clearance remain required. |
+
+### LIC01 verification and candidate
+
+- On Darwin arm64, Node `v26.13.1`, npm `11.20.0` and Vite `8.3.3`,
+  `npm pack --ignore-scripts` collected 20 exact archives in the session.
+  Independently calculated SHA-512 values matched registry metadata and
+  `package-lock.json`; no downloaded package code was executed. Immutable
+  upstream trees, relevant notices, manifests and selected source files were
+  reviewed as detailed in the evidence register. All 13 React-PDF historical
+  root notices were independently checked for complete inclusion.
+- `npm run build -- --outDir <session>/files/lic01-standard` and
+  `npm run build:demo -- --outDir <session>/files/lic01-candidate` passed,
+  including TypeScript checks; the existing large-chunk warnings remain.
+  The new output directories were separate local session paths.
+- Compared with the REL02 outputs using complete path sets and SHA-256:
+  the standard build's 36 files were identical; the demo build's 15 paths
+  matched and 14 files were identical. Only `THIRD_PARTY_NOTICES.txt` changed,
+  as intended, and it exactly matches the committed source notice.
+- `npm test`: **538 passed**; `npm run test:wp6-browser`: **29 passed**.
+  Before each runner invocation its cleanup targets were checked absent.
+  `DEMO_BUILD_DIR=<session>/files/lic01-candidate node --test
+  tests/demo.browser.test.mjs tests/demoAdapter.test.mjs`: **16 passed**.
+  These Chromium scenarios are focused, not exhaustive security testing.
+- `npm audit --omit=dev` and `npm audit`: **0 vulnerabilities** reported.
+  Lockfile SHA-256 remains
+  `2e1824a242b5967defdb75457a6f599d50401b80a3e92bdd3f963c1c35d0ee26`.
+  `shasum -a 256 -c` passed all 15 manifest entries; an independent path-set
+  check found no missing, duplicate or extra files.
+
+Changed files: `licenses/THIRD_PARTY_NOTICES.txt`,
+`docs/DEMO_THIRD_PARTY_LICENSE_EVIDENCE.md`,
+`docs/demo-lic01-SHA256SUMS.txt`, and this report. The candidate is local at
+`<session>/files/lic01-candidate`, not published. The historical REL02
+manifest is retained. The unresolved notices, origin/CSP disposition,
+feedback and privacy/legal information, human walkthrough and independent
+clean-install reproduction remain publication blockers. Institutional
+redistribution clearance, Gate B and deployment authorization require
+separate human decisions.
+
 ## Acceptance evidence
 
 | Criterion | Status | Evidence or remaining gap |
 | --- | --- | --- |
 | AC01 | Passed | Both final production builds and TypeScript checks passed. |
-| AC02 | Passed | 537 existing and added regression tests passed. |
+| AC02 | Passed | 538 existing and added regression tests passed. |
 | AC03 | Passed | Production build served under `/demo/`; workflow, reload and required assets worked in Chromium. |
 | AC04 | Passed | Fresh workspace initialized with no backend configuration. |
 | AC05 | Passed | Both local adapters passed existing validators during browser generation; direct unsupported adapter inputs and incompatible backups were rejected in REL02. |
