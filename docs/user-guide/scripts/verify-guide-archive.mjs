@@ -397,6 +397,13 @@ async function verify() {
         `Rubric article overflows at ${width}px: ${JSON.stringify(articleWidth)}`,
       )
       await page.locator('h2#zw-lf-bewertungsanker > a[aria-label="Link to this Section"]').focus()
+      await page.keyboard.press('Tab')
+      assert.equal(
+        await page.locator('.myst-fm-block a[href*="ki-ergebnisse-verstehen"][href$="#segmentb-nder-und-dokumentwerte"]')
+          .evaluate(element => element === document.activeElement),
+        true,
+        `Keyboard navigation must reach the terminology link at ${width}px`,
+      )
       for (const [id] of rubricDimensions) {
         await page.keyboard.press('Tab')
         assert.equal(
