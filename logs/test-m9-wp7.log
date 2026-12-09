@@ -1,0 +1,30 @@
+
+> prebi-rating-ui@0.1.0 test:m9-wp7
+> node tests/run.mjs --m9-wp7
+
+✔ WP7 shared navigation, research export, persisted template and approved previews (3378.192417ms)
+✔ WP7 generates actual individual and ZIP downloads and revokes disclosure on consent loss (2617.920291ms)
+✔ WP7 prevents overlapping export actions before the UI rerenders (1340.139375ms)
+✔ WP7 navigation, consent and preview controls support keyboard activation (1639.912625ms)
+✔ WP7 switches away from an active review only after its draft is durable and returns to it (2153.345042ms)
+✔ WP7 respects the correction draft exit dialog before navigation (1492.139167ms)
+✔ WP7 workspace replacement discards previously generated archive and preview (3029.982083ms)
+✔ WP7 selection stays scoped to approved sessions and snapshots preserve research records (2099.487958ms)
+✔ WP7 partial and ZIP-only failures expose safe retry without stale archive (2329.81125ms)
+✔ WP7 rejects oversized selection without truncation and supports read-only mobile view (3227.140625ms)
+✔ RC01 local export consent does not grant research or external processing consent (1921.503792ms)
+✔ RC01 blocked navigation retains an emergency route with the exact failed candidate (3560.30625ms)
+✔ AC-01 review authorization does not grant external processing (2610.026834ms)
+✔ AC-01 predicates cover all authorization combinations (0.211833ms)
+✔ AC-01 external withdrawal preserves local artifacts; research withdrawal revokes them (2687.427084ms)
+✔ AC-01 authorization withdrawal discards partial batch and retry (2300.337042ms)
+✔ AC-01 application restart clears all authorizations (2844.040417ms)
+✔ AC-01 external analytics and feedback dispatch require both authorizations (3448.654125ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43157.653292

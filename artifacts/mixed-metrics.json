@@ -1,0 +1,276 @@
+[
+  {
+    "iteration": 1,
+    "elapsedMs": 650,
+    "status": "Exportstatus: Vollständig\n\nR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich\nR002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich\nR003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich\nR004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich\nR005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich\nR006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich\nR007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich\nR008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich\nR010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: In Bearbeitung R002 · R002_9e4abdb3_Rueckmeldung.pdf: Ausstehend R003 · R003_349395af_Rueckmeldung.pdf: Ausstehend R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: In Bearbeitung R003 · R003_349395af_Rueckmeldung.pdf: Ausstehend R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: In Bearbeitung R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: In Bearbeitung R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: In Bearbeitung R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: In Bearbeitung R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: In Bearbeitung R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: In Bearbeitung R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: In Bearbeitung R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 1646.4000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 1674.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1685.4000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 1707.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1725.7999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 1746.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1766.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 1937.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1974.4000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 1986.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2006.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2025.7999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2046.2999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2130.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2168.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2192.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2208.2999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2227.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2249.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2265.5,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 99602,
+    "pageCounts": [
+      3,
+      3,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 2,
+    "elapsedMs": 209,
+    "status": "Exportstatus: Vollständig\n\nR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich\nR002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich\nR003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich\nR004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich\nR005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich\nR006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich\nR007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich\nR008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich\nR010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: In Bearbeitung R002 · R002_9e4abdb3_Rueckmeldung.pdf: Ausstehend R003 · R003_349395af_Rueckmeldung.pdf: Ausstehend R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: In Bearbeitung R003 · R003_349395af_Rueckmeldung.pdf: Ausstehend R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: In Bearbeitung R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: In Bearbeitung R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: In Bearbeitung R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: In Bearbeitung R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: In Bearbeitung R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: In Bearbeitung R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: In Bearbeitung R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 2440.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2467.7999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2496.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2528.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2536.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2558.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2581.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2601.2999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2616.2999999988824,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 99602,
+    "pageCounts": [
+      3,
+      3,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 3,
+    "elapsedMs": 249,
+    "status": "Exportstatus: Vollständig\n\nR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich\nR002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich\nR003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich\nR004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich\nR005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich\nR006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich\nR007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich\nR008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich\nR010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: In Bearbeitung R002 · R002_9e4abdb3_Rueckmeldung.pdf: Ausstehend R003 · R003_349395af_Rueckmeldung.pdf: Ausstehend R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: In Bearbeitung R003 · R003_349395af_Rueckmeldung.pdf: Ausstehend R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: In Bearbeitung R004 · R004_6511a692_Rueckmeldung.pdf: Ausstehend R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: In Bearbeitung R005 · R005_5875a006_Rueckmeldung.pdf: Ausstehend R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: In Bearbeitung R006 · R006_35d72e96_Rueckmeldung.pdf: Ausstehend R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: In Bearbeitung R007 · R007_d9ea7019_Rueckmeldung.pdf: Ausstehend R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: In Bearbeitung R008 · R008_80b3a73c_Rueckmeldung.pdf: Ausstehend R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: In Bearbeitung R009 · R009_bfd2321d_Rueckmeldung.pdf: Ausstehend R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: In Bearbeitung R010 · R010_69e37295_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR001 · R001_2cf74f9e_Rueckmeldung.pdf: Erfolgreich R002 · R002_9e4abdb3_Rueckmeldung.pdf: Erfolgreich R003 · R003_349395af_Rueckmeldung.pdf: Erfolgreich R004 · R004_6511a692_Rueckmeldung.pdf: Erfolgreich R005 · R005_5875a006_Rueckmeldung.pdf: Erfolgreich R006 · R006_35d72e96_Rueckmeldung.pdf: Erfolgreich R007 · R007_d9ea7019_Rueckmeldung.pdf: Erfolgreich R008 · R008_80b3a73c_Rueckmeldung.pdf: Erfolgreich R009 · R009_bfd2321d_Rueckmeldung.pdf: Erfolgreich R010 · R010_69e37295_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 2790.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2799.2999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2842.2999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2872.4000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2881.4000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2903.2999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 2928.5999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2945.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2961.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2980.2999999988824,
+          "heap": 56800000
+        },
+        {
+          "time": 3000.2999999988824,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 99602,
+    "pageCounts": [
+      3,
+      3,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  }
+]

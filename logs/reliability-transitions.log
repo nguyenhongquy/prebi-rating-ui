@@ -1,0 +1,28 @@
+
+> prebi-rating-ui@0.1.0 test:m9-wp8
+> node tests/run.mjs --m9-wp8
+
+WP8 browser: 159.0.8154.6
+{"kind":"short","iteration":1,"elapsedMs":747,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":2,"elapsedMs":86,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":3,"elapsedMs":92,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":4,"elapsedMs":103,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":5,"elapsedMs":101,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":6,"elapsedMs":85,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":7,"elapsedMs":60,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":8,"elapsedMs":100,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":9,"elapsedMs":59,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"short","iteration":10,"elapsedMs":74,"zipBytes":15997,"pageCounts":[1,1]}
+{"kind":"mixed","iteration":1,"elapsedMs":666,"zipBytes":99602,"pageCounts":[3,3,1,1,1,1,1,1,1,1]}
+{"kind":"mixed","iteration":2,"elapsedMs":210,"zipBytes":99602,"pageCounts":[3,3,1,1,1,1,1,1,1,1]}
+{"kind":"mixed","iteration":3,"elapsedMs":237,"zipBytes":99602,"pageCounts":[3,3,1,1,1,1,1,1,1,1]}
+✔ WP8 mandatory integrated archive reliability checkpoint (7791.016625ms)
+✔ WP8 integrated research round trip and approved preview/PDF/ZIP correspondence (5035.577875ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13379.04425

@@ -1,0 +1,490 @@
+[
+  {
+    "iteration": 1,
+    "elapsedMs": 739,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 1256.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1278.5999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1296.5,
+          "heap": 56800000
+        },
+        {
+          "time": 1316.5,
+          "heap": 56800000
+        },
+        {
+          "time": 1337.5,
+          "heap": 56800000
+        },
+        {
+          "time": 1356.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 1376.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 1396.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1417.5,
+          "heap": 56800000
+        },
+        {
+          "time": 1437.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1456.800000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 1477,
+          "heap": 56800000
+        },
+        {
+          "time": 1497.5999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1517.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 1537.5,
+          "heap": 56800000
+        },
+        {
+          "time": 1557,
+          "heap": 56800000
+        },
+        {
+          "time": 1577.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1597.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1620.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1787.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1825.5999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1837.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1857.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1877,
+          "heap": 56800000
+        },
+        {
+          "time": 1897.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 1949.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1962.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 1977.199999999255,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 2,
+    "elapsedMs": 75,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 2140.5,
+          "heap": 56800000
+        },
+        {
+          "time": 2157.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2177.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2196.9000000003725,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 3,
+    "elapsedMs": 94,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 2302.300000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 2323.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2347.800000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 2362.300000000745,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 4,
+    "elapsedMs": 103,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 2474.5999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2507.5,
+          "heap": 56800000
+        },
+        {
+          "time": 2515.0999999996275,
+          "heap": 56800000
+        },
+        {
+          "time": 2539.800000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 2555.5,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 5,
+    "elapsedMs": 103,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 2660.300000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 2690.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2699.300000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 2721.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2740.9000000003725,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 6,
+    "elapsedMs": 105,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 2840.199999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 2873.800000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 2879.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 2904,
+          "heap": 56800000
+        },
+        {
+          "time": 2921.199999999255,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 7,
+    "elapsedMs": 102,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 3027.300000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 3057.5,
+          "heap": 56800000
+        },
+        {
+          "time": 3066.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 3088,
+          "heap": 56800000
+        },
+        {
+          "time": 3107.699999999255,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 8,
+    "elapsedMs": 105,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 3207.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 3240.4000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 3246.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 3269.800000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 3288.199999999255,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 9,
+    "elapsedMs": 59,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 3390.699999999255,
+          "heap": 56800000
+        },
+        {
+          "time": 3412.9000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 3428.0999999996275,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  },
+  {
+    "iteration": 10,
+    "elapsedMs": 59,
+    "status": "Exportstatus: Vollständig\n\nR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich\nR009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich",
+    "measurements": {
+      "transitions": [
+        "PDF-Export wird vorbereitet oder ausgeführt …",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: In Bearbeitung R009 · R009_00000000_Rueckmeldung.pdf: Ausstehend ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: In Bearbeitung ",
+        "PDF-Export wird vorbereitet oder ausgeführt …Exportstatus: In BearbeitungR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich ",
+        "Exportstatus: VollständigR007 · R007_00000000_Rueckmeldung.pdf: Erfolgreich R009 · R009_00000000_Rueckmeldung.pdf: Erfolgreich "
+      ],
+      "samples": [
+        {
+          "time": 3523.4000000003725,
+          "heap": 56800000
+        },
+        {
+          "time": 3545.800000000745,
+          "heap": 56800000
+        },
+        {
+          "time": 3561.5,
+          "heap": 56800000
+        }
+      ],
+      "heapLimit": 3760000000
+    },
+    "zipBytes": 15997,
+    "pageCounts": [
+      1,
+      1
+    ]
+  }
+]
