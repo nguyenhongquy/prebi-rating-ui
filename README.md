@@ -157,14 +157,16 @@ anything or create a GitHub account.
 The separate local adjudication workspace is available at
 `?workflow=adjudication`. It requires the approved 18-case bundle and both
 completed independent exports. It checks each export against the bundle hash,
-protocol/rubric metadata, stable case and candidate identifiers, and all 162
+protocol/rubric metadata, distinct reflection IDs, stable case and candidate identifiers, and all 162
 judgment units before presenting the researcher attestation.
 
 The researcher explicitly maps the two files to E01/E02 and attests the
 `hcii27-independent-v1` baseline and frozen status. This attestation is a
 researcher assertion; matching hashes and metadata do not cryptographically
 verify baseline provenance or finalization. Reference scoring is reviewed
-first and jointly confirmed before feedback is shown. Condition mappings are
+first and jointly confirmed before feedback is shown. Progress summaries show
+only reference judgments during reference scoring, then only the active case's
+authorized feedback stage until the complete joint review. Condition mappings are
 not displayed. Disagreements require a criterion-based rationale and an
 explicit consensus or unresolved outcome; agreements are carried forward.
 

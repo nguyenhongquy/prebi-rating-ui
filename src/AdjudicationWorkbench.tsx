@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { Check, Download, Upload } from 'lucide-react'
 import { AppShell } from './AppShell'
+import { AdjudicationFooter, AdjudicationSummary } from './AdjudicationProgress'
 import { AdjudicationPersistence } from './adjudicationPersistence'
 import {
   ADJUDICATION_BASELINE_ID,
@@ -16,11 +17,13 @@ import {
   referenceStageConfirmed,
   setAdjudicationOutcome,
   sha256Text,
+  stageProgress,
   validateAdjudicationExport,
   validateAdjudicationInputs,
   validateAdjudicationSession,
   type AdjudicationRecord,
   type AdjudicationSession,
+  type AdjudicationStage,
   type ExpertRole,
   type JudgmentValue,
   type SourceExport,
@@ -29,7 +32,7 @@ import { canonicalEvaluationJson, validateEvaluationBundle } from './pairwiseEva
 import type { CandidateLabel, GeneratedFeedback, PairKey, PairwiseInputBundle } from './pairwiseEvaluationTypes'
 import './AdjudicationWorkbench.css'
 
-type Stage = 'reference' | 'readiness' | 'pairwise' | 'confirmation'
+type Stage = AdjudicationStage
 type Inputs = {
   bundle: PairwiseInputBundle | null
   bundleHash: string
@@ -469,18 +472,15 @@ export default function AdjudicationWorkbench() {
     pairwise: !session.finalized_at && refConfirmed && releaseDone,
     confirmation: session.finalized_at !== null || (refConfirmed && allDone),
   }
-  const summaries = {
-    reference_score: session.records.filter(record => record.judgment_type === 'reference_score' && record.status !== 'pending').length,
-    release_readiness: session.records.filter(record => record.judgment_type === 'release_readiness' && record.status !== 'pending').length,
-    pairwise_preference: session.records.filter(record => record.judgment_type === 'pairwise_preference' && record.status !== 'pending').length,
-  }
+  const progress = stageProgress(session, displayStage, activeCase.case_id)
   const referenceConfirmedCases = cases.filter(item => referenceStageConfirmed(session, item.case_id)).length
+  const progressProps = { stage: displayStage, progress, referenceConfirmedCases, finalized: Boolean(session.finalized_at) }
   const statusText = session.finalized_at ? 'Finalisiert · schreibgeschützt' : saveStatus === 'saving' ? 'Speichert …' : saveStatus === 'saved' ? 'Lokal gespeichert' : saveStatus === 'error' ? 'Speicherfehler' : 'Entwurf'
 
   return <AppShell workflow="Blinded adjudication" context={<><span>Baseline {session.baseline_id} · Revision {session.revision.number}</span><span>{session.attestation.researcher_id} · {statusText}</span></>}>
     {error && <div className="rating-error" role="alert">{error}</div>}
     <header className="adjudication-toolbar">
-      <div><strong>Blinde Expertenadjudikation</strong><span>162 Einheiten · {session.records.filter(record => record.status === 'unresolved').length} ungelöst</span></div>
+      <div><strong>Blinde Expertenadjudikation</strong></div>
       <div className="adjudication-toolbar-actions">
         <span className={`adjudication-save save-${saveStatus}`} role="status">{statusText}</span>
         <button className="icon-button" onClick={() => downloadJson('prebi-wp04-session-backup.json', session)}><Download size={16} />Sitzung sichern</button>
@@ -490,12 +490,7 @@ export default function AdjudicationWorkbench() {
     </header>
     {saveError && <div className="pairwise-save-error" role="alert">{saveError}</div>}
     <StageTabs stage={displayStage} onChange={setActiveStage} unlocked={stagesUnlocked} />
-    <div className="adjudication-summary" aria-label="Fortschritt">
-      <span>Referenz {summaries.reference_score}/54 · gemeinsam bestätigt {referenceConfirmedCases}/18 Fälle</span>
-      <span>Freigabe {summaries.release_readiness}/54</span>
-      <span>Paarpräferenz {summaries.pairwise_preference}/54</span>
-      <span>Übereinstimmungen {session.records.filter(record => record.status === 'agreed_without_adjudication').length}</span>
-    </div>
+    <AdjudicationSummary {...progressProps} />
     <div className="adjudication-case-picker">
       <label>Reflexion<select value={activeCaseIndex} onChange={event => setActiveCaseIndex(Number(event.target.value))}>
         {cases.map((item, index) => <option key={item.case_id} value={index}>Reflexion {index + 1} · {item.case_id}</option>)}
@@ -602,9 +597,6 @@ export default function AdjudicationWorkbench() {
       </section>}
     </main>}
 
-    <footer className="adjudication-footer">
-      <span>{session.records.filter(record => record.status === 'unresolved').length} ungelöst · {session.records.filter(record => record.status === 'pending').length} offen · {session.records.filter(record => record.status === 'agreed_without_adjudication').length} automatisch übernommen</span>
-      {session.finalized_at && <span>Originalexporte und Entscheidungen sind schreibgeschützt.</span>}
-    </footer>
+    <AdjudicationFooter {...progressProps} />
   </AppShell>
 }

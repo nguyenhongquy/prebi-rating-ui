@@ -10,6 +10,7 @@ export const EXPECTED_JUDGMENT_COUNT = 162
 
 export type ExpertRole = 'E01' | 'E02'
 export type JudgmentKind = 'reference_score' | 'release_readiness' | 'pairwise_preference'
+export type AdjudicationStage = 'reference' | 'readiness' | 'pairwise' | 'confirmation'
 export type JudgmentValue = number | ReleaseChoice | PairPreference
 export type DecisionStatus = 'agreed_without_adjudication' | 'consensus' | 'unresolved' | 'pending'
 
@@ -270,6 +271,9 @@ function validateSourceExport(
 function requireExpectedBundle(value: unknown): PairwiseInputBundle {
   const bundle = validateEvaluationBundle(value)
   if (bundle.cases.length !== EXPECTED_CASE_COUNT) throw new Error(`Das Evaluationspaket muss genau ${EXPECTED_CASE_COUNT} Fälle enthalten.`)
+  if (new Set(bundle.cases.map(item => item.reflection_id)).size !== EXPECTED_CASE_COUNT) {
+    throw new Error(`Das Evaluationspaket muss genau ${EXPECTED_CASE_COUNT} unterschiedliche Reflexions-IDs enthalten.`)
+  }
   const dimensionIds = bundle.reference_scoring.dimensions.map(dimension => dimension.dimension_id)
   if (dimensionIds.length !== 3 || !['SW', 'UA', 'HA'].every(id => dimensionIds.includes(id))) {
     throw new Error('Das Evaluationspaket muss die drei genehmigten Dimensionen SW, UA und HA enthalten.')
@@ -555,6 +559,31 @@ export function adjudicationComplete(session: AdjudicationSession): boolean {
   return session.records.length === EXPECTED_JUDGMENT_COUNT
     && session.records.every(recordComplete)
     && referenceStageConfirmed(session)
+}
+
+export function stageProgress(session: AdjudicationSession, stage: AdjudicationStage, caseId: string) {
+  if (!session.input_bundle.cases.some(item => item.case_id === caseId)) throw new Error('Unbekannter Evaluationsfall.')
+  if ((stage === 'readiness' || stage === 'pairwise') && !referenceStageConfirmed(session, caseId)) {
+    throw new Error('Feedbackurteile sind erst nach der gemeinsamen Referenzbestätigung zugänglich.')
+  }
+  if (stage === 'pairwise' && !readinessStageComplete(session, caseId)) {
+    throw new Error('Paarpräferenzen sind erst nach Abschluss der Freigabeurteile zugänglich.')
+  }
+  if (stage === 'confirmation' && !adjudicationComplete(session)) {
+    throw new Error('Die Gesamtübersicht ist erst nach Abschluss der Adjudikation zugänglich.')
+  }
+  const records = session.records.filter(record => {
+    if (stage === 'confirmation') return true
+    if (stage === 'reference') return record.judgment_type === 'reference_score'
+    return record.case_id === caseId && record.judgment_type === (stage === 'readiness' ? 'release_readiness' : 'pairwise_preference')
+  })
+  return {
+    total: records.length,
+    complete: records.filter(recordComplete).length,
+    unresolved: records.filter(record => record.status === 'unresolved').length,
+    pending: records.filter(record => record.status === 'pending').length,
+    agreed: records.filter(record => record.status === 'agreed_without_adjudication').length,
+  }
 }
 
 export function createAdjudicationSession(

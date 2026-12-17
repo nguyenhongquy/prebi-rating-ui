@@ -35,11 +35,15 @@ const {
   referenceStageConfirmed,
   setAdjudicationOutcome,
   sha256Text,
+  stageProgress,
   validateAdjudicationExport,
   validateAdjudicationInputs,
   validateAdjudicationSession,
 } = require(process.env.PREBI_ADJUDICATION_MODULE)
 const { AdjudicationPersistence } = require(persistenceModulePath)
+const { AdjudicationSummary, AdjudicationFooter } = require(join(dirname(persistenceModulePath), 'AdjudicationProgress.js'))
+const { createElement } = require('react')
+const { renderToStaticMarkup } = require('react-dom/server')
 const { canonicalEvaluationJson, pairCandidates, validateEvaluationBundle } = require(process.env.PREBI_PAIRWISE_VALIDATION_MODULE)
 const example = JSON.parse(readFileSync(new URL('../public/pairwise-evaluation-example.json', import.meta.url), 'utf8'))
 const now = '2026-12-17T02:00:00.000Z'
@@ -226,6 +230,77 @@ test('matching rejects duplicate cases, bundle mismatch, and candidate-map/orien
   await assert.rejects(() => validateAdjudicationInputs(bundle, sourceBundleHash, duplicateSources), /doppelte oder ungültige Fall-IDs/)
 
   await assert.rejects(() => validateAdjudicationInputs(bundle, 'f'.repeat(64), sources), /Prüfsumme des eingefrorenen Evaluationspakets/)
+})
+
+test('matching rejects duplicate reflection identities even when both hashed exports match the bundle', async () => {
+  const bundle = makeBundle()
+  bundle.cases[1].reflection_id = bundle.cases[0].reflection_id
+  const bundleHash = await sha256Text(canonicalEvaluationJson(bundle))
+  const makeSource = async (id, role) => {
+    const raw = JSON.stringify(makeExport(bundle, bundleHash, id, role))
+    return { evaluator_id: id, raw_json: raw, sha256: await sha256Text(raw) }
+  }
+  const sources = {
+    E01: await makeSource('expert-alpha', 'E01'),
+    E02: await makeSource('expert-beta', 'E02'),
+  }
+  await assert.rejects(() => validateAdjudicationInputs(bundle, bundleHash, sources), /unterschiedliche Reflexions-IDs/)
+})
+
+test('progress reveals only the authorized judgment stage and case', async () => {
+  const { session } = await fixture()
+  const caseId = session.input_bundle.cases[0].case_id
+  const initialReference = stageProgress(session, 'reference', caseId)
+  const renderProgress = (stage, progress) => {
+    const props = { stage, progress, referenceConfirmedCases: 0, finalized: false }
+    return renderToStaticMarkup(createElement(AdjudicationSummary, props)) + renderToStaticMarkup(createElement(AdjudicationFooter, props))
+  }
+  const changedFeedback = structuredClone(session)
+  for (const record of changedFeedback.records) {
+    if (record.judgment_type !== 'reference_score') record.status = 'unresolved'
+  }
+  assert.deepEqual(stageProgress(changedFeedback, 'reference', caseId), initialReference)
+  const referenceMarkup = renderProgress('reference', initialReference)
+  assert.equal(renderProgress('reference', stageProgress(changedFeedback, 'reference', caseId)), referenceMarkup)
+  assert.match(referenceMarkup, /Referenz.*54/)
+  assert.doesNotMatch(referenceMarkup, /Freigabe|Paarpräferenz|Gesamt|162/)
+  assert.equal(initialReference.total, 54)
+  assert.throws(() => stageProgress(session, 'readiness', caseId), /Referenzbestätigung/)
+  assert.throws(() => stageProgress(session, 'pairwise', caseId), /Referenzbestätigung/)
+  assert.throws(() => stageProgress(session, 'confirmation', caseId), /Gesamtübersicht/)
+
+  let next = session
+  for (const record of disagreements(next, 'reference_score').filter(record => record.case_id === caseId)) {
+    next = setAdjudicationOutcome(next, record.unit_id, 'consensus', record.original_e01, 'Rubrikanker geprüft.', now)
+  }
+  next = confirmReferenceStage(confirmReferenceStage(next, caseId, 'E01', now), caseId, 'E02', now)
+  const readiness = stageProgress(next, 'readiness', caseId)
+  const readinessMarkup = renderProgress('readiness', readiness)
+  assert.match(readinessMarkup, /Freigabe dieses Falls.*1\/3/)
+  assert.doesNotMatch(readinessMarkup, /Paarpräferenz|Gesamt|162/)
+  assert.equal(readiness.total, 3)
+  assert.equal(readiness.pending, 2)
+  assert.throws(() => stageProgress(next, 'pairwise', caseId), /Freigabeurteile/)
+  for (const record of disagreements(next, 'release_readiness').filter(record => record.case_id === caseId)) {
+    next = setAdjudicationOutcome(next, record.unit_id, 'consensus', record.original_e01, 'Freigabekriterium geprüft.', now)
+  }
+  assert.equal(stageProgress(next, 'readiness', caseId).complete, 3)
+  const pairwise = stageProgress(next, 'pairwise', caseId)
+  const pairwiseMarkup = renderProgress('pairwise', pairwise)
+  assert.match(pairwiseMarkup, /Paarpräferenz dieses Falls/)
+  assert.doesNotMatch(pairwiseMarkup, /Freigabe|Gesamt|162/)
+  assert.equal(pairwise.total, 3)
+  assert.notDeepEqual(pairwise, stageProgress(next, 'readiness', caseId))
+  const otherCaseId = next.input_bundle.cases[1].case_id
+  assert.throws(() => stageProgress(next, 'readiness', otherCaseId), /Referenzbestätigung/)
+
+  const finished = finishAll(next)
+  assert.equal(stageProgress(finished, 'confirmation', caseId).total, 162)
+  assert.match(renderProgress('confirmation', stageProgress(finished, 'confirmation', caseId)), /Gesamt.*162/)
+  const referenceRecord = finished.records.find(record => record.case_id === caseId && record.judgment_type === 'reference_score' && record.status === 'consensus')
+  const revised = setAdjudicationOutcome(finished, referenceRecord.unit_id, 'consensus', referenceRecord.consensus_value, 'Rubrik erneut geprüft.', now)
+  assert.throws(() => stageProgress(revised, 'readiness', caseId), /Referenzbestätigung/)
+  assert.throws(() => stageProgress(revised, 'confirmation', caseId), /Gesamtübersicht/)
 })
 
 test('agreements carry forward unchanged; disagreement rationale and original values are immutable', async () => {
