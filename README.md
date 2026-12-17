@@ -152,6 +152,30 @@ The app opens the blinded PReBi expert evaluation. Use the link, evaluator ID
 and bundle file provided by the research team. You do not need to install
 anything or create a GitHub account.
 
+## WP04 expert adjudication
+
+The separate local adjudication workspace is available at
+`?workflow=adjudication`. It requires the approved 18-case bundle and both
+completed independent exports. It checks each export against the bundle hash,
+protocol/rubric metadata, stable case and candidate identifiers, and all 162
+judgment units before presenting the researcher attestation.
+
+The researcher explicitly maps the two files to E01/E02 and attests the
+`hcii27-independent-v1` baseline and frozen status. This attestation is a
+researcher assertion; matching hashes and metadata do not cryptographically
+verify baseline provenance or finalization. Reference scoring is reviewed
+first and jointly confirmed before feedback is shown. Condition mappings are
+not displayed. Disagreements require a criterion-based rationale and an
+explicit consensus or unresolved outcome; agreements are carried forward.
+
+Drafts use a separate local IndexedDB key namespace and can be backed up.
+Final exports preserve the source bundle, exact source export contents and
+hashes, attestation, original judgments, decisions, rationales and
+confirmations. Finalized versions are read-only; corrections create linked
+revisions. Browser storage and downloaded files are not private or guaranteed
+durable. Use only the secure data handling procedure approved by the research
+team. Implementation tests use synthetic data only.
+
 ## Quick start
 
 1. Open the app link and enter your **Pseudonyme Bewertungs-ID** (see
