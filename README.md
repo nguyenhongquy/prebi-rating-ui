@@ -152,6 +152,78 @@ The app opens the blinded PReBi expert evaluation. Use the link, evaluator ID
 and bundle file provided by the research team. You do not need to install
 anything or create a GitHub account.
 
+## WP04 expert adjudication
+
+The separate local adjudication workspace is available at
+`?workflow=adjudication`. It requires the approved 18-case bundle and both
+completed independent exports. It checks each export against the bundle hash,
+protocol/rubric metadata, distinct reflection IDs, stable case and candidate identifiers, and all 162
+judgment units before presenting the researcher attestation.
+
+The researcher explicitly maps the two files to E01/E02 and attests the
+`hcii27-independent-v1` baseline and frozen status. This attestation is a
+researcher assertion; matching hashes and metadata do not cryptographically
+verify baseline provenance or finalization. Reference scoring is reviewed
+first and jointly confirmed before feedback is shown. Progress summaries show
+only reference judgments during reference scoring, then only the active case's
+authorized feedback stage until the complete joint review. Condition mappings are
+not displayed. Disagreements require an explicit consensus or unresolved
+outcome; agreements are carried forward.
+
+Drafts use a separate local IndexedDB key namespace and can be backed up.
+Final exports preserve the source bundle, exact source export contents and
+hashes, attestation, original judgments, decisions, rationales and
+confirmations. Finalized versions are read-only; corrections create linked
+revisions. Browser storage and downloaded files are not private or guaranteed
+durable. Use only the secure data handling procedure approved by the research
+team. Implementation tests use synthetic data only.
+
+Adjudication uses schema `1.2.0` and the separately versioned reason vocabulary
+`1.0.0`; independent-evaluation schemas are unchanged. Under the
+[published Gate A amendment](https://github.com/nguyenhongquy/prebi-rating-ui/issues/62#issuecomment-7827227416),
+written justification is optional for resolved readiness and pairwise
+disagreements when a standard structured reason is selected. It remains
+required for `other`, unresolved judgments, and resolved reference-score
+disagreements. Identical original judgments require no new reason or
+justification. The outcome-specific readiness wording in the
+[readiness correction](https://github.com/nguyenhongquy/prebi-rating-ui/issues/62#issuecomment-7800933306)
+and neutral wording for pairwise ties remain unchanged.
+
+The separate ambiguity flag applies only to reference judgments, uses their
+dimension, and does not change the decision. Changing a readiness outcome
+clears the editor's reason and justification for renewed review. Unsaved
+editor changes must be saved or discarded before navigation or confirmation.
+Reference confirmation is per reflection; multi-reflection batch confirmation
+remains deferred.
+
+Adjudication schemas `1.0.0` and `1.1.0` are rejected without automatic
+migration. Preserve original artifacts unchanged; do not silently migrate,
+overwrite, or discard them. The researcher confirmed that no genuine adjudication work was conducted using legacy schemas `1.0.0` or `1.1.0`; consequently, no legacy migration is currently required. Browser storage and all backup locations were not independently inventoried.
+
+Schema and workflow tests were reported passing (134/134), and the build was
+reported passing. WP04 was accepted at Gate B by the researcher on 18 December
+2026, based on Copilot-reported implementation and verification evidence.
+Acceptance does not authorize committing, pushing, merging, deployment, use of
+protected research data, or closure of issue #62; these remain subject to
+separate authorization. Passing checks do not constitute deployment
+authorization or research-use approval.
+
+The canonical SHA-256 of `reference_scoring` must be
+`c6611946bed40b956540d46c7d54b3765efa1c13c04ec4df761da7771e7e68d3`.
+It was derived from the exact SW/UA/HA dimensions in the
+[WP01 frozen rubric](https://github.com/nguyenhongquy/prebi_pilot_v1/blob/e6934d0/rubrics/unterrichtsreflexion-expert/1.2.0.json)
+(raw SHA-256 `8ee5a852690a8b198d4bb408de7fffebdb7eb9414430a77d9f57059467a20fe0`)
+and the [reference instructions](https://github.com/nguyenhongquy/prebi_pilot_v1/blob/e6934d0/prompts/reflection_reference_score/human/0.2.0.md)
+(raw SHA-256 `1c66396814bf9fbbdde5bf69f6fdc5b2f020bcfd860c1ff6646269b64ceb6737`).
+The locally displayed remaining rubric content is checked against canonical
+SHA-256 `1f91c9a46b695cbc11e238e5147529486257d64babcbc69d5531de926ac4e475`
+in the synthetic test suite; together these cover the complete frozen rubric.
+The readiness and pairwise prompts and response labels are from the
+[original independent evaluator](https://github.com/nguyenhongquy/prebi-rating-ui/blob/924f090fdbfba978f8c882c3a40377b06aea2f5e/src/PairwiseEvaluationWorkbench.tsx);
+the independent exports do not identify the exact deployed UI build. The
+hash check establishes content consistency, not institutional approval or
+baseline identity. Reason labels are documentation aids, not rubric criteria.
+
 ## Quick start
 
 1. Open the app link and enter your **Pseudonyme Bewertungs-ID** (see
