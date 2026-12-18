@@ -1,24 +1,56 @@
 import type { AdjudicationStage, stageProgress } from './adjudication'
+import type { ReflectionProgress } from './adjudicationNavigation'
 
 type Props = {
   stage: AdjudicationStage
   progress: ReturnType<typeof stageProgress>
-  referenceConfirmedCases: number
+  reflectionProgress: ReflectionProgress
+  globalProgress: {
+    complete: number
+    total: number
+    pending: number
+    confirmedReflections: number
+    reflectionTotal: number
+  }
+  finalizationReady: boolean
   finalized: boolean
 }
 
-export function AdjudicationSummary({ stage, progress, referenceConfirmedCases }: Props) {
+const confirmationLabels = {
+  current: 'aktuell',
+  missing: 'fehlt',
+  stale: 'veraltet',
+} as const
+
+export function AdjudicationSummary({ stage, progress, reflectionProgress, globalProgress, finalizationReady, finalized }: Props) {
   const label = {
     reference: 'Referenz',
     readiness: 'Freigabe dieses Falls',
     pairwise: 'Paarpräferenz dieses Falls',
     confirmation: 'Gesamt',
   }[stage]
-  return <div className="adjudication-summary" aria-label="Fortschritt">
-    <span>{label} {progress.complete}/{progress.total}</span>
-    {stage === 'reference' && <span>Gemeinsam bestätigt {referenceConfirmedCases}/18 Fälle</span>}
-    <span>Übereinstimmungen {progress.agreed}</span>
-  </div>
+  return <section className="adjudication-summary" aria-label="Fortschritt">
+    <div className="adjudication-summary-current">
+      <span>{label} {progress.complete}/{progress.total}</span>
+      <span>Übereinstimmungen {progress.agreed}</span>
+    </div>
+    <div className="adjudication-summary-reflection" aria-label="Fortschritt dieser Reflexion">
+      <span>Referenz {reflectionProgress.reference.complete}/{reflectionProgress.reference.total}</span>
+      <span>Freigabe {reflectionProgress.readiness.complete}/{reflectionProgress.readiness.total}</span>
+      <span>Paarpräferenz {reflectionProgress.pairwise.complete}/{reflectionProgress.pairwise.total}</span>
+      <span>E01 Referenzbestätigung: {confirmationLabels[reflectionProgress.confirmations.E01]}</span>
+      <span>E02 Referenzbestätigung: {confirmationLabels[reflectionProgress.confirmations.E02]}</span>
+    </div>
+    {reflectionProgress.complete && <p className="adjudication-reflection-complete" role="status">Alle 9 Urteile für diese Reflexion sind abgeschlossen.</p>}
+    <div className="adjudication-summary-global" aria-label="Gesamtfortschritt">
+      <span>Urteile abgeschlossen {globalProgress.complete}/{globalProgress.total}</span>
+      <span>{globalProgress.pending} offen</span>
+      <span>Referenzbestätigungen {globalProgress.confirmedReflections}/{globalProgress.reflectionTotal} Reflexionen</span>
+    </div>
+    {!finalizationReady && !finalized && <p className="adjudication-finalization-lock" role="status">
+      Die gemeinsame Endbestätigung wird freigegeben, sobald alle 162 Urteile abgeschlossen und alle Referenzbewertungen von E01 und E02 bestätigt sind.
+    </p>}
+  </section>
 }
 
 export function AdjudicationFooter({ progress, finalized }: Props) {

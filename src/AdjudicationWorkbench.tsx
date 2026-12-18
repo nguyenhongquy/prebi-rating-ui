@@ -19,6 +19,7 @@ import {
   referenceStageConfirmed,
   readinessReasons,
   pairwiseReasons,
+  EXPECTED_JUDGMENT_COUNT,
   setAdjudicationOutcome,
   setRubricAmbiguity,
   sha256Text,
@@ -34,6 +35,7 @@ import {
   type PrimaryReason,
   type SourceExport,
 } from './adjudication'
+import { nextUnfinishedReflection, reflectionProgress } from './adjudicationNavigation'
 import { canonicalEvaluationJson, validateEvaluationBundle } from './pairwiseEvaluationValidation'
 import type { CandidateLabel, GeneratedFeedback, PairKey, PairwiseInputBundle } from './pairwiseEvaluationTypes'
 import './AdjudicationWorkbench.css'
@@ -571,6 +573,7 @@ export default function AdjudicationWorkbench() {
   const referenceRecords = activeRecords.filter(record => record.judgment_type === 'reference_score')
   const readinessRecords = activeRecords.filter(record => record.judgment_type === 'release_readiness')
   const pairRecords = activeRecords.filter(record => record.judgment_type === 'pairwise_preference')
+  const selectedReflectionProgress = reflectionProgress(session, activeCase.case_id)
   const refConfirmed = referenceStageConfirmed(session, activeCase.case_id)
   const caseReferenceDone = referenceStageComplete(session, activeCase.case_id)
   const releaseDone = readinessStageComplete(session, activeCase.case_id)
@@ -593,9 +596,25 @@ export default function AdjudicationWorkbench() {
   }
   const progress = stageProgress(session, displayStage, activeCase.case_id)
   const referenceConfirmedCases = cases.filter(item => referenceStageConfirmed(session, item.case_id)).length
-  const progressProps = { stage: displayStage, progress, referenceConfirmedCases, finalized: Boolean(session.finalized_at) }
+  const completedJudgments = session.records.filter(record => record.status !== 'pending').length
+  const globalProgress = {
+    complete: completedJudgments,
+    total: EXPECTED_JUDGMENT_COUNT,
+    pending: session.records.filter(record => record.status === 'pending').length,
+    confirmedReflections: referenceConfirmedCases,
+    reflectionTotal: cases.length,
+  }
+  const progressProps = {
+    stage: displayStage,
+    progress,
+    reflectionProgress: selectedReflectionProgress,
+    globalProgress,
+    finalizationReady: allDone,
+    finalized: Boolean(session.finalized_at),
+  }
   const statusText = session.finalized_at ? 'Finalisiert · schreibgeschützt' : saveStatus === 'saving' ? 'Speichert …' : saveStatus === 'saved' ? 'Lokal gespeichert' : saveStatus === 'error' ? 'Speicherfehler' : 'Entwurf'
   const hasDirtyEditors = dirtyEditors.size > 0
+  const nextReflection = nextUnfinishedReflection(session, activeCaseIndex)
 
   return <AppShell workflow="Blinded adjudication" context={<><span>Baseline {session.baseline_id} · Revision {session.revision.number}</span><span>{session.attestation.researcher_id} · {statusText}</span></>}>
     {error && <div className="rating-error" role="alert">{error}</div>}
@@ -609,15 +628,30 @@ export default function AdjudicationWorkbench() {
       </div>
     </header>
     {saveError && <div className="pairwise-save-error" role="alert">{saveError}</div>}
-    {hasDirtyEditors && <p className="adjudication-unsaved-notice" role="status">Bitte speichern oder verwerfen Sie alle ungespeicherten Eingaben vor Navigation oder Bestätigung.</p>}
+    {hasDirtyEditors && <p id="adjudication-unsaved-notice" className="adjudication-unsaved-notice" role="status">Bitte speichern oder verwerfen Sie alle ungespeicherten Eingaben vor Navigation oder Bestätigung.</p>}
     <StageTabs stage={displayStage} onChange={setActiveStage} unlocked={hasDirtyEditors ? { reference: false, readiness: false, pairwise: false, confirmation: false } : stagesUnlocked} />
     <AdjudicationSummary {...progressProps} />
     <div className="adjudication-case-picker">
       <label>Reflexion<select disabled={hasDirtyEditors} value={activeCaseIndex} onChange={event => setActiveCaseIndex(Number(event.target.value))}>
         {cases.map((item, index) => <option key={item.case_id} value={index}>Reflexion {index + 1} · {item.case_id}</option>)}
       </select></label>
-      <span>{activeCaseIndex + 1} von {cases.length}</span>
+      <div className="adjudication-case-navigation">
+        <span>{activeCaseIndex + 1} von {cases.length}</span>
+        <button
+          className="icon-button"
+          type="button"
+          disabled={hasDirtyEditors || !nextReflection || Boolean(session.finalized_at)}
+          aria-describedby={hasDirtyEditors ? 'adjudication-unsaved-notice' : !nextReflection ? 'adjudication-next-complete' : undefined}
+          onClick={() => {
+            if (!nextReflection || hasDirtyEditors) return
+            setActiveCaseIndex(nextReflection.caseIndex)
+            setActiveStage(nextReflection.stage)
+            setError('')
+          }}
+        >Nächste offene Reflexion</button>
+      </div>
     </div>
+    {!nextReflection && <p id="adjudication-next-complete" className="adjudication-navigation-complete" role="status">Alle Reflexionen sind abgeschlossen. Wechseln Sie zur gemeinsamen Endbestätigung.</p>}
 
     {displayStage === 'reference' && <main className="adjudication-stage-content">
       <h1>1 · Reflexionsbewertung</h1>

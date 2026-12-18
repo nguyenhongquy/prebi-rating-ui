@@ -54,6 +54,7 @@ const {
   validateAdjudicationInputs,
   validateAdjudicationSession,
 } = require(process.env.PREBI_ADJUDICATION_MODULE)
+const { nextUnfinishedReflection, reflectionProgress } = require(join(dirname(process.env.PREBI_ADJUDICATION_MODULE), 'adjudicationNavigation.js'))
 const { AdjudicationPersistence } = require(persistenceModulePath)
 const { frozenRubricContext } = require(join(dirname(persistenceModulePath), 'frozenRubricContext.js'))
 const { AdjudicationSummary, AdjudicationFooter } = require(join(dirname(persistenceModulePath), 'AdjudicationProgress.js'))
@@ -96,7 +97,7 @@ function preferencesFor(evaluationCase, expert, index) {
   })
 }
 
-function makeExport(bundle, bundleHash, evaluatorId, expert) {
+function makeExport(bundle, bundleHash, evaluatorId, expert, bCTieCaseIndexes = [], readinessMismatchCaseIndexes = []) {
   return {
     schema_version: '1.2.0',
     protocol_id: bundle.protocol_id,
@@ -120,7 +121,7 @@ function makeExport(bundle, bundleHash, evaluatorId, expert) {
       const releaseE01 = Object.fromEntries(evaluationCase.candidates.map((candidate, candidateIndex) => [candidate.candidate_id, ['ready', 'edit', 'reject'][candidateIndex]]))
       const releaseE02 = Object.fromEntries(evaluationCase.candidates.map((candidate, candidateIndex) => [
         candidate.candidate_id,
-        (index === 0 || index === 3) && candidateIndex === 0 ? 'edit' : index === 0 && candidateIndex === 1 ? 'reject' : ['ready', 'edit', 'reject'][candidateIndex],
+        (index === 0 || index === 3 || readinessMismatchCaseIndexes.includes(index)) && candidateIndex === 0 ? 'edit' : index === 0 && candidateIndex === 1 ? 'reject' : ['ready', 'edit', 'reject'][candidateIndex],
       ]))
       const scores = expert === 'E01' ? scoreE01 : scoreE02
       return {
@@ -130,18 +131,21 @@ function makeExport(bundle, bundleHash, evaluatorId, expert) {
         reference_scores: Object.fromEntries(Object.entries(scores).map(([dimensionId, score]) => [dimensionId, { score }])),
         reference_confirmed_at: now,
         release_readiness: expert === 'E01' ? releaseE01 : releaseE02,
-        pairwise_preferences: preferencesFor(evaluationCase, expert, index),
+        pairwise_preferences: preferencesFor(evaluationCase, expert, index).map((preference, pairIndex) =>
+          bCTieCaseIndexes.includes(index) && pairIndex === 2
+            ? { ...preference, preference: 'tie', preferred_candidate_id: null }
+            : preference),
         completed_at: now,
       }
     }),
   }
 }
 
-async function fixture(evaluatorIds = ['expert-alpha', 'expert-beta']) {
+async function fixture(evaluatorIds = ['expert-alpha', 'expert-beta'], { bCTieCaseIndexes = [], readinessMismatchCaseIndexes = [] } = {}) {
   const bundle = makeBundle()
   const sourceBundleHash = await sha256Text(canonicalEvaluationJson(bundle))
-  const export1 = makeExport(bundle, sourceBundleHash, evaluatorIds[0], 'E01')
-  const export2 = makeExport(bundle, sourceBundleHash, evaluatorIds[1], 'E02')
+  const export1 = makeExport(bundle, sourceBundleHash, evaluatorIds[0], 'E01', bCTieCaseIndexes, readinessMismatchCaseIndexes)
+  const export2 = makeExport(bundle, sourceBundleHash, evaluatorIds[1], 'E02', bCTieCaseIndexes, readinessMismatchCaseIndexes)
   const sources = {
     E01: { evaluator_id: export1.evaluator_id, sha256: await sha256Text(JSON.stringify(export1)), raw_json: JSON.stringify(export1) },
     E02: { evaluator_id: export2.evaluator_id, sha256: await sha256Text(JSON.stringify(export2)), raw_json: JSON.stringify(export2) },
@@ -192,6 +196,28 @@ function finishAll(session, unresolvedUnitId) {
   session = resolveKind(session, 'release_readiness', unresolvedUnitId)
   session = resolveKind(session, 'pairwise_preference', unresolvedUnitId)
   return session
+}
+
+function resolveCaseKind(session, kind, caseId) {
+  for (const record of session.records.filter(item => item.case_id === caseId && item.judgment_type === kind && item.status === 'pending')) {
+    session = setAdjudicationOutcome(
+      session,
+      record.unit_id,
+      'consensus',
+      record.original_e01,
+      `Synthetic ${kind} decision.`,
+      now,
+      kind === 'reference_score' ? undefined : kind === 'release_readiness' ? 'assessment_accuracy' : 'reflection_fit',
+    )
+  }
+  return session
+}
+
+function completeCase(session, caseId) {
+  session = resolveCaseKind(session, 'reference_score', caseId)
+  session = confirmReferenceStage(confirmReferenceStage(session, caseId, 'E01', now), caseId, 'E02', now)
+  session = resolveCaseKind(session, 'release_readiness', caseId)
+  return resolveCaseKind(session, 'pairwise_preference', caseId)
 }
 
 async function assertRestoreRejectedWithoutWrite(existing, backup) {
@@ -277,12 +303,26 @@ test('matching rejects duplicate reflection identities even when both hashed exp
   await assert.rejects(() => validateAdjudicationInputs(bundle, bundleHash, sources), /unterschiedliche Reflexions-IDs/)
 })
 
-test('progress reveals only the authorized judgment stage and case', async () => {
+test('progress reports selected-reflection stages and global completion', async () => {
   const { session } = await fixture()
   const caseId = session.input_bundle.cases[0].case_id
   const initialReference = stageProgress(session, 'reference', caseId)
-  const renderProgress = (stage, progress) => {
-    const props = { stage, progress, referenceConfirmedCases: 0, finalized: false }
+  const renderProgress = (currentSession, stage, progress) => {
+    const globalComplete = currentSession.records.filter(record => record.status !== 'pending').length
+    const props = {
+      stage,
+      progress,
+      reflectionProgress: reflectionProgress(currentSession, caseId),
+      globalProgress: {
+        complete: globalComplete,
+        total: 162,
+        pending: currentSession.records.filter(record => record.status === 'pending').length,
+        confirmedReflections: currentSession.input_bundle.cases.filter(item => referenceStageConfirmed(currentSession, item.case_id)).length,
+        reflectionTotal: currentSession.input_bundle.cases.length,
+      },
+      finalizationReady: adjudicationComplete(currentSession),
+      finalized: false,
+    }
     return renderToStaticMarkup(createElement(AdjudicationSummary, props)) + renderToStaticMarkup(createElement(AdjudicationFooter, props))
   }
   const changedFeedback = structuredClone(session)
@@ -290,10 +330,15 @@ test('progress reveals only the authorized judgment stage and case', async () =>
     if (record.judgment_type !== 'reference_score') record.status = 'unresolved'
   }
   assert.deepEqual(stageProgress(changedFeedback, 'reference', caseId), initialReference)
-  const referenceMarkup = renderProgress('reference', initialReference)
-  assert.equal(renderProgress('reference', stageProgress(changedFeedback, 'reference', caseId)), referenceMarkup)
+  const referenceMarkup = renderProgress(session, 'reference', initialReference)
+  const changedFeedbackMarkup = renderProgress(changedFeedback, 'reference', stageProgress(changedFeedback, 'reference', caseId))
+  assert.notEqual(changedFeedbackMarkup, referenceMarkup)
   assert.match(referenceMarkup, /Referenz.*54/)
-  assert.doesNotMatch(referenceMarkup, /Freigabe|Paarpräferenz|Gesamt|162/)
+  assert.match(referenceMarkup, /Freigabe 1\/3/)
+  assert.match(referenceMarkup, /Urteile abgeschlossen \d+\/162/)
+  assert.match(referenceMarkup, /Referenzbestätigungen \d+\/18 Reflexionen/)
+  assert.match(referenceMarkup, /Die gemeinsame Endbestätigung wird freigegeben, sobald alle 162 Urteile abgeschlossen/)
+  assert.match(changedFeedbackMarkup, /Freigabe 3\/3/)
   assert.equal(initialReference.total, 54)
   assert.throws(() => stageProgress(session, 'readiness', caseId), /Referenzbestätigung/)
   assert.throws(() => stageProgress(session, 'pairwise', caseId), /Referenzbestätigung/)
@@ -305,9 +350,8 @@ test('progress reveals only the authorized judgment stage and case', async () =>
   }
   next = confirmReferenceStage(confirmReferenceStage(next, caseId, 'E01', now), caseId, 'E02', now)
   const readiness = stageProgress(next, 'readiness', caseId)
-  const readinessMarkup = renderProgress('readiness', readiness)
+  const readinessMarkup = renderProgress(next, 'readiness', readiness)
   assert.match(readinessMarkup, /Freigabe dieses Falls.*1\/3/)
-  assert.doesNotMatch(readinessMarkup, /Paarpräferenz|Gesamt|162/)
   assert.equal(readiness.total, 3)
   assert.equal(readiness.pending, 2)
   assert.throws(() => stageProgress(next, 'pairwise', caseId), /Freigabeurteile/)
@@ -316,9 +360,9 @@ test('progress reveals only the authorized judgment stage and case', async () =>
   }
   assert.equal(stageProgress(next, 'readiness', caseId).complete, 3)
   const pairwise = stageProgress(next, 'pairwise', caseId)
-  const pairwiseMarkup = renderProgress('pairwise', pairwise)
-  assert.match(pairwiseMarkup, /Paarpräferenz dieses Falls/)
-  assert.doesNotMatch(pairwiseMarkup, /Freigabe|Gesamt|162/)
+  const pairwiseMarkup = renderProgress(next, 'pairwise', pairwise)
+  assert.match(pairwiseMarkup, /Paarpräferenz dieses Falls.*\d\/3/)
+  assert.match(pairwiseMarkup, /Urteile abgeschlossen \d+\/162/)
   assert.equal(pairwise.total, 3)
   assert.notDeepEqual(pairwise, stageProgress(next, 'readiness', caseId))
   const otherCaseId = next.input_bundle.cases[1].case_id
@@ -326,11 +370,86 @@ test('progress reveals only the authorized judgment stage and case', async () =>
 
   const finished = finishAll(next)
   assert.equal(stageProgress(finished, 'confirmation', caseId).total, 162)
-  assert.match(renderProgress('confirmation', stageProgress(finished, 'confirmation', caseId)), /Gesamt.*162/)
+  const finishedMarkup = renderProgress(finished, 'confirmation', stageProgress(finished, 'confirmation', caseId))
+  assert.match(finishedMarkup, /Gesamt.*162/)
+  assert.doesNotMatch(finishedMarkup, /Die gemeinsame Endbestätigung wird freigegeben/)
   const referenceRecord = finished.records.find(record => record.case_id === caseId && record.judgment_type === 'reference_score' && record.status === 'consensus')
   const revised = setAdjudicationOutcome(finished, referenceRecord.unit_id, 'consensus', referenceRecord.consensus_value, 'Rubrik erneut geprüft.', now)
   assert.throws(() => stageProgress(revised, 'readiness', caseId), /Referenzbestätigung/)
   assert.throws(() => stageProgress(revised, 'confirmation', caseId), /Gesamtübersicht/)
+})
+
+test('reflection progress and next-open navigation preserve B-C tie agreement and stage gating', async () => {
+  const { session } = await fixture(undefined, { bCTieCaseIndexes: [0], readinessMismatchCaseIndexes: [1] })
+  const [firstCase, secondCase] = session.input_bundle.cases
+  const bCAgreement = session.records.find(record =>
+    record.case_id === firstCase.case_id && record.judgment_type === 'pairwise_preference' && record.pair_key === 'B-C')
+  assert.ok(bCAgreement)
+  assert.equal(bCAgreement.original_e01, 'tie')
+  assert.equal(bCAgreement.original_e02, 'tie')
+  assert.equal(bCAgreement.status, 'agreed_without_adjudication')
+  assert.equal(reflectionProgress(session, firstCase.case_id).pairwise.complete, 2)
+
+  const completedFirst = completeCase(session, firstCase.case_id)
+  const completedFirstProgress = reflectionProgress(completedFirst, firstCase.case_id)
+  assert.deepEqual(completedFirstProgress.reference, { complete: 3, total: 3 })
+  assert.deepEqual(completedFirstProgress.readiness, { complete: 3, total: 3 })
+  assert.deepEqual(completedFirstProgress.pairwise, { complete: 3, total: 3 })
+  assert.deepEqual(completedFirstProgress.confirmations, { E01: 'current', E02: 'current' })
+  assert.equal(completedFirstProgress.complete, true)
+  assert.deepEqual(nextUnfinishedReflection(completedFirst, 0), {
+    caseIndex: 1,
+    caseId: secondCase.case_id,
+    stage: 'reference',
+  })
+
+  let secondReferenceReady = resolveCaseKind(completedFirst, 'reference_score', secondCase.case_id)
+  secondReferenceReady = confirmReferenceStage(
+    confirmReferenceStage(secondReferenceReady, secondCase.case_id, 'E01', now),
+    secondCase.case_id,
+    'E02',
+    now,
+  )
+  assert.deepEqual(nextUnfinishedReflection(secondReferenceReady, 0), {
+    caseIndex: 1,
+    caseId: secondCase.case_id,
+    stage: 'readiness',
+  })
+
+  const secondReadinessComplete = resolveCaseKind(secondReferenceReady, 'release_readiness', secondCase.case_id)
+  assert.deepEqual(nextUnfinishedReflection(secondReadinessComplete, 0), {
+    caseIndex: 1,
+    caseId: secondCase.case_id,
+    stage: 'pairwise',
+  })
+
+  const confirmedReference = secondReadinessComplete.records.find(record =>
+    record.case_id === secondCase.case_id && record.judgment_type === 'reference_score' && record.status === 'consensus')
+  const staleReference = setAdjudicationOutcome(
+    secondReadinessComplete,
+    confirmedReference.unit_id,
+    'consensus',
+    confirmedReference.consensus_value,
+    'Synthetic reference revision invalidates confirmation.',
+    now,
+  )
+  assert.deepEqual(reflectionProgress(staleReference, secondCase.case_id).confirmations, { E01: 'missing', E02: 'missing' })
+  assert.equal(nextUnfinishedReflection(staleReference, 0).stage, 'reference')
+
+  const skipCompleted = completeCase(session, secondCase.case_id)
+  assert.equal(nextUnfinishedReflection(skipCompleted, 0).caseIndex, 2)
+
+  let wraparound = session
+  for (const evaluationCase of session.input_bundle.cases.slice(1)) {
+    wraparound = completeCase(wraparound, evaluationCase.case_id)
+  }
+  assert.deepEqual(nextUnfinishedReflection(wraparound, 17), {
+    caseIndex: 0,
+    caseId: firstCase.case_id,
+    stage: 'reference',
+  })
+  assert.equal(nextUnfinishedReflection(finishAll(session), 0), null)
+  assert.throws(() => nextUnfinishedReflection(session, 18), /ausgewählte Reflexion ist ungültig/)
 })
 
 test('agreements carry forward unchanged; disagreement rationale and original values are immutable', async () => {
