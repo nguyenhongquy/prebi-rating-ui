@@ -15,6 +15,32 @@ export class AdjudicationPersistence {
     return stored
   }
 
+  restoreBackup<T>(
+    backup: T,
+    validate: (value: unknown) => Promise<T>,
+  ): Promise<{ session: T; shouldPersist: boolean }> {
+    const operation = this.queue.catch(() => undefined).then(async () => {
+      if (!navigator.locks) throw new Error('Dieser Browser unterstützt keine sichere tabübergreifende Speicherung. Exportieren Sie eine Sitzungssicherung.')
+      return navigator.locks.request(`prebi:${this.key}`, async () => {
+        const stored = await readSession<unknown>(this.key)
+        if (stored === undefined) {
+          this.expected = undefined
+          return { session: backup, shouldPersist: true }
+        }
+
+        const existing = await validate(stored)
+        const storedFingerprint = canonicalEvaluationJson(stored)
+        if (canonicalEvaluationJson(existing) !== canonicalEvaluationJson(backup)) {
+          throw new Error('Die Sitzungssicherung unterscheidet sich vom vorhandenen lokalen Adjudikationsstand. Der lokale Stand bleibt unverändert.')
+        }
+        this.expected = storedFingerprint
+        return { session: existing, shouldPersist: false }
+      })
+    })
+    this.queue = operation.then(() => undefined, () => undefined)
+    return operation
+  }
+
   save(value: unknown): Promise<void> {
     const snapshot = structuredClone(value)
     const operation = this.queue.catch(() => undefined).then(async () => {

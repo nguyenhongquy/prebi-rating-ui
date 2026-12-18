@@ -293,6 +293,7 @@ export default function AdjudicationWorkbench() {
   const [dirtyEditors, setDirtyEditors] = useState<Set<string>>(new Set())
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const persistenceRef = useRef<{ key: string; storage: AdjudicationPersistence } | null>(null)
+  const skipSaveFingerprintRef = useRef<string | null>(null)
 
   const sourcePair = useMemo(() => inputs.sources.E01 && inputs.sources.E02
     ? { E01: inputs.sources.E01, E02: inputs.sources.E02 }
@@ -332,6 +333,9 @@ export default function AdjudicationWorkbench() {
 
   useEffect(() => {
     if (!session) return
+    const fingerprint = canonicalEvaluationJson(session)
+    if (skipSaveFingerprintRef.current === fingerprint) return
+    skipSaveFingerprintRef.current = null
     setSaveStatus('saving')
     setSaveError('')
     void persistenceFor(sessionKey(session)).save(session).then(() => setSaveStatus('saved')).catch(() => {
@@ -389,9 +393,17 @@ export default function AdjudicationWorkbench() {
     if (!file) return
     setError('')
     try {
-      const restored = await validateAdjudicationSession(JSON.parse(await readFile(file)) as unknown)
-      const stored = await persistenceFor(sessionKey(restored)).load()
-      if (stored !== undefined) await validateAdjudicationSession(stored)
+      const backup = await validateAdjudicationSession(JSON.parse(await readFile(file)) as unknown)
+      const restoration = await persistenceFor(sessionKey(backup))
+        .restoreBackup(backup, validateAdjudicationSession)
+      const restored = restoration.session
+      setSaveError('')
+      if (!restoration.shouldPersist) {
+        skipSaveFingerprintRef.current = canonicalEvaluationJson(restored)
+        setSaveStatus('saved')
+      } else {
+        skipSaveFingerprintRef.current = null
+      }
       setSession(restored)
       setActiveStage(restored.finalized_at ? 'confirmation' : 'reference')
       setActiveCaseIndex(0)

@@ -11,13 +11,22 @@ const require = createRequire(import.meta.url)
 const persistenceModulePath = process.env.PREBI_ADJUDICATION_PERSISTENCE_MODULE
 const localModulePath = join(dirname(persistenceModulePath), 'localSessions.js')
 const localEntries = new Map()
+const localStorageHarness = { readError: null, readHook: null, writeCount: 0 }
 require.cache[localModulePath] = {
   id: localModulePath,
   filename: localModulePath,
   loaded: true,
   exports: {
-    async readSession(key) { return structuredClone(localEntries.get(key)) },
-    async writeSession(key, value) { localEntries.set(key, structuredClone(value)) },
+    async readSession(key) {
+      const hookError = localStorageHarness.readHook?.(key)
+      if (hookError) throw hookError
+      if (localStorageHarness.readError) throw localStorageHarness.readError
+      return structuredClone(localEntries.get(key))
+    },
+    async writeSession(key, value) {
+      localStorageHarness.writeCount += 1
+      localEntries.set(key, structuredClone(value))
+    },
   },
 }
 const {
@@ -128,11 +137,11 @@ function makeExport(bundle, bundleHash, evaluatorId, expert) {
   }
 }
 
-async function fixture() {
+async function fixture(evaluatorIds = ['expert-alpha', 'expert-beta']) {
   const bundle = makeBundle()
   const sourceBundleHash = await sha256Text(canonicalEvaluationJson(bundle))
-  const export1 = makeExport(bundle, sourceBundleHash, 'expert-alpha', 'E01')
-  const export2 = makeExport(bundle, sourceBundleHash, 'expert-beta', 'E02')
+  const export1 = makeExport(bundle, sourceBundleHash, evaluatorIds[0], 'E01')
+  const export2 = makeExport(bundle, sourceBundleHash, evaluatorIds[1], 'E02')
   const sources = {
     E01: { evaluator_id: export1.evaluator_id, sha256: await sha256Text(JSON.stringify(export1)), raw_json: JSON.stringify(export1) },
     E02: { evaluator_id: export2.evaluator_id, sha256: await sha256Text(JSON.stringify(export2)), raw_json: JSON.stringify(export2) },
@@ -183,6 +192,20 @@ function finishAll(session, unresolvedUnitId) {
   session = resolveKind(session, 'release_readiness', unresolvedUnitId)
   session = resolveKind(session, 'pairwise_preference', unresolvedUnitId)
   return session
+}
+
+async function assertRestoreRejectedWithoutWrite(existing, backup) {
+  localEntries.clear()
+  const key = `adjudication::${existing.source_bundle_sha256}::${existing.source_exports.E01.sha256}::${existing.source_exports.E02.sha256}`
+  const original = structuredClone(existing)
+  localEntries.set(key, original)
+  localStorageHarness.writeCount = 0
+
+  await assert.rejects(
+    () => new AdjudicationPersistence(key).restoreBackup(backup, validateAdjudicationSession),
+  )
+  assert.deepEqual(localEntries.get(key), original)
+  assert.equal(localStorageHarness.writeCount, 0)
 }
 
 test('synthetic E01/E02 imports require explicit mapping, exact hashes, complete matching and attestation', async () => {
@@ -598,4 +621,324 @@ test('adjudication persistence has an isolated namespace, queued snapshots and c
   await unsupported.load()
   await assert.rejects(() => unsupported.save({ version: 1 }), /tabübergreifende Speicherung/)
   navigator.locks = webLocks
+})
+
+test('backup restoration permits a new local session and skips writes for identical content', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localStorageHarness.writeCount = 0
+
+  const persistence = new AdjudicationPersistence(key)
+  const first = await persistence.restoreBackup(session, validateAdjudicationSession)
+  assert.equal(first.shouldPersist, true)
+  await persistence.save(first.session)
+  assert.deepEqual(localEntries.get(key), session)
+  assert.equal(localStorageHarness.writeCount, 1)
+
+  const identical = await new AdjudicationPersistence(key).restoreBackup(
+    JSON.parse(JSON.stringify(session)),
+    validateAdjudicationSession,
+  )
+  assert.equal(identical.shouldPersist, false)
+  assert.deepEqual(identical.session, session)
+  assert.equal(localStorageHarness.writeCount, 1)
+  assert.deepEqual(localEntries.get(key), session)
+})
+
+test('React backup import rejects before activation, skips identical autosave, then saves edits', async () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const effectStart = workbench.indexOf('useEffect(() => {\n    if (!session) return')
+  const effectEnd = workbench.indexOf('}, [session])', effectStart)
+  const restoreStart = workbench.indexOf('const restoreBackup = async')
+  const restoreEnd = workbench.indexOf('\n  const begin =', restoreStart)
+  const saveEffect = workbench.slice(effectStart, effectEnd)
+  const restoreHandler = workbench.slice(restoreStart, restoreEnd)
+  assert.ok(effectStart >= 0 && effectEnd > effectStart)
+  assert.ok(restoreHandler.indexOf('await validateAdjudicationSession') < restoreHandler.indexOf('.restoreBackup(backup'))
+  assert.ok(restoreHandler.indexOf('.restoreBackup(backup') < restoreHandler.indexOf('setSession(restored)'))
+  assert.ok(saveEffect.indexOf('skipSaveFingerprintRef.current === fingerprint') < saveEffect.indexOf('.save(session)'))
+
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = session.records.find(item => item.judgment_type === 'reference_score' && item.original_e01 !== item.original_e02)
+  assert.ok(reference)
+  const storedSession = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Synthetic stored decision.', now)
+  const conflictingBackup = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e02, 'Synthetic conflicting backup.', now)
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, structuredClone(storedSession))
+  localStorageHarness.writeCount = 0
+
+  const persistence = new AdjudicationPersistence(key)
+  await persistence.load()
+  let activeSession = null
+  await assert.rejects(async () => {
+    const backup = await validateAdjudicationSession(conflictingBackup)
+    const result = await persistence.restoreBackup(backup, validateAdjudicationSession)
+    activeSession = result.session
+  })
+  assert.equal(activeSession, null)
+  assert.deepEqual(localEntries.get(key), storedSession)
+  assert.equal(localStorageHarness.writeCount, 0)
+
+  const backup = await validateAdjudicationSession(JSON.parse(JSON.stringify(storedSession)))
+  const result = await persistence.restoreBackup(backup, validateAdjudicationSession)
+  activeSession = result.session
+  let skippedFingerprint = canonicalEvaluationJson(activeSession)
+  const runAutosaveEffect = async value => {
+    const fingerprint = canonicalEvaluationJson(value)
+    if (skippedFingerprint === fingerprint) return
+    skippedFingerprint = null
+    await persistence.save(value)
+  }
+  await runAutosaveEffect(activeSession)
+  assert.deepEqual(localEntries.get(key), storedSession)
+  assert.equal(localStorageHarness.writeCount, 0)
+
+  const nextRecord = activeSession.records.find(item => item.judgment_type === 'reference_score'
+    && item.unit_id !== reference.unit_id && item.original_e01 !== item.original_e02)
+  const editedSession = setAdjudicationOutcome(activeSession, nextRecord.unit_id, 'consensus', nextRecord.original_e01, 'Synthetic subsequent edit.', now)
+  await runAutosaveEffect(editedSession)
+  assert.deepEqual(localEntries.get(key), editedSession)
+  assert.equal(localStorageHarness.writeCount, 1)
+})
+
+test('an identical restore follows queued saves and preserves cross-tab conflict protection', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = session.records.find(item => item.judgment_type === 'reference_score' && item.original_e01 !== item.original_e02)
+  assert.ok(reference)
+  const current = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Synthetic current decision.', now)
+  const staleSave = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e02, 'Synthetic stale decision.', now)
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, structuredClone(session))
+  const persistence = new AdjudicationPersistence(key)
+  await persistence.load()
+  const otherTab = new AdjudicationPersistence(key)
+  await otherTab.load()
+  await otherTab.save(current)
+  const writesBeforeRestore = localStorageHarness.writeCount
+
+  let releaseLock
+  let enterLock
+  const lockEntered = new Promise(resolve => { enterLock = resolve })
+  const lockGate = new Promise(resolve => { releaseLock = resolve })
+  const heldLock = navigator.locks.request(`prebi:${key}`, async () => {
+    enterLock()
+    await lockGate
+  })
+  await lockEntered
+
+  const pendingSave = persistence.save(staleSave)
+  let restorationPromise
+  try {
+    restorationPromise = new AdjudicationPersistence(key).restoreBackup(current, validateAdjudicationSession)
+  } finally {
+    releaseLock()
+  }
+  const [restored] = await Promise.all([restorationPromise, heldLock])
+  await assert.rejects(pendingSave, /anderes Fenster/)
+  assert.equal(restored.shouldPersist, false)
+  assert.deepEqual(localEntries.get(key), current)
+  assert.equal(localStorageHarness.writeCount, writesBeforeRestore)
+})
+
+test('R1: a conflicting backup must not cancel a legitimate queued save', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = session.records.find(item => item.judgment_type === 'reference_score' && item.original_e01 !== item.original_e02)
+  assert.ok(reference)
+  const saveB = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Synthetic queued decision B.', now)
+  const backupC = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e02, 'Synthetic conflicting backup C.', now)
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, structuredClone(session))
+  const persistence = new AdjudicationPersistence(key)
+  await persistence.load()
+
+  let releaseLock
+  let enterLock
+  const lockEntered = new Promise(resolve => { enterLock = resolve })
+  const lockGate = new Promise(resolve => { releaseLock = resolve })
+  const heldLock = navigator.locks.request(`prebi:${key}`, async () => {
+    enterLock()
+    await lockGate
+  })
+  await lockEntered
+
+  const pendingSave = persistence.save(saveB)
+  const restoration = persistence.restoreBackup(backupC, validateAdjudicationSession)
+  releaseLock()
+  await heldLock
+  await pendingSave
+  await assert.rejects(restoration, /unterscheidet sich/)
+  assert.deepEqual(localEntries.get(key), saveB)
+})
+
+test('R2: restoration read or validation failure does not cancel a legitimate queued save', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = session.records.find(item => item.judgment_type === 'reference_score' && item.original_e01 !== item.original_e02)
+  assert.ok(reference)
+  const saveB = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Synthetic queued decision B.', now)
+  const backupC = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e02, 'Synthetic backup C.', now)
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, structuredClone(session))
+  const persistence = new AdjudicationPersistence(key)
+  await persistence.load()
+
+  let releaseLock
+  let enterLock
+  const lockEntered = new Promise(resolve => { enterLock = resolve })
+  const lockGate = new Promise(resolve => { releaseLock = resolve })
+  const heldLock = navigator.locks.request(`prebi:${key}`, async () => {
+    enterLock()
+    await lockGate
+  })
+  await lockEntered
+
+  let readCount = 0
+  const storageReadFailure = new Error('Synthetic restoration-only read failure.')
+  localStorageHarness.readHook = readKey => {
+    if (readKey !== key) return null
+    readCount += 1
+    return readCount === 2 ? storageReadFailure : null
+  }
+  const pendingSave = persistence.save(saveB)
+  let restoration
+  try {
+    restoration = persistence.restoreBackup(backupC, validateAdjudicationSession)
+  } finally {
+    releaseLock()
+  }
+
+  try {
+    await heldLock
+    await pendingSave
+    await assert.rejects(restoration, /Synthetic restoration-only read failure/)
+    assert.equal(readCount, 2)
+    assert.deepEqual(localEntries.get(key), saveB)
+  } finally {
+    localStorageHarness.readHook = null
+  }
+
+  const validationPersistence = new AdjudicationPersistence(key)
+  await validationPersistence.load()
+  const nextReference = saveB.records.find(item => item.judgment_type === 'reference_score'
+    && item.unit_id !== reference.unit_id && item.original_e01 !== item.original_e02)
+  const saveD = setAdjudicationOutcome(saveB, nextReference.unit_id, 'consensus', nextReference.original_e01, 'Synthetic queued decision D.', now)
+  let releaseValidationLock
+  let enterValidationLock
+  const validationLockEntered = new Promise(resolve => { enterValidationLock = resolve })
+  const validationLockGate = new Promise(resolve => { releaseValidationLock = resolve })
+  const heldValidationLock = navigator.locks.request(`prebi:${key}`, async () => {
+    enterValidationLock()
+    await validationLockGate
+  })
+  await validationLockEntered
+
+  const pendingValidationSave = validationPersistence.save(saveD)
+  const validationFailure = validationPersistence.restoreBackup(backupC, async () => {
+    throw new Error('Synthetic existing-session validation failure.')
+  })
+  releaseValidationLock()
+  await heldValidationLock
+  await pendingValidationSave
+  await assert.rejects(validationFailure, /Synthetic existing-session validation failure/)
+  assert.deepEqual(localEntries.get(key), saveD)
+})
+
+test('backup restoration rejects older, same-revision divergent, finalized, and invalid local sessions without writes', async () => {
+  const { session } = await fixture()
+  const reference = session.records.find(item => item.judgment_type === 'reference_score' && item.original_e01 !== item.original_e02)
+  assert.ok(reference)
+  const olderBackup = session
+  const newerLocal = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Synthetic local decision.', now)
+  await assertRestoreRejectedWithoutWrite(newerLocal, olderBackup)
+
+  const localDecision = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Synthetic local decision.', now)
+  const sameRevisionBackup = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e02, 'Synthetic backup decision.', now)
+  assert.equal(localDecision.decision_revision, sameRevisionBackup.decision_revision)
+  await assertRestoreRejectedWithoutWrite(localDecision, sameRevisionBackup)
+
+  let finalized = finishAll(session)
+  finalized = confirmFinalStage(confirmFinalStage(finalized, 'E01', now), 'E02', now)
+  const correctedBackup = await createCorrectionRevision(finalized, 'Synthetic correction.', now)
+  assert.ok(finalized.finalized_at)
+  assert.equal(correctedBackup.revision.number, finalized.revision.number + 1)
+  await assertRestoreRejectedWithoutWrite(finalized, correctedBackup)
+
+  const invalidExisting = { ...session, schema_version: '9.9.9' }
+  await assertRestoreRejectedWithoutWrite(invalidExisting, session)
+})
+
+test('backup restoration rejects unreadable storage without writing', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, structuredClone(session))
+  localStorageHarness.writeCount = 0
+  localStorageHarness.readError = new Error('Synthetic storage read failure.')
+
+  try {
+    await assert.rejects(
+      () => new AdjudicationPersistence(key).restoreBackup(session, validateAdjudicationSession),
+      /Synthetic storage read failure/,
+    )
+    assert.deepEqual(localEntries.get(key), session)
+    assert.equal(localStorageHarness.writeCount, 0)
+  } finally {
+    localStorageHarness.readError = null
+  }
+})
+
+test('backup recovery preserves Web Lock optimistic conflicts and isolates source storage keys', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = session.records.find(item => item.judgment_type === 'reference_score' && item.original_e01 !== item.original_e02)
+  assert.ok(reference)
+  const changed = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Synthetic saved decision.', now)
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, structuredClone(session))
+  localStorageHarness.writeCount = 0
+
+  const firstTab = new AdjudicationPersistence(key)
+  const secondTab = new AdjudicationPersistence(key)
+  await firstTab.load()
+  await secondTab.load()
+  await firstTab.save(changed)
+  await assert.rejects(() => secondTab.save(session), /anderes Fenster/)
+  assert.deepEqual(localEntries.get(key), changed)
+
+  const secondSourceSession = (await fixture(['expert-gamma', 'expert-delta'])).session
+  const otherSourceKey = `adjudication::${secondSourceSession.source_bundle_sha256}::${secondSourceSession.source_exports.E01.sha256}::${secondSourceSession.source_exports.E02.sha256}`
+  assert.notEqual(otherSourceKey, key)
+  const otherSource = new AdjudicationPersistence(otherSourceKey)
+  assert.equal(await otherSource.load(), undefined)
+  await otherSource.save(secondSourceSession)
+  assert.deepEqual(localEntries.get(key), changed)
+  assert.deepEqual(localEntries.get(otherSourceKey), secondSourceSession)
+
+  const raceKey = `${key}::synthetic-race`
+  const importingTab = new AdjudicationPersistence(raceKey)
+  const competingTab = new AdjudicationPersistence(raceKey)
+  const importResult = await importingTab.restoreBackup(session, validateAdjudicationSession)
+  assert.equal(importResult.shouldPersist, true)
+  await competingTab.load()
+  await competingTab.save(changed)
+  await assert.rejects(() => importingTab.save(importResult.session), /anderes Fenster/)
+  assert.deepEqual(localEntries.get(raceKey), changed)
+})
+
+test('normal local-session recovery validates and preserves the stored session', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, structuredClone(session))
+  localStorageHarness.writeCount = 0
+
+  const stored = await new AdjudicationPersistence(key).load()
+  const recovered = await validateAdjudicationSession(stored)
+  assert.deepEqual(recovered, session)
+  assert.deepEqual(localEntries.get(key), session)
+  assert.equal(localStorageHarness.writeCount, 0)
 })
