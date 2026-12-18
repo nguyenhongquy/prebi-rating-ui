@@ -4,7 +4,10 @@ import { canonicalEvaluationJson, isValidReferenceScore, pairCandidates, validat
 export const ADJUDICATION_BASELINE_ID = 'hcii27-independent-v1'
 export const ADJUDICATION_PROTOCOL_ID = 'hcii27_expert_adjudication'
 export const ADJUDICATION_PROTOCOL_VERSION = '1.0.0'
-export const ADJUDICATION_SCHEMA_VERSION = '1.0.0'
+export const ADJUDICATION_SCHEMA_VERSION = '1.2.0'
+export const REASON_VOCABULARY_VERSION = '1.0.0'
+export const REFERENCE_RATIONALE_STARTER = 'Die gewählte Punktzahl entspricht den Bewertungsrubrikkriterien für diese Dimension, weil …'
+export const FROZEN_REFERENCE_SHA256 = 'c6611946bed40b956540d46c7d54b3765efa1c13c04ec4df761da7771e7e68d3'
 export const EXPECTED_CASE_COUNT = 18
 export const EXPECTED_JUDGMENT_COUNT = 162
 
@@ -13,6 +16,42 @@ export type JudgmentKind = 'reference_score' | 'release_readiness' | 'pairwise_p
 export type AdjudicationStage = 'reference' | 'readiness' | 'pairwise' | 'confirmation'
 export type JudgmentValue = number | ReleaseChoice | PairPreference
 export type DecisionStatus = 'agreed_without_adjudication' | 'consensus' | 'unresolved' | 'pending'
+export type PrimaryReason = 'assessment_accuracy' | 'improvement_guidance' | 'clarity_completeness' | 'reflection_fit' | 'clarity_structure' | 'other'
+
+export const readinessReasons: Record<ReleaseChoice, Record<'assessment_accuracy' | 'improvement_guidance' | 'clarity_completeness' | 'other', string>> = {
+  ready: {
+    assessment_accuracy: 'Die fachliche Angemessenheit spricht für eine Freigabe ohne Änderungen.',
+    improvement_guidance: 'Die Verbesserungshinweise sprechen für eine Freigabe ohne Änderungen.',
+    clarity_completeness: 'Verständlichkeit und Vollständigkeit sprechen für eine Freigabe ohne Änderungen.',
+    other: 'Sonstiger Grund',
+  },
+  edit: {
+    assessment_accuracy: 'Die fachliche Angemessenheit erfordert eine Bearbeitung vor der Freigabe.',
+    improvement_guidance: 'Die Verbesserungshinweise erfordern eine Bearbeitung vor der Freigabe.',
+    clarity_completeness: 'Verständlichkeit oder Vollständigkeit erfordern eine Bearbeitung vor der Freigabe.',
+    other: 'Sonstiger Grund',
+  },
+  reject: {
+    assessment_accuracy: 'Die fachliche Angemessenheit spricht gegen eine Freigabe.',
+    improvement_guidance: 'Die Verbesserungshinweise sprechen gegen eine Freigabe.',
+    clarity_completeness: 'Verständlichkeit oder Vollständigkeit sprechen gegen eine Freigabe.',
+    other: 'Sonstiger Grund',
+  },
+}
+
+export function pairwiseReasons(value: PairPreference): Record<'reflection_fit' | 'improvement_guidance' | 'clarity_structure' | 'other', string> {
+  return value === 'tie' ? {
+    reflection_fit: 'Beide Rückmeldungen passen in vergleichbarem Maße zur Reflexion.',
+    improvement_guidance: 'Beide Rückmeldungen bieten vergleichbar hilfreiche Verbesserungshinweise.',
+    clarity_structure: 'Beide Rückmeldungen sind hinsichtlich Verständlichkeit und Struktur vergleichbar.',
+    other: 'Sonstiger Grund',
+  } : {
+    reflection_fit: 'Dieses Feedback passt besser zur Reflexion.',
+    improvement_guidance: 'Dieses Feedback bietet hilfreichere Verbesserungshinweise.',
+    clarity_structure: 'Dieses Feedback ist verständlicher und besser strukturiert.',
+    other: 'Sonstiger Grund',
+  }
+}
 
 export type SourceExport = {
   evaluator_id: string
@@ -43,6 +82,9 @@ export type AdjudicationRecord = {
   status: DecisionStatus
   consensus_value?: JudgmentValue
   rationale?: string
+  primary_reason?: PrimaryReason
+  reason_vocabulary_version?: typeof REASON_VOCABULARY_VERSION
+  rubric_ambiguity?: { dimension_id: string; explanation?: string }
 }
 
 export type BlindedFeedbackCandidate = {
@@ -399,6 +441,9 @@ function normalizeExportInput(value: unknown): ExportInput {
 
 async function validateSourcePair(bundle: PairwiseInputBundle, bundleHash: string, sourceInput: unknown) {
   const sources = normalizeExportInput(sourceInput)
+  if (await sha256Text(canonicalEvaluationJson(bundle.reference_scoring)) !== FROZEN_REFERENCE_SHA256) {
+    throw new Error('Referenzrubrik oder Bewertungsleitfaden weichen vom eingefrorenen WP01-Vertrag ab.')
+  }
   if (!validHash(bundleHash)) throw new Error('Die Quellenpaket-Prüfsumme ist ungültig.')
   const expectedHash = await sha256Text(canonicalEvaluationJson(bundle))
   if (expectedHash !== bundleHash) throw new Error('Die Prüfsumme des eingefrorenen Evaluationspakets stimmt nicht.')
@@ -490,7 +535,7 @@ function normalizedRecords(value: unknown, expected: AdjudicationRecord[], allow
   return value.map(raw => {
     const input = exactKeys(raw,
       ['unit_id', 'case_id', 'judgment_type', 'original_e01', 'original_e02', 'status'],
-      ['dimension_id', 'candidate_id', 'pair_key', 'candidate_1', 'candidate_2', 'consensus_value', 'rationale'],
+      ['dimension_id', 'candidate_id', 'pair_key', 'candidate_1', 'candidate_2', 'consensus_value', 'rationale', 'primary_reason', 'reason_vocabulary_version', 'rubric_ambiguity'],
       'Ein Adjudikationsurteil enthält unbekannte oder fehlende Felder.')
     if (typeof input.unit_id !== 'string' || seen.has(input.unit_id)) throw new Error('Die Adjudikation enthält doppelte oder ungültige Urteileinheiten.')
     seen.add(input.unit_id)
@@ -502,21 +547,33 @@ function normalizedRecords(value: unknown, expected: AdjudicationRecord[], allow
       throw new Error('Ein Originalurteil oder eine stabile Urteilszuordnung wurde verändert.')
     }
     const disagreement = source.original_e01 !== source.original_e02
+    if (input.rubric_ambiguity !== undefined) {
+      const ambiguity = exactKeys(input.rubric_ambiguity, ['dimension_id'], ['explanation'], 'Die Rubrik-Unklarheit ist ungültig.')
+      if (source.judgment_type !== 'reference_score'
+        || !['SW', 'UA', 'HA'].includes(String(ambiguity.dimension_id))
+        || ambiguity.dimension_id !== source.dimension_id
+        || (ambiguity.explanation !== undefined && typeof ambiguity.explanation !== 'string')) {
+        throw new Error('Die Rubrik-Unklarheit benötigt eine gültige zugehörige Dimension.')
+      }
+    }
     const status = input.status as DecisionStatus
     if (!['agreed_without_adjudication', 'consensus', 'unresolved', 'pending'].includes(status)
       || (!allowPending && status === 'pending')) throw new Error('Ein Adjudikationsstatus ist ungültig oder unvollständig.')
     if (!disagreement) {
-      if (status !== 'agreed_without_adjudication' || input.consensus_value !== source.original_e01 || input.rationale !== undefined) {
+      if (status !== 'agreed_without_adjudication' || input.consensus_value !== source.original_e01 || input.rationale !== undefined || input.primary_reason !== undefined || input.reason_vocabulary_version !== undefined) {
         throw new Error('Identische Originalurteile müssen unverändert als Übereinstimmung übernommen werden.')
       }
     } else {
       if (status === 'agreed_without_adjudication') throw new Error('Abweichende Originalurteile dürfen nicht als Übereinstimmung übernommen werden.')
       if (status === 'pending') {
-        if (input.consensus_value !== undefined || input.rationale !== undefined) throw new Error('Offene Urteile dürfen kein vorgetäuschtes Ergebnis enthalten.')
+        if (input.consensus_value !== undefined || input.rationale !== undefined || input.primary_reason !== undefined || input.reason_vocabulary_version !== undefined) throw new Error('Offene Urteile dürfen kein vorgetäuschtes Ergebnis enthalten.')
       } else {
-        if (typeof input.rationale !== 'string' || !input.rationale.trim()) throw new Error('Für jede abweichende Bewertung ist eine kriteriumsbezogene Begründung erforderlich.')
-        if (status === 'unresolved' && input.consensus_value !== undefined) throw new Error('Ein ungelöstes Urteil darf keinen Konsenswert enthalten.')
-        if (status === 'consensus' && !validValue(source, input.consensus_value)) throw new Error('Der Konsenswert liegt außerhalb der genehmigten Urteilskategorien.')
+        validateNewOutcome(source, status, input.consensus_value, input.rationale, input.primary_reason)
+        if (status === 'consensus' && source.judgment_type !== 'reference_score') {
+          if (input.reason_vocabulary_version !== REASON_VOCABULARY_VERSION) throw new Error('Die Version des Begründungsvokabulars fehlt oder wird nicht unterstützt.')
+        } else if (input.primary_reason !== undefined || input.reason_vocabulary_version !== undefined) {
+          throw new Error('Für dieses Urteil darf kein strukturierter Konsensgrund gespeichert werden.')
+        }
       }
     }
     return input as unknown as AdjudicationRecord
@@ -635,6 +692,8 @@ async function createAdjudicationSessionAsync(
 }
 
 export async function validateAdjudicationSession(value: unknown): Promise<AdjudicationSession> {
+  const version = object(value, 'Die Adjudikationssitzung ist ungültig.').schema_version
+  if (version === '1.0.0' || version === '1.1.0') throw new Error(`Legacy-Adjudikation ${version} wird nicht automatisch migriert. Bewahren Sie das Original auf und klären Sie die weitere Verwendung.`)
   const raw = exactKeys(value, expectedSessionKeys(), [], 'Die Adjudikationssitzung enthält unbekannte oder fehlende Felder.')
   if (raw.kind !== 'prebi_expert_adjudication_session'
     || raw.schema_version !== ADJUDICATION_SCHEMA_VERSION
@@ -692,11 +751,22 @@ function ensureEditable(session: AdjudicationSession): void {
   if (session.finalized_at) throw new Error('Finalisierte Adjudikationen sind unveränderlich. Erstellen Sie eine verknüpfte Korrekturversion.')
 }
 
-function validateNewOutcome(record: AdjudicationRecord, status: 'consensus' | 'unresolved', value: unknown, rationale: string): void {
+function validateNewOutcome(record: AdjudicationRecord, status: 'consensus' | 'unresolved', value: unknown, rationale: unknown, reason: unknown): void {
   if (record.status === 'agreed_without_adjudication') throw new Error('Identische Originalurteile werden unverändert übernommen und können nicht bearbeitet werden.')
-  if (typeof rationale !== 'string' || !rationale.trim()) throw new Error('Für jede Abweichung ist eine kriteriumsbezogene Begründung erforderlich.')
   if (status === 'consensus' && !validValue(record, value)) throw new Error('Der Konsenswert liegt außerhalb der genehmigten Urteilskategorien.')
   if (status === 'unresolved' && value !== undefined) throw new Error('Ein ungelöstes Urteil darf keinen Konsenswert enthalten.')
+  if (status === 'consensus' && record.judgment_type !== 'reference_score') {
+    const choices = record.judgment_type === 'release_readiness'
+      ? readinessReasons[value as ReleaseChoice]
+      : pairwiseReasons(value as PairPreference)
+    if (typeof reason !== 'string' || !Object.hasOwn(choices, reason)) throw new Error('Wählen Sie genau einen gültigen Hauptgrund.')
+  } else if (reason !== undefined) throw new Error('Für dieses Urteil darf kein strukturierter Konsensgrund gespeichert werden.')
+  const required = record.judgment_type === 'reference_score' || status === 'unresolved' || reason === 'other'
+  if ((rationale !== undefined && typeof rationale !== 'string') || (required && (typeof rationale !== 'string' || !rationale.trim()))) {
+    throw new Error('Für Referenzurteile, ungelöste Urteile und „Sonstiger Grund“ ist eine kriteriumsbezogene Begründung erforderlich.')
+  }
+  if (record.judgment_type === 'reference_score' && typeof rationale === 'string' && rationale.trim().startsWith(REFERENCE_RATIONALE_STARTER)
+    && !rationale.trim().slice(REFERENCE_RATIONALE_STARTER.length).trim()) throw new Error('Der Begründungsvorschlag muss ergänzt oder ersetzt werden.')
 }
 
 export function setAdjudicationOutcome(
@@ -706,12 +776,13 @@ export function setAdjudicationOutcome(
   value: JudgmentValue | undefined,
   rationale: string,
   now = new Date().toISOString(),
+  reason?: PrimaryReason,
 ): AdjudicationSession {
   ensureEditable(session)
   const index = session.records.findIndex(record => record.unit_id === unitId)
   if (index < 0) throw new Error('Unbekannte Urteileinheit.')
   const record = session.records[index]
-  validateNewOutcome(record, status, value, rationale)
+  validateNewOutcome(record, status, value, rationale, reason)
   if (record.judgment_type !== 'reference_score' && !referenceStageConfirmed(session, record.case_id)) {
     throw new Error('Feedbackurteile sind erst nach vollständiger und gemeinsam bestätigter Referenzbewertung dieses Falls zugänglich.')
   }
@@ -724,9 +795,15 @@ export function setAdjudicationOutcome(
     ...record,
     status,
     ...(status === 'consensus' ? { consensus_value: value } : {}),
-    rationale: rationale.trim(),
+    ...(reason ? { primary_reason: reason, reason_vocabulary_version: REASON_VOCABULARY_VERSION } : {}),
   }
+  if (rationale.trim()) records[index].rationale = rationale.trim()
+  else delete records[index].rationale
   if (status === 'unresolved') delete records[index].consensus_value
+  if (!reason) {
+    delete records[index].primary_reason
+    delete records[index].reason_vocabulary_version
+  }
   const isReference = record.judgment_type === 'reference_score'
   return {
     ...session,
@@ -740,6 +817,37 @@ export function setAdjudicationOutcome(
       : session.reference_confirmations,
     final_confirmations: {},
     finalized_at: null,
+    updated_at: now,
+  }
+}
+
+export function setRubricAmbiguity(
+  session: AdjudicationSession,
+  unitId: string,
+  ambiguity: AdjudicationRecord['rubric_ambiguity'],
+  now = new Date().toISOString(),
+): AdjudicationSession {
+  ensureEditable(session)
+  const index = session.records.findIndex(record => record.unit_id === unitId)
+  if (index < 0) throw new Error('Unbekannte Urteileinheit.')
+  const record = session.records[index]
+  if (record.judgment_type !== 'reference_score') throw new Error('Rubrik-Unklarheiten können nur für Referenzurteile markiert werden.')
+  if (ambiguity && (!['SW', 'UA', 'HA'].includes(ambiguity.dimension_id)
+    || record.dimension_id !== ambiguity.dimension_id
+    || (ambiguity.explanation !== undefined && typeof ambiguity.explanation !== 'string'))) {
+    throw new Error('Die Rubrik-Unklarheit benötigt eine gültige zugehörige Dimension.')
+  }
+  validTimestamp(now, 'now')
+  const records = [...session.records]
+  records[index] = { ...record }
+  if (ambiguity) records[index].rubric_ambiguity = { ...ambiguity }
+  else delete records[index].rubric_ambiguity
+  return {
+    ...session, records,
+    reference_revisions: { ...session.reference_revisions, [record.case_id]: session.reference_revisions[record.case_id] + 1 },
+    decision_revision: session.decision_revision + 1,
+    reference_confirmations: { ...session.reference_confirmations, [record.case_id]: {} },
+    final_confirmations: {},
     updated_at: now,
   }
 }

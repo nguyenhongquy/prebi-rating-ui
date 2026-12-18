@@ -22,6 +22,10 @@ require.cache[localModulePath] = {
 }
 const {
   ADJUDICATION_BASELINE_ID,
+  FROZEN_REFERENCE_SHA256,
+  REFERENCE_RATIONALE_STARTER,
+  readinessReasons,
+  pairwiseReasons,
   adjudicationComplete,
   blindedFeedbackForStage,
   confirmFinalStage,
@@ -34,6 +38,7 @@ const {
   referenceStageComplete,
   referenceStageConfirmed,
   setAdjudicationOutcome,
+  setRubricAmbiguity,
   sha256Text,
   stageProgress,
   validateAdjudicationExport,
@@ -41,6 +46,7 @@ const {
   validateAdjudicationSession,
 } = require(process.env.PREBI_ADJUDICATION_MODULE)
 const { AdjudicationPersistence } = require(persistenceModulePath)
+const { frozenRubricContext } = require(join(dirname(persistenceModulePath), 'frozenRubricContext.js'))
 const { AdjudicationSummary, AdjudicationFooter } = require(join(dirname(persistenceModulePath), 'AdjudicationProgress.js'))
 const { createElement } = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
@@ -105,7 +111,7 @@ function makeExport(bundle, bundleHash, evaluatorId, expert) {
       const releaseE01 = Object.fromEntries(evaluationCase.candidates.map((candidate, candidateIndex) => [candidate.candidate_id, ['ready', 'edit', 'reject'][candidateIndex]]))
       const releaseE02 = Object.fromEntries(evaluationCase.candidates.map((candidate, candidateIndex) => [
         candidate.candidate_id,
-        index === 0 && candidateIndex === 0 ? 'edit' : index === 0 && candidateIndex === 1 ? 'reject' : ['ready', 'edit', 'reject'][candidateIndex],
+        (index === 0 || index === 3) && candidateIndex === 0 ? 'edit' : index === 0 && candidateIndex === 1 ? 'reject' : ['ready', 'edit', 'reject'][candidateIndex],
       ]))
       const scores = expert === 'E01' ? scoreE01 : scoreE02
       return {
@@ -157,6 +163,7 @@ function resolveKind(session, kind, unresolvedUnitId) {
       unresolved ? undefined : record.original_e01,
       `${record.judgment_type} criterion considered.`,
       now,
+      unresolved || kind === 'reference_score' ? undefined : kind === 'release_readiness' ? 'assessment_accuracy' : 'reflection_fit',
     )
   }
   return session
@@ -282,7 +289,7 @@ test('progress reveals only the authorized judgment stage and case', async () =>
   assert.equal(readiness.pending, 2)
   assert.throws(() => stageProgress(next, 'pairwise', caseId), /Freigabeurteile/)
   for (const record of disagreements(next, 'release_readiness').filter(record => record.case_id === caseId)) {
-    next = setAdjudicationOutcome(next, record.unit_id, 'consensus', record.original_e01, 'Freigabekriterium geprüft.', now)
+    next = setAdjudicationOutcome(next, record.unit_id, 'consensus', record.original_e01, 'Freigabekriterium geprüft.', now, 'assessment_accuracy')
   }
   assert.equal(stageProgress(next, 'readiness', caseId).complete, 3)
   const pairwise = stageProgress(next, 'pairwise', caseId)
@@ -337,12 +344,12 @@ test('reference-first gating, blinded display data and pairwise orientation are 
   assert.match(workbench, /blindedFeedbackForStage\(session\.input_bundle, activeCase\.case_id, displayStage\)/)
 
   const readinessMismatch = disagreements(session, 'release_readiness')[0]
-  assert.throws(() => setAdjudicationOutcome(session, readinessMismatch.unit_id, 'consensus', readinessMismatch.original_e01, 'category reason', now), /Referenzbewertung/)
+  assert.throws(() => setAdjudicationOutcome(session, readinessMismatch.unit_id, 'consensus', readinessMismatch.original_e01, 'category reason', now, 'assessment_accuracy'), /Referenzbewertung/)
   let next = resolveKind(session, 'reference_score')
   assert.equal(referenceStageComplete(next), true)
   assert.equal(referenceStageConfirmed(next), false)
   next = confirmReferenceStage(next, evaluationCase.case_id, 'E01', now)
-  assert.throws(() => setAdjudicationOutcome(next, readinessMismatch.unit_id, 'consensus', readinessMismatch.original_e01, 'category reason', now), /Referenzbewertung/)
+  assert.throws(() => setAdjudicationOutcome(next, readinessMismatch.unit_id, 'consensus', readinessMismatch.original_e01, 'category reason', now, 'assessment_accuracy'), /Referenzbewertung/)
   next = confirmReferenceStage(next, evaluationCase.case_id, 'E02', now)
   assert.equal(referenceStageConfirmed(next, evaluationCase.case_id), true)
   const referenceConsensus = next.records.find(record => record.case_id === evaluationCase.case_id && record.judgment_type === 'reference_score' && record.status === 'consensus')
@@ -351,12 +358,13 @@ test('reference-first gating, blinded display data and pairwise orientation are 
   assert.deepEqual(next.reference_confirmations[evaluationCase.case_id], {})
   next = confirmReferenceStage(next, evaluationCase.case_id, 'E01', now)
   next = confirmReferenceStage(next, evaluationCase.case_id, 'E02', now)
-  next = setAdjudicationOutcome(next, readinessMismatch.unit_id, 'consensus', readinessMismatch.original_e01, 'category reason', now)
+  next = setAdjudicationOutcome(next, readinessMismatch.unit_id, 'consensus', readinessMismatch.original_e01, 'category reason', now, 'assessment_accuracy')
   const pairMismatch = disagreements(next, 'pairwise_preference')[0]
-  assert.throws(() => setAdjudicationOutcome(next, pairMismatch.unit_id, 'consensus', 'first', 'pair reason', now), /Freigabeurteile/)
+  assert.throws(() => setAdjudicationOutcome(next, pairMismatch.unit_id, 'consensus', 'first', 'pair reason', now, 'reflection_fit'), /Freigabeurteile/)
+  next = confirmReference(next)
   next = resolveKind(next, 'release_readiness')
   assert.equal(readinessStageComplete(next), true)
-  next = setAdjudicationOutcome(next, pairMismatch.unit_id, 'consensus', 'first', 'pair reason', now)
+  next = setAdjudicationOutcome(next, pairMismatch.unit_id, 'consensus', 'first', 'pair reason', now, 'reflection_fit')
   assert.equal(pairwiseStageComplete(next), false)
 
   const pairRecord = next.records.find(record => record.judgment_type === 'pairwise_preference')
@@ -378,7 +386,7 @@ test('unresolved outcomes remain explicit and final export needs same-version du
   assert.equal(next.finalized_at, null)
   assert.throws(() => createAdjudicationExport(next), /E01 und E02/)
   const editableRecord = next.records.find(record => record.judgment_type === 'pairwise_preference' && record.status === 'consensus')
-  next = setAdjudicationOutcome(next, editableRecord.unit_id, 'consensus', editableRecord.consensus_value, 'Reconsidered against the pairwise criteria.', now)
+  next = setAdjudicationOutcome(next, editableRecord.unit_id, 'consensus', editableRecord.consensus_value, 'Reconsidered against the pairwise criteria.', now, 'reflection_fit')
   assert.deepEqual(next.final_confirmations, {})
   assert.equal(next.finalized_at, null)
 
@@ -414,6 +422,155 @@ test('corrections create a linked revision and preserve source attestations', as
   assert.deepEqual(corrected.source_exports, sources)
   assert.throws(() => createAdjudicationExport(corrected), /Bestätigungen/)
   assert.equal((await validateAdjudicationExport(createAdjudicationExport(final))).revision.number, 1)
+})
+
+test('frozen reference and legacy schema fail closed without inferring reason codes', async () => {
+  const { bundle, session } = await fixture()
+  assert.equal(await sha256Text(canonicalEvaluationJson(bundle.reference_scoring)), FROZEN_REFERENCE_SHA256)
+  assert.equal(await sha256Text(canonicalEvaluationJson(frozenRubricContext)), '1f91c9a46b695cbc11e238e5147529486257d64babcbc69d5531de926ac4e475')
+  const altered = structuredClone(session)
+  altered.input_bundle.reference_scoring.dimensions[0].bands['0'] += ' changed'
+  await assert.rejects(() => validateAdjudicationSession(altered), /eingefrorenen WP01-Vertrag/)
+  await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '1.0.0' }), /Legacy-Adjudikation 1.0.0/)
+  await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '1.1.0' }), /Legacy-Adjudikation 1.1.0/)
+  await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '2.0.0' }), /nicht unterstützte Version/)
+})
+
+test('standard feedback reasons allow optional text, while other and unresolved require it', async () => {
+  const { session } = await fixture()
+  let next = confirmReference(resolveKind(session, 'reference_score'))
+  const readiness = disagreements(next, 'release_readiness')[0]
+  for (const outcome of ['ready', 'edit', 'reject']) {
+    next = setAdjudicationOutcome(next, readiness.unit_id, 'consensus', outcome, '', now, 'assessment_accuracy')
+    assert.equal(next.records.find(item => item.unit_id === readiness.unit_id).rationale, undefined)
+  }
+  assert.throws(() => setAdjudicationOutcome(next, readiness.unit_id, 'consensus', 'ready', ' ', now, 'other'), /Begründung/)
+  assert.throws(() => setAdjudicationOutcome(next, readiness.unit_id, 'unresolved', undefined, ' ', now), /Begründung/)
+  next = setAdjudicationOutcome(next, readiness.unit_id, 'consensus', 'ready', 'Zusätzliche Erläuterung.', now, 'assessment_accuracy')
+  assert.equal(next.records.find(item => item.unit_id === readiness.unit_id).rationale, 'Zusätzliche Erläuterung.')
+  next = setAdjudicationOutcome(next, readiness.unit_id, 'consensus', 'ready', '  ', now, 'assessment_accuracy')
+  assert.equal(next.records.find(item => item.unit_id === readiness.unit_id).rationale, undefined)
+  next = resolveKind(next, 'release_readiness')
+  const pair = disagreements(next, 'pairwise_preference')[0]
+  next = setAdjudicationOutcome(next, pair.unit_id, 'consensus', 'tie', '', now, 'reflection_fit')
+  assert.throws(() => setAdjudicationOutcome(next, pair.unit_id, 'consensus', 'tie', '', now, 'other'), /Begründung/)
+  assert.throws(() => setRubricAmbiguity(next, readiness.unit_id, { dimension_id: 'SW' }, now), /nur für Referenzurteile/)
+  assert.throws(() => setRubricAmbiguity(next, pair.unit_id, { dimension_id: 'SW' }, now), /nur für Referenzurteile/)
+  next = resolveKind(next, 'pairwise_preference')
+  next = confirmFinalStage(confirmFinalStage(next, 'E01', now), 'E02', now)
+  const output = createAdjudicationExport(next)
+  assert.equal(output.schema_version, '1.2.0')
+  const restored = await validateAdjudicationExport(JSON.parse(JSON.stringify(output)))
+  assert.equal(restored.records.find(item => item.unit_id === readiness.unit_id).rationale, undefined)
+  assert.equal(restored.records.find(item => item.unit_id === pair.unit_id).rationale, undefined)
+  const forged = structuredClone(restored)
+  forged.records.find(item => item.unit_id === pair.unit_id).rubric_ambiguity = { dimension_id: 'SW' }
+  await assert.rejects(() => validateAdjudicationExport(forged), /Rubrik-Unklarheit/)
+  const missingOtherExplanation = structuredClone(restored)
+  missingOtherExplanation.records.find(item => item.unit_id === readiness.unit_id).primary_reason = 'other'
+  await assert.rejects(() => validateAdjudicationExport(missingOtherExplanation), /Begründung/)
+  await assert.rejects(() => validateAdjudicationExport({ ...restored, schema_version: '1.1.0' }), /Legacy-Adjudikation 1.1.0/)
+})
+
+test('starter, outcome-specific reasons, unresolved decisions and ambiguity validate independently', async () => {
+  const { session } = await fixture()
+  const ref = disagreements(session, 'reference_score')[0]
+  assert.throws(() => setAdjudicationOutcome(session, ref.unit_id, 'consensus', 1, `${REFERENCE_RATIONALE_STARTER}   `, now), /ergänzt oder ersetzt/)
+  let next = setAdjudicationOutcome(session, ref.unit_id, 'consensus', 1, `${REFERENCE_RATIONALE_STARTER} ein konkreter Bezug vorliegt.`, now)
+  next = setRubricAmbiguity(next, ref.unit_id, { dimension_id: ref.dimension_id, explanation: 'Grenze unklar' }, now)
+  assert.equal(next.records.find(item => item.unit_id === ref.unit_id).status, 'consensus')
+  assert.equal(next.records.find(item => item.unit_id === ref.unit_id).rubric_ambiguity.dimension_id, ref.dimension_id)
+  assert.throws(() => setRubricAmbiguity(next, ref.unit_id, { dimension_id: 'INVALID' }, now), /Dimension/)
+  next = resolveKind(next, 'reference_score')
+  next = confirmReference(next)
+  const referenceRevision = next.reference_revisions[ref.case_id]
+  next = setRubricAmbiguity(next, ref.unit_id, undefined, now)
+  assert.equal(next.reference_revisions[ref.case_id], referenceRevision + 1)
+  assert.equal(referenceStageConfirmed(next, ref.case_id), false)
+  next = confirmReference(next)
+  const readiness = disagreements(next, 'release_readiness')[0]
+  for (const outcome of ['ready', 'edit', 'reject']) {
+    assert.deepEqual(Object.keys(readinessReasons[outcome]), ['assessment_accuracy', 'improvement_guidance', 'clarity_completeness', 'other'])
+    assert.throws(() => setAdjudicationOutcome(next, readiness.unit_id, 'consensus', outcome, 'Gründe geprüft', now), /Hauptgrund/)
+    assert.throws(() => setAdjudicationOutcome(next, readiness.unit_id, 'consensus', outcome, '  ', now, 'other'), /Begründung/)
+    next = setAdjudicationOutcome(next, readiness.unit_id, 'consensus', outcome, 'Anderer Grund erläutert.', now, 'other')
+    const saved = next.records.find(item => item.unit_id === readiness.unit_id)
+    assert.equal(saved.primary_reason, 'other')
+    assert.equal(saved.reason_vocabulary_version, '1.0.0')
+    assert.equal(saved.consensus_value, outcome)
+  }
+  assert.deepEqual(readinessReasons, {
+    ready: {
+      assessment_accuracy: 'Die fachliche Angemessenheit spricht für eine Freigabe ohne Änderungen.',
+      improvement_guidance: 'Die Verbesserungshinweise sprechen für eine Freigabe ohne Änderungen.',
+      clarity_completeness: 'Verständlichkeit und Vollständigkeit sprechen für eine Freigabe ohne Änderungen.',
+      other: 'Sonstiger Grund',
+    },
+    edit: {
+      assessment_accuracy: 'Die fachliche Angemessenheit erfordert eine Bearbeitung vor der Freigabe.',
+      improvement_guidance: 'Die Verbesserungshinweise erfordern eine Bearbeitung vor der Freigabe.',
+      clarity_completeness: 'Verständlichkeit oder Vollständigkeit erfordern eine Bearbeitung vor der Freigabe.',
+      other: 'Sonstiger Grund',
+    },
+    reject: {
+      assessment_accuracy: 'Die fachliche Angemessenheit spricht gegen eine Freigabe.',
+      improvement_guidance: 'Die Verbesserungshinweise sprechen gegen eine Freigabe.',
+      clarity_completeness: 'Verständlichkeit oder Vollständigkeit sprechen gegen eine Freigabe.',
+      other: 'Sonstiger Grund',
+    },
+  })
+  next = setAdjudicationOutcome(next, readiness.unit_id, 'unresolved', undefined, 'Keine Einigung.', now)
+  assert.equal(next.records.find(item => item.unit_id === readiness.unit_id).primary_reason, undefined)
+  assert.equal(next.records.find(item => item.unit_id === readiness.unit_id).consensus_value, undefined)
+  next = resolveKind(next, 'release_readiness')
+  const pair = disagreements(next, 'pairwise_preference')[0]
+  assert.match(pairwiseReasons('tie').reflection_fit, /^Beide/)
+  assert.doesNotMatch(pairwiseReasons('tie').reflection_fit, /besser/)
+  next = setAdjudicationOutcome(next, pair.unit_id, 'consensus', 'tie', 'Beide passen vergleichbar.', now, 'reflection_fit')
+  const parsed = await validateAdjudicationSession(JSON.parse(JSON.stringify(next)))
+  assert.equal(parsed.records.find(item => item.unit_id === pair.unit_id).primary_reason, 'reflection_fit')
+  assert.equal(parsed.records.find(item => item.unit_id === pair.unit_id).consensus_value, 'tie')
+  const invalid = structuredClone(parsed)
+  invalid.records.find(item => item.unit_id === pair.unit_id).primary_reason = 'assessment_accuracy'
+  await assert.rejects(() => validateAdjudicationSession(invalid), /Hauptgrund/)
+})
+
+test('overlapping candidate labels retain distinct stable decisions and invalidate confirmations on edits', async () => {
+  const { session } = await fixture()
+  let next = confirmReference(resolveKind(session, 'reference_score'))
+  const firstCase = next.input_bundle.cases[0]
+  const secondCase = next.input_bundle.cases[3]
+  const first = next.records.find(item => item.case_id === firstCase.case_id && item.judgment_type === 'release_readiness' && item.status === 'pending')
+  assert.ok(first)
+  next = setAdjudicationOutcome(next, first.unit_id, 'consensus', 'ready', 'Erster Fall.', now, 'assessment_accuracy')
+  const second = next.records.find(item => item.case_id === secondCase.case_id && item.judgment_type === 'release_readiness' && item.candidate_id === first.candidate_id)
+  assert.ok(second)
+  assert.notEqual(first.unit_id, second.unit_id)
+  next = setAdjudicationOutcome(next, second.unit_id, 'consensus', 'reject', 'Zweiter Fall.', now, 'clarity_completeness')
+  assert.equal(next.records.find(item => item.unit_id === second.unit_id).consensus_value, 'reject')
+  const secondRef = next.records.find(item => item.case_id === secondCase.case_id && item.judgment_type === 'reference_score' && item.status === 'consensus')
+  next = setAdjudicationOutcome(next, secondRef.unit_id, 'consensus', 2, 'Zweiter Fall.', now)
+  assert.equal(referenceStageConfirmed(next, secondCase.case_id), false)
+  assert.equal(referenceStageConfirmed(next, firstCase.case_id), true)
+  assert.equal(next.records.find(item => item.unit_id === first.unit_id).rationale, 'Erster Fall.')
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.equal((workbench.match(/<DecisionEditor key=\{record\.unit_id\}/g) ?? []).length, 3)
+})
+
+test('outcome, primary reason and justification edits invalidate final confirmation', async () => {
+  const { session } = await fixture()
+  const confirmed = confirmFinalStage(finishAll(session), 'E01', now)
+  const pair = confirmed.records.find(item => item.judgment_type === 'pairwise_preference' && item.status === 'consensus')
+  assert.ok(pair)
+  for (const [value, reason, rationale] of [
+    ['tie', 'reflection_fit', pair.rationale],
+    [pair.consensus_value, 'clarity_structure', pair.rationale],
+    [pair.consensus_value, 'reflection_fit', 'Neue Begründung.'],
+  ]) {
+    const changed = setAdjudicationOutcome(confirmed, pair.unit_id, 'consensus', value, rationale, now, reason)
+    assert.deepEqual(changed.final_confirmations, {})
+    assert.equal(changed.decision_revision, confirmed.decision_revision + 1)
+  }
 })
 
 test('adjudication persistence has an isolated namespace, queued snapshots and cross-tab conflict protection', async () => {
