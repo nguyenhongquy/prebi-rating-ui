@@ -755,6 +755,11 @@ export default function AdjudicationWorkbench() {
         attested_at: new Date().toISOString(),
       }
       const created = await createAdjudicationSession(inputs.bundle, inputs.bundleHash, sourcePair, attestation)
+      const key = sessionKey(created)
+      setSavedSessions(current => [
+        { key, session: created },
+        ...current.filter(choice => choice.key !== key),
+      ])
       begin(created)
     } catch (reason) {
       setError(errorText(reason))

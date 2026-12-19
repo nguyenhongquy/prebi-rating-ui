@@ -1,5 +1,14 @@
 # PReBi Evaluator Guide
 
+## Production builds (developers)
+
+Run `npm run build` to type-check and create the production site in `dist/`.
+Each workflow is loaded on demand, with shared dependencies split into common
+chunks; the loading message remains visible until the selected workflow loads.
+This replaced an initial JavaScript chunk over Vite's 500 kB warning threshold.
+Check the reported minified chunk sizes after build changes; do not suppress the
+warning by raising the threshold. Sizes are uncompressed unless marked gzip.
+
 ## G1 feedback generation (developers)
 
 The standalone G1 workspace is available at `?workflow=g1`. The default expert
