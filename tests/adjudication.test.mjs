@@ -335,8 +335,11 @@ test('progress visibility follows stage gates and preserves global completion', 
   assert.equal(changedFeedbackMarkup, referenceMarkup)
   assert.match(referenceMarkup, /Referenz.*54/)
   assert.match(referenceMarkup, /Referenz 1\/3/)
+  assert.match(referenceMarkup, /E01 Referenzbestätigung: fehlt/)
+  assert.match(referenceMarkup, /E02 Referenzbestätigung: fehlt/)
   assert.doesNotMatch(referenceMarkup, /Freigabe|Paarpräferenz|Gesamtfortschritt|162/)
   assert.match(referenceMarkup, /Referenzbestätigungen \d+\/18 Reflexionen/)
+  assert.match(referenceMarkup, /Endbestätigung ist erst verfügbar/)
   assert.equal(initialReference.total, 54)
   assert.throws(() => stageProgress(session, 'readiness', caseId), /Referenzbestätigung/)
   assert.throws(() => stageProgress(session, 'pairwise', caseId), /Referenzbestätigung/)
@@ -351,7 +354,8 @@ test('progress visibility follows stage gates and preserves global completion', 
   const readinessMarkup = renderProgress(next, 'readiness', readiness)
   assert.match(readinessMarkup, /Freigabe dieses Falls.*1\/3/)
   assert.match(readinessMarkup, /Freigabe 1\/3/)
-  assert.doesNotMatch(readinessMarkup, /Paarpräferenz|Gesamtfortschritt|Urteile abgeschlossen|162/)
+  assert.doesNotMatch(readinessMarkup, /Paarpräferenz|Gesamtfortschritt|Urteile abgeschlossen \d|162/)
+  assert.match(readinessMarkup, /Endbestätigung ist erst verfügbar/)
   assert.equal(readiness.total, 3)
   assert.equal(readiness.pending, 2)
   assert.throws(() => stageProgress(next, 'pairwise', caseId), /Freigabeurteile/)
@@ -363,9 +367,20 @@ test('progress visibility follows stage gates and preserves global completion', 
   const pairwiseMarkup = renderProgress(next, 'pairwise', pairwise)
   assert.match(pairwiseMarkup, /Paarpräferenz dieses Falls.*\d\/3/)
   assert.match(pairwiseMarkup, /Paarpräferenz \d\/3/)
-  assert.doesNotMatch(pairwiseMarkup, /Freigabe|Gesamtfortschritt|Urteile abgeschlossen|162/)
+  assert.doesNotMatch(pairwiseMarkup, /Freigabe|Gesamtfortschritt|Urteile abgeschlossen \d|162/)
+  assert.match(pairwiseMarkup, /Endbestätigung ist erst verfügbar/)
+  assert.doesNotMatch(pairwiseMarkup, /Alle 9 Urteile für diese Reflexion sind abgeschlossen/)
   assert.equal(pairwise.total, 3)
   assert.notDeepEqual(pairwise, stageProgress(next, 'readiness', caseId))
+  const completedPairwise = completeCase(next, caseId)
+  const completedPairwiseMarkup = renderProgress(
+    completedPairwise,
+    'pairwise',
+    stageProgress(completedPairwise, 'pairwise', caseId),
+  )
+  assert.match(completedPairwiseMarkup, /Alle 9 Urteile für diese Reflexion sind abgeschlossen/)
+  assert.match(completedPairwiseMarkup, /Endbestätigung ist erst verfügbar/)
+  assert.doesNotMatch(completedPairwiseMarkup, /Urteile abgeschlossen \d+\/162/)
   const otherCaseId = next.input_bundle.cases[1].case_id
   assert.throws(() => stageProgress(next, 'readiness', otherCaseId), /Referenzbestätigung/)
 
@@ -376,6 +391,8 @@ test('progress visibility follows stage gates and preserves global completion', 
   assert.match(finishedMarkup, /Referenz 3\/3/)
   assert.match(finishedMarkup, /Freigabe 3\/3/)
   assert.match(finishedMarkup, /Paarpräferenz 3\/3/)
+  assert.match(finishedMarkup, /E01 Referenzbestätigung: aktuell/)
+  assert.match(finishedMarkup, /E02 Referenzbestätigung: aktuell/)
   assert.match(finishedMarkup, /Urteile abgeschlossen 162\/162/)
   assert.match(finishedMarkup, /Referenzbestätigungen 18\/18 Reflexionen/)
   const referenceRecord = finished.records.find(record => record.case_id === caseId && record.judgment_type === 'reference_score' && record.status === 'consensus')

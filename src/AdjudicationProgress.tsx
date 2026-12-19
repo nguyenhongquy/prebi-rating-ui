@@ -54,27 +54,31 @@ export function AdjudicationSummary({ stage, progress, reflectionProgress, globa
           <span>Referenz {reflectionProgress.reference.complete}/{reflectionProgress.reference.total}</span>
           <span>Freigabe {reflectionProgress.readiness.complete}/{reflectionProgress.readiness.total}</span>
           <span>Paarpräferenz {reflectionProgress.pairwise.complete}/{reflectionProgress.pairwise.total}</span>
-          <span>E01 Referenzbestätigung: {confirmationLabels[reflectionProgress.confirmations.E01]}</span>
-          <span>E02 Referenzbestätigung: {confirmationLabels[reflectionProgress.confirmations.E02]}</span>
         </>}
     </div>
+    {(stage === 'reference' || stage === 'confirmation') &&
+      <div className="adjudication-summary-reflection" aria-label="Referenzbestätigungen dieser Reflexion">
+        <span>E01 Referenzbestätigung: {confirmationLabels[reflectionProgress.confirmations.E01]}</span>
+        <span>E02 Referenzbestätigung: {confirmationLabels[reflectionProgress.confirmations.E02]}</span>
+      </div>}
     {stage === 'reference' && <div className="adjudication-summary-global" aria-label="Referenzbestätigungen">
       <span>Referenzbestätigungen {globalProgress.confirmedReflections}/{globalProgress.reflectionTotal} Reflexionen</span>
     </div>}
+    {(stage === 'pairwise' || stage === 'confirmation') && reflectionProgress.complete &&
+      <p className="adjudication-reflection-complete" role="status">Alle 9 Urteile für diese Reflexion sind abgeschlossen.</p>}
     {stage === 'confirmation' && <>
-      {reflectionProgress.complete && <p className="adjudication-reflection-complete" role="status">Alle 9 Urteile für diese Reflexion sind abgeschlossen.</p>}
       <div className="adjudication-summary-global" aria-label="Gesamtfortschritt">
         <span>Urteile abgeschlossen {globalProgress.complete}/{globalProgress.total}</span>
         <span>{globalProgress.pending} offen</span>
         <span>Referenzbestätigungen {globalProgress.confirmedReflections}/{globalProgress.reflectionTotal} Reflexionen</span>
       </div>
-      {!finalizationReady && !finalized && <p className="adjudication-finalization-lock" role="status">
-        Die gemeinsame Endbestätigung wird freigegeben, sobald alle 162 Urteile abgeschlossen und alle Referenzbewertungen von E01 und E02 bestätigt sind.
-      </p>}
       {finalizationReady && !finalized && <p className="adjudication-reflection-complete" role="status">
         Alle 162 Urteile und Referenzbewertungen sind abgeschlossen. E01 und E02 müssen dieselbe Entscheidungsrevision bestätigen.
       </p>}
     </>}
+    {!finalizationReady && !finalized && <p className="adjudication-finalization-lock" role="status">
+      Die gemeinsame Endbestätigung ist erst verfügbar, wenn alle Urteile abgeschlossen und sämtliche Referenzbewertungen von E01 und E02 bestätigt sind.
+    </p>}
   </section>
 }
 
