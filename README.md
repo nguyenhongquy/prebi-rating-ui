@@ -1,5 +1,14 @@
 # PReBi Evaluator Guide
 
+## Production builds (developers)
+
+Run `npm run build` to type-check and create the production site in `dist/`.
+Each workflow is loaded on demand, with shared dependencies split into common
+chunks; the loading message remains visible until the selected workflow loads.
+This replaced an initial JavaScript chunk over Vite's 500 kB warning threshold.
+Check the reported minified chunk sizes after build changes; do not suppress the
+warning by raising the threshold. Sizes are uncompressed unless marked gzip.
+
 ## G1 feedback generation (developers)
 
 The standalone G1 workspace is available at `?workflow=g1`. The default expert
@@ -165,12 +174,18 @@ The researcher explicitly maps the two files to E01/E02 and attests the
 researcher assertion; matching hashes and metadata do not cryptographically
 verify baseline provenance or finalization. Reference scoring is reviewed
 first and jointly confirmed before feedback is shown. Progress summaries show
-only reference judgments during reference scoring, then only the active case's
-authorized feedback stage until the complete joint review. Condition mappings are
-not displayed. Disagreements require an explicit consensus or unresolved
+aggregate counts for all three judgment types, as approved by the researcher;
+feedback access remains stage-gated and condition mappings are not displayed.
+Disagreements require an explicit consensus or unresolved
 outcome; agreements are carried forward.
 
-Drafts use a separate local IndexedDB key namespace and can be backed up.
+The session and incomplete editor drafts use separate local IndexedDB keys.
+Draft edits are autosaved locally but remain unconfirmed; they must be saved as
+decisions or discarded before navigation or confirmation. Session backups do
+not include incomplete editor drafts. Saving requires IndexedDB and Web Locks;
+storage errors and conflicting tabs are reported without overwriting local work.
+If a draft exists without its session, it is preserved and opening a replacement
+session is blocked for recovery.
 Final exports preserve the source bundle, exact source export contents and
 hashes, attestation, original judgments, decisions, rationales and
 confirmations. Finalized versions are read-only; corrections create linked
@@ -178,8 +193,11 @@ revisions. Browser storage and downloaded files are not private or guaranteed
 durable. Use only the secure data handling procedure approved by the research
 team. Implementation tests use synthetic data only.
 
-Adjudication uses schema `1.2.0` and the separately versioned reason vocabulary
-`1.0.0`; independent-evaluation schemas are unchanged. Under the
+Adjudication uses schema `1.3.0` and the separately versioned reason vocabulary
+`1.0.0`; independent-evaluation schemas are unchanged. Finalized schema `1.2.0`
+sessions retain their version. Starting a correction from one requires the
+originally downloaded adjudication export, which is checked against the session
+and linked by its exact file hash; the new revision uses schema `1.3.0`. Under the
 [published Gate A amendment](https://github.com/nguyenhongquy/prebi-rating-ui/issues/62#issuecomment-7827227416),
 written justification is optional for resolved readiness and pairwise
 disagreements when a standard structured reason is selected. It remains
@@ -190,8 +208,8 @@ justification. The outcome-specific readiness wording in the
 and neutral wording for pairwise ties remain unchanged.
 
 The separate ambiguity flag applies only to reference judgments, uses their
-dimension, and does not change the decision. Changing a readiness outcome
-clears the editor's reason and justification for renewed review. Unsaved
+dimension, and does not change the decision. Changing a readiness or pairwise
+outcome clears the selected reason but retains the draft justification. Unsaved
 editor changes must be saved or discarded before navigation or confirmation.
 Reference confirmation is per reflection; multi-reflection batch confirmation
 remains deferred.

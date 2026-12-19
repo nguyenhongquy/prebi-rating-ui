@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url)
 const persistenceModulePath = process.env.PREBI_ADJUDICATION_PERSISTENCE_MODULE
 const localModulePath = join(dirname(persistenceModulePath), 'localSessions.js')
 const localEntries = new Map()
-const localStorageHarness = { readError: null, readHook: null, writeCount: 0 }
+const localStorageHarness = { readError: null, readHook: null, writeCount: 0, primaryWrites: 0, pairWriteError: null }
 require.cache[localModulePath] = {
   id: localModulePath,
   filename: localModulePath,
@@ -27,16 +27,33 @@ require.cache[localModulePath] = {
       localStorageHarness.writeCount += 1
       localEntries.set(key, structuredClone(value))
     },
+    async writeSessionPair(key, value, companionKey, companion, writePrimary = true) {
+      if (localStorageHarness.pairWriteError) throw localStorageHarness.pairWriteError
+      localStorageHarness.writeCount += 1
+      if (writePrimary) {
+        localStorageHarness.primaryWrites += 1
+        localEntries.set(key, structuredClone(value))
+      }
+      if (companion === undefined) localEntries.delete(companionKey)
+      else localEntries.set(companionKey, structuredClone(companion))
+    },
+    async listSessions(prefix) {
+      return [...localEntries.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value: structuredClone(value) }))
+    },
   },
 }
 const {
   ADJUDICATION_BASELINE_ID,
+  ADJUDICATION_SCHEMA_VERSION,
   FROZEN_REFERENCE_SHA256,
   REFERENCE_RATIONALE_STARTER,
   readinessReasons,
   pairwiseReasons,
   adjudicationComplete,
   blindedFeedbackForStage,
+  originalReferenceComments,
   confirmFinalStage,
   confirmReferenceStage,
   createAdjudicationExport,
@@ -54,9 +71,12 @@ const {
   validateAdjudicationInputs,
   validateAdjudicationSession,
 } = require(process.env.PREBI_ADJUDICATION_MODULE)
+const { nextUnfinishedReflection, reflectionProgress } = require(join(dirname(process.env.PREBI_ADJUDICATION_MODULE), 'adjudicationNavigation.js'))
 const { AdjudicationPersistence } = require(persistenceModulePath)
 const { frozenRubricContext } = require(join(dirname(persistenceModulePath), 'frozenRubricContext.js'))
 const { AdjudicationSummary, AdjudicationFooter } = require(join(dirname(persistenceModulePath), 'AdjudicationProgress.js'))
+const { adjudicationAnnotationLevel, rubricMarkControls, rubricMarkIsDirty } = require(join(dirname(persistenceModulePath), 'adjudicationAnnotation.js'))
+const { validateAdjudicationDrafts, outcomeBaseline, ambiguityBaseline } = require(join(dirname(persistenceModulePath), 'adjudicationDrafts.js'))
 const { createElement } = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 const { canonicalEvaluationJson, pairCandidates, validateEvaluationBundle } = require(process.env.PREBI_PAIRWISE_VALIDATION_MODULE)
@@ -96,7 +116,7 @@ function preferencesFor(evaluationCase, expert, index) {
   })
 }
 
-function makeExport(bundle, bundleHash, evaluatorId, expert) {
+function makeExport(bundle, bundleHash, evaluatorId, expert, bCTieCaseIndexes = [], readinessMismatchCaseIndexes = []) {
   return {
     schema_version: '1.2.0',
     protocol_id: bundle.protocol_id,
@@ -120,28 +140,34 @@ function makeExport(bundle, bundleHash, evaluatorId, expert) {
       const releaseE01 = Object.fromEntries(evaluationCase.candidates.map((candidate, candidateIndex) => [candidate.candidate_id, ['ready', 'edit', 'reject'][candidateIndex]]))
       const releaseE02 = Object.fromEntries(evaluationCase.candidates.map((candidate, candidateIndex) => [
         candidate.candidate_id,
-        (index === 0 || index === 3) && candidateIndex === 0 ? 'edit' : index === 0 && candidateIndex === 1 ? 'reject' : ['ready', 'edit', 'reject'][candidateIndex],
+        (index === 0 || index === 3 || readinessMismatchCaseIndexes.includes(index)) && candidateIndex === 0 ? 'edit' : index === 0 && candidateIndex === 1 ? 'reject' : ['ready', 'edit', 'reject'][candidateIndex],
       ]))
       const scores = expert === 'E01' ? scoreE01 : scoreE02
       return {
         case_id: evaluationCase.case_id,
         reflection_id: evaluationCase.reflection_id,
         display_order: { ...evaluationCase.display_order },
-        reference_scores: Object.fromEntries(Object.entries(scores).map(([dimensionId, score]) => [dimensionId, { score }])),
+        reference_scores: Object.fromEntries(Object.entries(scores).map(([dimensionId, score]) => [dimensionId, {
+          score,
+          ...(index === 0 && dimensionId === 'SW' ? { comment: `Synthetic ${expert} comment.` } : {}),
+        }])),
         reference_confirmed_at: now,
         release_readiness: expert === 'E01' ? releaseE01 : releaseE02,
-        pairwise_preferences: preferencesFor(evaluationCase, expert, index),
+        pairwise_preferences: preferencesFor(evaluationCase, expert, index).map((preference, pairIndex) =>
+          bCTieCaseIndexes.includes(index) && pairIndex === 2
+            ? { ...preference, preference: 'tie', preferred_candidate_id: null }
+            : preference),
         completed_at: now,
       }
     }),
   }
 }
 
-async function fixture(evaluatorIds = ['expert-alpha', 'expert-beta']) {
+async function fixture(evaluatorIds = ['expert-alpha', 'expert-beta'], { bCTieCaseIndexes = [], readinessMismatchCaseIndexes = [] } = {}) {
   const bundle = makeBundle()
   const sourceBundleHash = await sha256Text(canonicalEvaluationJson(bundle))
-  const export1 = makeExport(bundle, sourceBundleHash, evaluatorIds[0], 'E01')
-  const export2 = makeExport(bundle, sourceBundleHash, evaluatorIds[1], 'E02')
+  const export1 = makeExport(bundle, sourceBundleHash, evaluatorIds[0], 'E01', bCTieCaseIndexes, readinessMismatchCaseIndexes)
+  const export2 = makeExport(bundle, sourceBundleHash, evaluatorIds[1], 'E02', bCTieCaseIndexes, readinessMismatchCaseIndexes)
   const sources = {
     E01: { evaluator_id: export1.evaluator_id, sha256: await sha256Text(JSON.stringify(export1)), raw_json: JSON.stringify(export1) },
     E02: { evaluator_id: export2.evaluator_id, sha256: await sha256Text(JSON.stringify(export2)), raw_json: JSON.stringify(export2) },
@@ -192,6 +218,28 @@ function finishAll(session, unresolvedUnitId) {
   session = resolveKind(session, 'release_readiness', unresolvedUnitId)
   session = resolveKind(session, 'pairwise_preference', unresolvedUnitId)
   return session
+}
+
+function resolveCaseKind(session, kind, caseId) {
+  for (const record of session.records.filter(item => item.case_id === caseId && item.judgment_type === kind && item.status === 'pending')) {
+    session = setAdjudicationOutcome(
+      session,
+      record.unit_id,
+      'consensus',
+      record.original_e01,
+      `Synthetic ${kind} decision.`,
+      now,
+      kind === 'reference_score' ? undefined : kind === 'release_readiness' ? 'assessment_accuracy' : 'reflection_fit',
+    )
+  }
+  return session
+}
+
+function completeCase(session, caseId) {
+  session = resolveCaseKind(session, 'reference_score', caseId)
+  session = confirmReferenceStage(confirmReferenceStage(session, caseId, 'E01', now), caseId, 'E02', now)
+  session = resolveCaseKind(session, 'release_readiness', caseId)
+  return resolveCaseKind(session, 'pairwise_preference', caseId)
 }
 
 async function assertRestoreRejectedWithoutWrite(existing, backup) {
@@ -277,12 +325,27 @@ test('matching rejects duplicate reflection identities even when both hashed exp
   await assert.rejects(() => validateAdjudicationInputs(bundle, bundleHash, sources), /unterschiedliche Reflexions-IDs/)
 })
 
-test('progress reveals only the authorized judgment stage and case', async () => {
+test('progress visibility follows stage gates and preserves global completion', async () => {
   const { session } = await fixture()
   const caseId = session.input_bundle.cases[0].case_id
   const initialReference = stageProgress(session, 'reference', caseId)
-  const renderProgress = (stage, progress) => {
-    const props = { stage, progress, referenceConfirmedCases: 0, finalized: false }
+  const renderProgress = (currentSession, stage, progress) => {
+    const globalComplete = currentSession.records.filter(record => record.status !== 'pending').length
+    const props = {
+      stage,
+      progress,
+      records: currentSession.records,
+      reflectionProgress: reflectionProgress(currentSession, caseId),
+      globalProgress: {
+        complete: globalComplete,
+        total: 162,
+        pending: currentSession.records.filter(record => record.status === 'pending').length,
+        confirmedReflections: currentSession.input_bundle.cases.filter(item => referenceStageConfirmed(currentSession, item.case_id)).length,
+        reflectionTotal: currentSession.input_bundle.cases.length,
+      },
+      finalizationReady: adjudicationComplete(currentSession),
+      finalized: false,
+    }
     return renderToStaticMarkup(createElement(AdjudicationSummary, props)) + renderToStaticMarkup(createElement(AdjudicationFooter, props))
   }
   const changedFeedback = structuredClone(session)
@@ -290,10 +353,22 @@ test('progress reveals only the authorized judgment stage and case', async () =>
     if (record.judgment_type !== 'reference_score') record.status = 'unresolved'
   }
   assert.deepEqual(stageProgress(changedFeedback, 'reference', caseId), initialReference)
-  const referenceMarkup = renderProgress('reference', initialReference)
-  assert.equal(renderProgress('reference', stageProgress(changedFeedback, 'reference', caseId)), referenceMarkup)
+  const referenceMarkup = renderProgress(session, 'reference', initialReference)
+  const changedFeedbackMarkup = renderProgress(changedFeedback, 'reference', stageProgress(changedFeedback, 'reference', caseId))
+  assert.notEqual(changedFeedbackMarkup, referenceMarkup)
   assert.match(referenceMarkup, /Referenz.*54/)
-  assert.doesNotMatch(referenceMarkup, /Freigabe|Paarpräferenz|Gesamt|162/)
+  assert.match(referenceMarkup, /Referenz 1\/3/)
+  assert.match(referenceMarkup, /E01 Referenzbestätigung: fehlt/)
+  assert.match(referenceMarkup, /E02 Referenzbestätigung: fehlt/)
+  assert.match(referenceMarkup, /Freigabe/)
+  assert.match(referenceMarkup, /Paarpräferenz/)
+  for (const [kind, name] of [['reference_score', 'Referenz'], ['release_readiness', 'Freigabe'], ['pairwise_preference', 'Paarpräferenz']]) {
+    const records = session.records.filter(record => record.judgment_type === kind)
+    const completed = records.filter(record => record.status !== 'pending').length
+    assert.match(referenceMarkup, new RegExp(`${name}: ${completed}/${records.length} abgeschlossen`))
+  }
+  assert.match(referenceMarkup, /Referenzbestätigungen \d+\/18 Reflexionen/)
+  assert.match(referenceMarkup, /Endbestätigung ist erst verfügbar/)
   assert.equal(initialReference.total, 54)
   assert.throws(() => stageProgress(session, 'readiness', caseId), /Referenzbestätigung/)
   assert.throws(() => stageProgress(session, 'pairwise', caseId), /Referenzbestätigung/)
@@ -305,9 +380,11 @@ test('progress reveals only the authorized judgment stage and case', async () =>
   }
   next = confirmReferenceStage(confirmReferenceStage(next, caseId, 'E01', now), caseId, 'E02', now)
   const readiness = stageProgress(next, 'readiness', caseId)
-  const readinessMarkup = renderProgress('readiness', readiness)
+  const readinessMarkup = renderProgress(next, 'readiness', readiness)
   assert.match(readinessMarkup, /Freigabe dieses Falls.*1\/3/)
-  assert.doesNotMatch(readinessMarkup, /Paarpräferenz|Gesamt|162/)
+  assert.match(readinessMarkup, /Freigabe 1\/3/)
+  assert.match(readinessMarkup, /Paarpräferenz/)
+  assert.match(readinessMarkup, /Endbestätigung ist erst verfügbar/)
   assert.equal(readiness.total, 3)
   assert.equal(readiness.pending, 2)
   assert.throws(() => stageProgress(next, 'pairwise', caseId), /Freigabeurteile/)
@@ -316,21 +393,150 @@ test('progress reveals only the authorized judgment stage and case', async () =>
   }
   assert.equal(stageProgress(next, 'readiness', caseId).complete, 3)
   const pairwise = stageProgress(next, 'pairwise', caseId)
-  const pairwiseMarkup = renderProgress('pairwise', pairwise)
-  assert.match(pairwiseMarkup, /Paarpräferenz dieses Falls/)
-  assert.doesNotMatch(pairwiseMarkup, /Freigabe|Gesamt|162/)
+  const pairwiseMarkup = renderProgress(next, 'pairwise', pairwise)
+  assert.match(pairwiseMarkup, /Paarpräferenz dieses Falls.*\d\/3/)
+  assert.match(pairwiseMarkup, /Paarpräferenz \d\/3/)
+  assert.match(pairwiseMarkup, /Freigabe/)
+  assert.match(pairwiseMarkup, /Endbestätigung ist erst verfügbar/)
+  assert.doesNotMatch(pairwiseMarkup, /Alle 9 Urteile für diese Reflexion sind abgeschlossen/)
   assert.equal(pairwise.total, 3)
   assert.notDeepEqual(pairwise, stageProgress(next, 'readiness', caseId))
+  const completedPairwise = completeCase(next, caseId)
+  const completedPairwiseMarkup = renderProgress(
+    completedPairwise,
+    'pairwise',
+    stageProgress(completedPairwise, 'pairwise', caseId),
+  )
+  assert.match(completedPairwiseMarkup, /Alle 9 Urteile für diese Reflexion sind abgeschlossen/)
+  for (const stage of ['reference', 'readiness']) {
+    assert.match(renderProgress(completedPairwise, stage, stageProgress(completedPairwise, stage, caseId)), /Alle 9 Urteile für diese Reflexion sind abgeschlossen/)
+  }
+  assert.match(completedPairwiseMarkup, /Endbestätigung ist erst verfügbar/)
+  assert.doesNotMatch(completedPairwiseMarkup, /Urteile abgeschlossen \d+\/162/)
   const otherCaseId = next.input_bundle.cases[1].case_id
   assert.throws(() => stageProgress(next, 'readiness', otherCaseId), /Referenzbestätigung/)
 
   const finished = finishAll(next)
   assert.equal(stageProgress(finished, 'confirmation', caseId).total, 162)
-  assert.match(renderProgress('confirmation', stageProgress(finished, 'confirmation', caseId)), /Gesamt.*162/)
+  const finishedMarkup = renderProgress(finished, 'confirmation', stageProgress(finished, 'confirmation', caseId))
+  assert.match(finishedMarkup, /Gesamt.*162/)
+  assert.match(finishedMarkup, /Referenz 3\/3/)
+  assert.match(finishedMarkup, /Freigabe 3\/3/)
+  assert.match(finishedMarkup, /Paarpräferenz 3\/3/)
+  assert.match(finishedMarkup, /E01 Referenzbestätigung: aktuell/)
+  assert.match(finishedMarkup, /E02 Referenzbestätigung: aktuell/)
+  assert.match(finishedMarkup, /Urteile abgeschlossen 162\/162/)
+  assert.match(finishedMarkup, /Referenzbestätigungen 18\/18 Reflexionen/)
   const referenceRecord = finished.records.find(record => record.case_id === caseId && record.judgment_type === 'reference_score' && record.status === 'consensus')
   const revised = setAdjudicationOutcome(finished, referenceRecord.unit_id, 'consensus', referenceRecord.consensus_value, 'Rubrik erneut geprüft.', now)
   assert.throws(() => stageProgress(revised, 'readiness', caseId), /Referenzbestätigung/)
   assert.throws(() => stageProgress(revised, 'confirmation', caseId), /Gesamtübersicht/)
+})
+
+test('progress bars distinguish agreements, consensus, unresolved and pending for each judgment type', async () => {
+  const { session } = await fixture()
+  const caseId = session.input_bundle.cases[0].case_id
+  const counts = [
+    ['reference_score', 'Referenz', 1, 2, 3],
+    ['release_readiness', 'Freigabe', 4, 5, 6],
+    ['pairwise_preference', 'Paarpräferenz', 7, 8, 9],
+  ]
+  const records = counts.flatMap(([kind, , agreed, consensus, unresolved]) =>
+    session.records.filter(record => record.judgment_type === kind).map((record, index) => ({
+      ...record,
+      status: index < agreed ? 'agreed_without_adjudication'
+        : index < agreed + consensus ? 'consensus'
+          : index < agreed + consensus + unresolved ? 'unresolved' : 'pending',
+    })),
+  )
+  const markup = renderToStaticMarkup(createElement(AdjudicationSummary, {
+    stage: 'reference',
+    progress: stageProgress(session, 'reference', caseId),
+    records,
+    reflectionProgress: reflectionProgress(session, caseId),
+    globalProgress: { complete: 0, total: 162, pending: 162, confirmedReflections: 0, reflectionTotal: 18 },
+    finalizationReady: false,
+    finalized: false,
+  }))
+
+  for (const [, name, agreed, consensus, unresolved] of counts) {
+    const complete = agreed + consensus + unresolved
+    const pending = 54 - complete
+    assert.match(markup, new RegExp(`<strong>${name}: ${complete}/54 abgeschlossen</strong><progress value="${complete}" max="54" aria-label="${name}: ${complete} von 54 abgeschlossen"></progress><span>${agreed} übernommen · ${consensus} Konsens · ${unresolved} ungelöst · ${pending} offen</span>`))
+  }
+})
+
+test('reflection progress and next-open navigation preserve B-C tie agreement and stage gating', async () => {
+  const { session } = await fixture(undefined, { bCTieCaseIndexes: [0], readinessMismatchCaseIndexes: [1] })
+  const [firstCase, secondCase] = session.input_bundle.cases
+  const bCAgreement = session.records.find(record =>
+    record.case_id === firstCase.case_id && record.judgment_type === 'pairwise_preference' && record.pair_key === 'B-C')
+  assert.ok(bCAgreement)
+  assert.equal(bCAgreement.original_e01, 'tie')
+  assert.equal(bCAgreement.original_e02, 'tie')
+  assert.equal(bCAgreement.status, 'agreed_without_adjudication')
+  assert.equal(reflectionProgress(session, firstCase.case_id).pairwise.complete, 2)
+
+  const completedFirst = completeCase(session, firstCase.case_id)
+  const completedFirstProgress = reflectionProgress(completedFirst, firstCase.case_id)
+  assert.deepEqual(completedFirstProgress.reference, { complete: 3, total: 3 })
+  assert.deepEqual(completedFirstProgress.readiness, { complete: 3, total: 3 })
+  assert.deepEqual(completedFirstProgress.pairwise, { complete: 3, total: 3 })
+  assert.deepEqual(completedFirstProgress.confirmations, { E01: 'current', E02: 'current' })
+  assert.equal(completedFirstProgress.complete, true)
+  assert.deepEqual(nextUnfinishedReflection(completedFirst, 0), {
+    caseIndex: 1,
+    caseId: secondCase.case_id,
+    stage: 'reference',
+  })
+
+  let secondReferenceReady = resolveCaseKind(completedFirst, 'reference_score', secondCase.case_id)
+  secondReferenceReady = confirmReferenceStage(
+    confirmReferenceStage(secondReferenceReady, secondCase.case_id, 'E01', now),
+    secondCase.case_id,
+    'E02',
+    now,
+  )
+  assert.deepEqual(nextUnfinishedReflection(secondReferenceReady, 0), {
+    caseIndex: 1,
+    caseId: secondCase.case_id,
+    stage: 'readiness',
+  })
+
+  const secondReadinessComplete = resolveCaseKind(secondReferenceReady, 'release_readiness', secondCase.case_id)
+  assert.deepEqual(nextUnfinishedReflection(secondReadinessComplete, 0), {
+    caseIndex: 1,
+    caseId: secondCase.case_id,
+    stage: 'pairwise',
+  })
+
+  const confirmedReference = secondReadinessComplete.records.find(record =>
+    record.case_id === secondCase.case_id && record.judgment_type === 'reference_score' && record.status === 'consensus')
+  const staleReference = setAdjudicationOutcome(
+    secondReadinessComplete,
+    confirmedReference.unit_id,
+    'consensus',
+    confirmedReference.consensus_value,
+    'Synthetic reference revision invalidates confirmation.',
+    now,
+  )
+  assert.deepEqual(reflectionProgress(staleReference, secondCase.case_id).confirmations, { E01: 'missing', E02: 'missing' })
+  assert.equal(nextUnfinishedReflection(staleReference, 0).stage, 'reference')
+
+  const skipCompleted = completeCase(session, secondCase.case_id)
+  assert.equal(nextUnfinishedReflection(skipCompleted, 0).caseIndex, 2)
+
+  let wraparound = session
+  for (const evaluationCase of session.input_bundle.cases.slice(1)) {
+    wraparound = completeCase(wraparound, evaluationCase.case_id)
+  }
+  assert.deepEqual(nextUnfinishedReflection(wraparound, 17), {
+    caseIndex: 0,
+    caseId: firstCase.case_id,
+    stage: 'reference',
+  })
+  assert.equal(nextUnfinishedReflection(finishAll(session), 0), null)
+  assert.throws(() => nextUnfinishedReflection(session, 18), /ausgewählte Reflexion ist ungültig/)
 })
 
 test('agreements carry forward unchanged; disagreement rationale and original values are immutable', async () => {
@@ -396,6 +602,121 @@ test('reference-first gating, blinded display data and pairwise orientation are 
   assert.equal(pairRecord.candidate_2, expectedSecond)
 })
 
+test('reflection summary clearly indicates its collapse action', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const styles = readFileSync(new URL('../src/AdjudicationWorkbench.css', import.meta.url), 'utf8')
+  assert.match(workbench, /adjudication-reflection-action"\>\{expanded \? 'Einklappen' : 'Ausklappen'\}/)
+  assert.match(styles, /\.adjudication-reflection > summary \{[^}]*cursor: pointer !important/)
+})
+
+test('original reference comments stay attached to their expert and dimension', async () => {
+  const { bundle, session } = await fixture()
+  const firstCase = bundle.cases[0]
+  const comments = originalReferenceComments(session)
+  assert.deepEqual(comments.get(firstCase.case_id)?.get('SW'), {
+    E01: 'Synthetic E01 comment.',
+    E02: 'Synthetic E02 comment.',
+  })
+  assert.equal(comments.get(firstCase.case_id)?.get('UA'), undefined)
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /className="adjudication-original-comment"/)
+  assert.match(workbench, /originalComments=\{originalCommentsBySource\.get\(record\.case_id\)/)
+})
+
+test('rubric marking controls expose clear action and accurate persistence status', async () => {
+  const controls = (hasSavedMark, hasDraft, dirty, persistence) =>
+    rubricMarkControls({ hasSavedMark, hasDraft, dirty, persistence })
+  assert.deepEqual(controls(false, false, false, 'saved'), { canClear: false, removeSaved: false, status: '' })
+  assert.deepEqual(controls(false, true, true, 'saved'), { canClear: true, removeSaved: false, status: 'Änderungen noch nicht übernommen.' })
+  assert.match(controls(true, true, false, 'saving').status, /lokale Speicherung läuft/)
+  assert.match(controls(true, true, false, 'error').status, /nicht lokal gespeichert/)
+  assert.equal(controls(true, true, false, 'saved').status, 'Markierung lokal gespeichert.')
+  assert.equal(controls(true, true, false, 'saved').removeSaved, true)
+  assert.equal(controls(true, true, true, 'saved').status, 'Änderungen noch nicht übernommen.')
+})
+
+test('optional rubric marks are clean when omitted or restored to the saved state', () => {
+  assert.equal(rubricMarkIsDirty(undefined, new Set(), ''), false)
+  assert.equal(rubricMarkIsDirty(undefined, new Set(['unclear']), ''), true)
+  assert.equal(rubricMarkIsDirty(undefined, new Set(), ''), false)
+  assert.equal(rubricMarkIsDirty(undefined, new Set(), 'Comment'), true)
+  assert.equal(rubricMarkIsDirty(undefined, new Set(), ''), false)
+  const saved = { dimension_id: 'SW', categories: ['unclear', 'illogical'], explanation: 'Example' }
+  assert.equal(rubricMarkIsDirty(saved, new Set(['illogical', 'unclear']), 'Example'), false)
+  assert.equal(rubricMarkIsDirty(saved, new Set(['unclear']), 'Example'), true)
+  assert.equal(rubricMarkIsDirty(saved, new Set(['unclear', 'illogical']), ''), true)
+  assert.equal(rubricMarkIsDirty(saved, new Set(['unclear', 'illogical']), 'Example'), false)
+  assert.equal(rubricMarkIsDirty({ dimension_id: 'SW' }, new Set(), ''), false)
+  assert.equal(rubricMarkIsDirty({ dimension_id: 'SW', explanation: 'Old' }, new Set(), 'Updated'), true)
+  assert.equal(rubricMarkIsDirty({ dimension_id: 'SW', explanation: 'Old' }, new Set(), 'Old'), false)
+})
+
+test('adjudication annotation levels retain non-band and zero-band source values', () => {
+  assert.equal(adjudicationAnnotationLevel('Band 2'), 'Band B')
+  assert.equal(adjudicationAnnotationLevel('Band 0'), 'Band 0')
+  assert.equal(adjudicationAnnotationLevel('ausgeprägt'), 'ausgeprägt')
+})
+
+test('rubric categories validate, export, and preserve older unclassified flags', async () => {
+  const { session } = await fixture()
+  const reference = disagreements(session, 'reference_score')[0]
+  let marked = setRubricAmbiguity(session, reference.unit_id, {
+    dimension_id: reference.dimension_id,
+    categories: ['unclear', 'illogical'],
+    explanation: 'Synthetic optional comment.',
+  }, now)
+  const validated = await validateAdjudicationSession(JSON.parse(JSON.stringify(marked)))
+  assert.deepEqual(validated.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, ['unclear', 'illogical'])
+
+  for (const categories of [['unknown'], ['unclear', 'unclear'], []]) {
+    const invalid = structuredClone(marked)
+    invalid.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories = categories
+    await assert.rejects(() => validateAdjudicationSession(invalid), /Rubrik-Unklarheit/)
+  }
+  assert.throws(() => setRubricAmbiguity(marked, reference.unit_id, {
+    dimension_id: reference.dimension_id,
+    categories: ['unknown'],
+  }, now), /gültige, nicht doppelte/)
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /Rubrikproblematik melden \(optional\)/)
+  assert.match(workbench, /Falls keine Problematik vorliegt, ist keine Auswahl erforderlich/)
+  assert.match(workbench, /Mehrfachauswahl möglich/)
+  assert.match(workbench, /Kommentar \(optional\)/)
+  assert.match(workbench, /ohne erfasste Kategorie/)
+
+  marked = finishAll(marked)
+  marked = confirmFinalStage(confirmFinalStage(marked, 'E01', now), 'E02', now)
+  const output = createAdjudicationExport(marked)
+  assert.equal(output.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  const restored = await validateAdjudicationExport(JSON.parse(JSON.stringify(output)))
+  assert.deepEqual(restored.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, ['unclear', 'illogical'])
+
+  const oldExport = structuredClone(output)
+  oldExport.schema_version = '1.2.0'
+  delete oldExport.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories
+  const migratedExport = await validateAdjudicationExport(oldExport)
+  const oldAmbiguity = migratedExport.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity
+  assert.equal(migratedExport.schema_version, '1.2.0')
+  assert.equal(oldAmbiguity.explanation, 'Synthetic optional comment.')
+  assert.equal(oldAmbiguity.categories, undefined)
+})
+
+test('consensus radios highlight selected rubric anchors and actions share an icon row', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const styles = readFileSync(new URL('../src/AdjudicationWorkbench.css', import.meta.url), 'utf8')
+  assert.match(workbench, /type="radio"\s+name=\{`consensus-\$\{record\.unit_id\}`\}/)
+  assert.match(workbench, /className=\{rowClass \|\| undefined\}/)
+  assert.match(workbench, /consensus-highlighted/)
+  assert.match(workbench, /scoreAnchorKeys\(Number\(consensusSelection\)\)/)
+  assert.match(workbench, /<Save size=\{16\} aria-hidden="true" \/>Konsens speichern/)
+  assert.match(workbench, /<CircleHelp size=\{16\} aria-hidden="true" \/>Abweichung ungelöst dokumentieren/)
+  assert.match(workbench, /title="Setzt alle Eingabefelder auf den zuletzt gespeicherten Stand zurück\."/)
+  assert.match(workbench, /<RotateCcw size=\{16\} aria-hidden="true" \/>Eingaben zurücksetzen/)
+  assert.match(workbench, /<div className="adjudication-editor-actions">[\s\S]*?<button className="icon-button adjudication-reset-button"[\s\S]*?<\/button>\s*<\/div>/)
+  assert.match(styles, /\.adjudication-editor-actions \{ margin-top: 10px; display: grid; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+  assert.match(styles, /\.adjudication-rubric > div\.consensus-highlighted/)
+})
+
 test('unresolved outcomes remain explicit and final export needs same-version dual confirmation', async () => {
   const { session } = await fixture()
   const unresolvedRecord = disagreements(session, 'pairwise_preference')[0]
@@ -447,6 +768,24 @@ test('corrections create a linked revision and preserve source attestations', as
   assert.equal((await validateAdjudicationExport(createAdjudicationExport(final))).revision.number, 1)
 })
 
+test('legacy corrections require and link the exact matching original export', async () => {
+  const { session } = await fixture()
+  let final = finishAll(session)
+  final = confirmFinalStage(confirmFinalStage(final, 'E01', now), 'E02', now)
+  const original = { ...createAdjudicationExport(final), schema_version: '1.2.0' }
+  const originalJson = `${JSON.stringify(original, null, 2)}\n`
+  const legacySession = await validateAdjudicationSession({ ...final, schema_version: '1.2.0' })
+  assert.equal(legacySession.schema_version, '1.2.0')
+  assert.equal(createAdjudicationExport(legacySession).schema_version, '1.2.0')
+  await assert.rejects(() => createCorrectionRevision(legacySession, 'Correction', now), /ursprünglich exportierte/)
+  await assert.rejects(() => createCorrectionRevision(legacySession, 'Correction', now, '{'), /gültiges JSON/)
+  const different = { ...original, updated_at: '2026-12-18T02:00:00.000Z' }
+  await assert.rejects(() => createCorrectionRevision(legacySession, 'Correction', now, JSON.stringify(different)), /passt nicht/)
+  const corrected = await createCorrectionRevision(legacySession, 'Correction', now, originalJson)
+  assert.equal(corrected.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(corrected.revision.supersedes_export_sha256, await sha256Text(originalJson))
+})
+
 test('frozen reference and legacy schema fail closed without inferring reason codes', async () => {
   const { bundle, session } = await fixture()
   assert.equal(await sha256Text(canonicalEvaluationJson(bundle.reference_scoring)), FROZEN_REFERENCE_SHA256)
@@ -457,6 +796,23 @@ test('frozen reference and legacy schema fail closed without inferring reason co
   await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '1.0.0' }), /Legacy-Adjudikation 1.0.0/)
   await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '1.1.0' }), /Legacy-Adjudikation 1.1.0/)
   await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '2.0.0' }), /nicht unterstützte Version/)
+
+  const legacy = structuredClone(session)
+  const legacyReference = disagreements(legacy, 'reference_score')[0]
+  legacy.schema_version = '1.2.0'
+  legacyReference.rubric_ambiguity = { dimension_id: legacyReference.dimension_id, explanation: 'Historischer Hinweis ohne Kategorie.' }
+  const migrated = await validateAdjudicationSession(legacy)
+  const migratedAmbiguity = migrated.records.find(item => item.unit_id === legacyReference.unit_id).rubric_ambiguity
+  assert.equal(migrated.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(migratedAmbiguity.explanation, 'Historischer Hinweis ohne Kategorie.')
+  assert.equal(migratedAmbiguity.categories, undefined)
+  const updatedLegacy = setRubricAmbiguity(migrated, legacyReference.unit_id, {
+    dimension_id: legacyReference.dimension_id,
+    explanation: 'Updated legacy comment.',
+  }, now)
+  const updatedLegacyAmbiguity = updatedLegacy.records.find(item => item.unit_id === legacyReference.unit_id).rubric_ambiguity
+  assert.equal(updatedLegacyAmbiguity.explanation, 'Updated legacy comment.')
+  assert.equal(updatedLegacyAmbiguity.categories, undefined)
 })
 
 test('standard feedback reasons allow optional text, while other and unresolved require it', async () => {
@@ -482,7 +838,7 @@ test('standard feedback reasons allow optional text, while other and unresolved 
   next = resolveKind(next, 'pairwise_preference')
   next = confirmFinalStage(confirmFinalStage(next, 'E01', now), 'E02', now)
   const output = createAdjudicationExport(next)
-  assert.equal(output.schema_version, '1.2.0')
+  assert.equal(output.schema_version, ADJUDICATION_SCHEMA_VERSION)
   const restored = await validateAdjudicationExport(JSON.parse(JSON.stringify(output)))
   assert.equal(restored.records.find(item => item.unit_id === readiness.unit_id).rationale, undefined)
   assert.equal(restored.records.find(item => item.unit_id === pair.unit_id).rationale, undefined)
@@ -500,10 +856,12 @@ test('starter, outcome-specific reasons, unresolved decisions and ambiguity vali
   const ref = disagreements(session, 'reference_score')[0]
   assert.throws(() => setAdjudicationOutcome(session, ref.unit_id, 'consensus', 1, `${REFERENCE_RATIONALE_STARTER}   `, now), /ergänzt oder ersetzt/)
   let next = setAdjudicationOutcome(session, ref.unit_id, 'consensus', 1, `${REFERENCE_RATIONALE_STARTER} ein konkreter Bezug vorliegt.`, now)
-  next = setRubricAmbiguity(next, ref.unit_id, { dimension_id: ref.dimension_id, explanation: 'Grenze unklar' }, now)
+  next = setRubricAmbiguity(next, ref.unit_id, { dimension_id: ref.dimension_id, categories: ['unclear'], explanation: 'Grenze unklar' }, now)
   assert.equal(next.records.find(item => item.unit_id === ref.unit_id).status, 'consensus')
   assert.equal(next.records.find(item => item.unit_id === ref.unit_id).rubric_ambiguity.dimension_id, ref.dimension_id)
+  assert.deepEqual(next.records.find(item => item.unit_id === ref.unit_id).rubric_ambiguity.categories, ['unclear'])
   assert.throws(() => setRubricAmbiguity(next, ref.unit_id, { dimension_id: 'INVALID' }, now), /Dimension/)
+  assert.throws(() => setRubricAmbiguity(next, ref.unit_id, { dimension_id: ref.dimension_id }, now), /mindestens eine/)
   next = resolveKind(next, 'reference_score')
   next = confirmReference(next)
   const referenceRevision = next.reference_revisions[ref.case_id]
@@ -577,7 +935,7 @@ test('overlapping candidate labels retain distinct stable decisions and invalida
   assert.equal(referenceStageConfirmed(next, firstCase.case_id), true)
   assert.equal(next.records.find(item => item.unit_id === first.unit_id).rationale, 'Erster Fall.')
   const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
-  assert.equal((workbench.match(/<DecisionEditor key=\{record\.unit_id\}/g) ?? []).length, 3)
+  assert.equal((workbench.match(/<DecisionEditor\b/g) ?? []).length, 3)
 })
 
 test('outcome, primary reason and justification edits invalidate final confirmation', async () => {
@@ -623,6 +981,203 @@ test('adjudication persistence has an isolated namespace, queued snapshots and c
   navigator.locks = webLocks
 })
 
+test('editor drafts round-trip separately from decisions and reject stale or inaccessible records', async () => {
+  const { session } = await fixture()
+  const record = disagreements(session, 'reference_score')[0]
+  const draft = {
+    version: 1,
+    caseId: record.case_id,
+    stage: 'reference',
+    entries: {
+      [record.unit_id]: {
+        outcome: { baseline: outcomeBaseline(record), selected: '1.5', rationale: 'Synthetic draft', primaryReason: '' },
+        ambiguity: { baseline: ambiguityBaseline(record), categories: ['unclear'], explanation: 'Synthetic note' },
+      },
+    },
+  }
+  assert.deepEqual(validateAdjudicationDrafts(draft, session), draft)
+  assert.equal(session.records.find(item => item.unit_id === record.unit_id).status, 'pending')
+  const edited = setAdjudicationOutcome(session, record.unit_id, 'consensus', 1.5, 'Synthetic final decision', now)
+  assert.throws(() => validateAdjudicationDrafts(draft, edited), /passt nicht mehr/)
+  assert.throws(() => validateAdjudicationDrafts({ ...draft, stage: 'readiness' }, session), /passt nicht mehr/)
+  const forged = structuredClone(draft)
+  forged.entries[record.unit_id].ambiguity.categories = ['unknown']
+  assert.throws(() => validateAdjudicationDrafts(forged, session), /ungültig/)
+})
+
+test('readiness and pairwise drafts recover only for the unlocked case and stage', async () => {
+  const { session } = await fixture()
+  const caseId = session.input_bundle.cases[0].case_id
+  let current = resolveCaseKind(session, 'reference_score', caseId)
+  current = confirmReferenceStage(confirmReferenceStage(current, caseId, 'E01', now), caseId, 'E02', now)
+  const readiness = current.records.find(record => record.case_id === caseId && record.judgment_type === 'release_readiness' && record.status === 'pending')
+  const draftFor = (record, stage, selected, primaryReason) => ({
+    version: 1,
+    caseId,
+    stage,
+    entries: { [record.unit_id]: { outcome: { baseline: outcomeBaseline(record), selected, rationale: 'Synthetic unsaved text', primaryReason } } },
+  })
+  const readinessDraft = draftFor(readiness, 'readiness', 'edit', 'assessment_accuracy')
+  assert.deepEqual(validateAdjudicationDrafts(readinessDraft, current), readinessDraft)
+  assert.throws(() => validateAdjudicationDrafts({ ...readinessDraft, caseId: session.input_bundle.cases[1].case_id }, current), /ungültig/)
+
+  const pairwise = current.records.find(record => record.case_id === caseId && record.judgment_type === 'pairwise_preference' && record.status === 'pending')
+  const pairwiseDraft = draftFor(pairwise, 'pairwise', 'tie', 'reflection_fit')
+  assert.throws(() => validateAdjudicationDrafts(pairwiseDraft, current), /ungültig/)
+  current = resolveCaseKind(current, 'release_readiness', caseId)
+  assert.deepEqual(validateAdjudicationDrafts(pairwiseDraft, current), pairwiseDraft)
+
+  const staleReference = setAdjudicationOutcome(current, current.records.find(record => record.case_id === caseId && record.judgment_type === 'reference_score' && record.status === 'consensus').unit_id, 'consensus', 1, 'Revised reference.', now)
+  assert.throws(() => validateAdjudicationDrafts(pairwiseDraft, staleReference), /ungültig/)
+})
+
+test('saving either editor part preserves the other unsaved part across recovery', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const record = disagreements(session, 'reference_score')[0]
+  const key = 'adjudication::synthetic-partial-save'
+  const persistence = new AdjudicationPersistence(key)
+  await persistence.load()
+  const outcome = { baseline: outcomeBaseline(record), selected: '1.5', rationale: 'Decision rationale', primaryReason: '' }
+  const ambiguity = { baseline: ambiguityBaseline(record), categories: ['unclear'], explanation: 'Draft rubric note' }
+  const draft = { version: 1, caseId: record.case_id, stage: 'reference', entries: { [record.unit_id]: { outcome, ambiguity } } }
+  await persistence.saveWithDraft(session, draft)
+
+  const decided = setAdjudicationOutcome(session, record.unit_id, 'consensus', 1.5, outcome.rationale, now)
+  const remaining = { ...draft, entries: { [record.unit_id]: { ambiguity } } }
+  await persistence.saveWithDraft(decided, remaining)
+  const restored = await new AdjudicationPersistence(key).restoreBackup(decided, validateAdjudicationSession)
+  assert.deepEqual(validateAdjudicationDrafts(restored.draft, restored.session), remaining)
+  assert.equal(restored.session.records.find(item => item.unit_id === record.unit_id).consensus_value, 1.5)
+  assert.equal(restored.session.records.find(item => item.unit_id === record.unit_id).rubric_ambiguity, undefined)
+
+  const otherKey = 'adjudication::synthetic-partial-mark'
+  const otherPersistence = new AdjudicationPersistence(otherKey)
+  await otherPersistence.load()
+  await otherPersistence.saveWithDraft(session, draft)
+  const marked = setRubricAmbiguity(session, record.unit_id, {
+    dimension_id: record.dimension_id,
+    categories: ambiguity.categories,
+    explanation: ambiguity.explanation,
+  }, now)
+  const remainingOutcome = { ...draft, entries: { [record.unit_id]: { outcome } } }
+  await otherPersistence.saveWithDraft(marked, remainingOutcome)
+  const restoredMark = await new AdjudicationPersistence(otherKey).restoreBackup(marked, validateAdjudicationSession)
+  assert.deepEqual(validateAdjudicationDrafts(restoredMark.draft, restoredMark.session), remainingOutcome)
+  assert.equal(restoredMark.session.records.find(item => item.unit_id === record.unit_id).status, 'pending')
+  assert.deepEqual(restoredMark.session.records.find(item => item.unit_id === record.unit_id).rubric_ambiguity.categories, ['unclear'])
+})
+
+test('draft and decision snapshots commit atomically and protect against cross-tab conflicts', async () => {
+  localEntries.clear()
+  const key = 'adjudication::synthetic-drafts'
+  const draftKey = `adjudication-draft::${key}`
+  const first = new AdjudicationPersistence(key)
+  await first.load()
+  const draft = { version: 1, text: 'Synthetic pending input' }
+  await first.saveWithDraft({ revision: 1 }, draft)
+  const primaryWrites = localStorageHarness.primaryWrites
+  await first.saveWithDraft({ revision: 1 }, { ...draft, text: 'Updated draft' })
+  assert.equal(localStorageHarness.primaryWrites, primaryWrites)
+  await first.saveWithDraft({ revision: 1 }, draft)
+  const second = new AdjudicationPersistence(key)
+  await second.load()
+  const restored = await second.restoreBackup({ revision: 1 }, async value => value)
+  assert.deepEqual(restored.draft, draft)
+
+  localStorageHarness.pairWriteError = new Error('Synthetic storage failure')
+  try {
+    await assert.rejects(() => first.saveWithDraft({ revision: 2 }, undefined), /Synthetic storage failure/)
+    assert.deepEqual(localEntries.get(key), { revision: 1 })
+    assert.deepEqual(localEntries.get(draftKey), draft)
+  } finally {
+    localStorageHarness.pairWriteError = null
+  }
+  await first.saveWithDraft({ revision: 2 }, undefined)
+  assert.deepEqual(localEntries.get(key), { revision: 2 })
+  assert.equal(localEntries.has(draftKey), false)
+  await assert.rejects(() => second.saveWithDraft({ revision: 3 }, draft), /anderes Fenster/)
+  assert.deepEqual(localEntries.get(key), { revision: 2 })
+})
+
+test('a draft-only change in another tab cannot be overwritten by a stale tab', async () => {
+  localEntries.clear()
+  const key = 'adjudication::synthetic-draft-conflict'
+  const draftKey = `adjudication-draft::${key}`
+  const first = new AdjudicationPersistence(key)
+  await first.load()
+  const session = { revision: 1 }
+  await first.saveWithDraft(session, undefined)
+  const second = new AdjudicationPersistence(key)
+  await second.load()
+
+  const draft = { text: 'Unsaved text from the first tab' }
+  await first.saveWithDraft(session, draft)
+  await assert.rejects(() => second.saveWithDraft(session, { text: 'Stale second tab' }), /anderes Fenster/)
+  assert.deepEqual(localEntries.get(key), session)
+  assert.deepEqual(localEntries.get(draftKey), draft)
+})
+
+test('an orphaned draft blocks loading, new-session writes, and backup restoration', async () => {
+  localEntries.clear()
+  const key = 'adjudication::synthetic-orphan'
+  const draftKey = `adjudication-draft::${key}`
+  const draft = { text: 'Unsaved research input' }
+  localEntries.set(draftKey, draft)
+  const persistence = new AdjudicationPersistence(key)
+  localStorageHarness.writeCount = 0
+
+  await assert.rejects(() => persistence.load(), /Entwurf ohne zugehörigen Sitzungsstand/)
+  await assert.rejects(() => persistence.saveWithDraft({ revision: 1 }, undefined), /Entwurf ohne zugehörigen Sitzungsstand/)
+  await assert.rejects(() => persistence.saveWithDraft({ revision: 1 }, { text: 'Replacement' }), /Entwurf ohne zugehörigen Sitzungsstand/)
+  await assert.rejects(() => persistence.save({ revision: 1 }), /Entwurf ohne zugehörigen Sitzungsstand/)
+  await assert.rejects(() => persistence.restoreBackup({ revision: 1 }, async value => value), /Entwurf ohne zugehörigen Sitzungsstand/)
+  assert.deepEqual(localEntries.get(draftKey), draft)
+  assert.equal(localEntries.has(key), false)
+  assert.equal(localStorageHarness.writeCount, 0)
+})
+
+test('a draft appearing after an empty load cannot be replaced by a new session', async () => {
+  localEntries.clear()
+  const key = 'adjudication::synthetic-orphan-race'
+  const draftKey = `adjudication-draft::${key}`
+  const persistence = new AdjudicationPersistence(key)
+  assert.equal(await persistence.load(), undefined)
+  const draft = { text: 'Concurrent orphaned draft' }
+  localEntries.set(draftKey, draft)
+
+  await assert.rejects(() => persistence.saveWithDraft({ revision: 1 }, undefined), /Entwurf/)
+  assert.deepEqual(localEntries.get(draftKey), draft)
+  assert.equal(localEntries.has(key), false)
+})
+
+test('loading waits for a concurrent session and draft write to finish', async () => {
+  localEntries.clear()
+  const key = 'adjudication::synthetic-load-race'
+  const draftKey = `adjudication-draft::${key}`
+  const session = { revision: 1 }
+  const draft = { text: 'Concurrent valid draft' }
+  let releaseLock
+  let enterLock
+  const lockEntered = new Promise(resolve => { enterLock = resolve })
+  const lockReleased = new Promise(resolve => { releaseLock = resolve })
+  const heldLock = navigator.locks.request(`prebi:${key}`, async () => {
+    enterLock()
+    await lockReleased
+    localEntries.set(key, session)
+    localEntries.set(draftKey, draft)
+  })
+  await lockEntered
+  const persistence = new AdjudicationPersistence(key)
+  const loading = persistence.load()
+  await Promise.resolve()
+  releaseLock()
+  await heldLock
+  assert.deepEqual(await loading, session)
+  const restored = await persistence.restoreBackup(session, async value => value)
+  assert.deepEqual(restored.draft, draft)
+})
+
 test('backup restoration permits a new local session and skips writes for identical content', async () => {
   localEntries.clear()
   const { session } = await fixture()
@@ -646,18 +1201,52 @@ test('backup restoration permits a new local session and skips writes for identi
   assert.deepEqual(localEntries.get(key), session)
 })
 
+test('legacy 1.2 backup restore preserves unclassified flags and only persists the 1.3 upgrade after an edit', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = disagreements(session, 'reference_score')[0]
+  const legacy = structuredClone(session)
+  legacy.schema_version = '1.2.0'
+  legacy.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity = {
+    dimension_id: reference.dimension_id,
+    explanation: 'Historical note.',
+  }
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, legacy)
+  localStorageHarness.writeCount = 0
+
+  const persistence = new AdjudicationPersistence(key)
+  const backup = await validateAdjudicationSession(legacy)
+  const restored = await persistence.restoreBackup(backup, validateAdjudicationSession)
+  assert.equal(restored.shouldPersist, false)
+  assert.equal(restored.session.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(restored.session.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, undefined)
+  assert.equal(localEntries.get(key).schema_version, '1.2.0')
+  assert.equal(localStorageHarness.writeCount, 0)
+
+  const edited = setRubricAmbiguity(restored.session, reference.unit_id, {
+    dimension_id: reference.dimension_id,
+    categories: ['unclear'],
+    explanation: 'Explicitly selected after migration.',
+  }, now)
+  await persistence.save(edited)
+  assert.equal(localEntries.get(key).schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.deepEqual(localEntries.get(key).records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, ['unclear'])
+  assert.equal(localStorageHarness.writeCount, 1)
+})
+
 test('React backup import rejects before activation, skips identical autosave, then saves edits', async () => {
   const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
   const effectStart = workbench.indexOf('useEffect(() => {\n    if (!session) return')
-  const effectEnd = workbench.indexOf('}, [session])', effectStart)
+  const effectEnd = workbench.indexOf('}, [session, drafts])', effectStart)
   const restoreStart = workbench.indexOf('const restoreBackup = async')
   const restoreEnd = workbench.indexOf('\n  const begin =', restoreStart)
   const saveEffect = workbench.slice(effectStart, effectEnd)
   const restoreHandler = workbench.slice(restoreStart, restoreEnd)
   assert.ok(effectStart >= 0 && effectEnd > effectStart)
   assert.ok(restoreHandler.indexOf('await validateAdjudicationSession') < restoreHandler.indexOf('.restoreBackup(backup'))
-  assert.ok(restoreHandler.indexOf('.restoreBackup(backup') < restoreHandler.indexOf('setSession(restored)'))
-  assert.ok(saveEffect.indexOf('skipSaveFingerprintRef.current === fingerprint') < saveEffect.indexOf('.save(session)'))
+  assert.ok(restoreHandler.indexOf('.restoreBackup(backup') < restoreHandler.indexOf('begin(restored, restoredDrafts)'))
+  assert.ok(saveEffect.indexOf('skipSaveFingerprintRef.current === fingerprint') < saveEffect.indexOf('.saveWithDraft(session, drafts)'))
 
   localEntries.clear()
   const { session } = await fixture()
@@ -941,4 +1530,51 @@ test('normal local-session recovery validates and preserves the stored session',
   assert.deepEqual(recovered, session)
   assert.deepEqual(localEntries.get(key), session)
   assert.equal(localStorageHarness.writeCount, 0)
+})
+
+test('resuming a saved session reads the latest persisted session and draft', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = disagreements(session, 'reference_score')[0]
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  const writer = new AdjudicationPersistence(key)
+  await writer.load()
+  await writer.saveWithDraft(session, undefined)
+  const edited = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Saved decision.', now)
+  const draft = { version: 1, caseId: reference.case_id, stage: 'reference', entries: {
+    [reference.unit_id]: { ambiguity: { baseline: ambiguityBaseline(edited.records.find(item => item.unit_id === reference.unit_id)), categories: ['unclear'], explanation: 'Pending note' } },
+  } }
+  await writer.saveWithDraft(edited, draft)
+
+  const resumed = await writer.resume(validateAdjudicationSession)
+  assert.deepEqual(resumed.session, edited)
+  assert.deepEqual(validateAdjudicationDrafts(resumed.draft, resumed.session), draft)
+  await writer.saveWithDraft(edited, draft)
+  const missing = new AdjudicationPersistence('adjudication::missing')
+  await assert.rejects(() => missing.resume(validateAdjudicationSession), /nicht gefunden/)
+})
+
+test('setup prioritizes saved sessions, resumes them safely, and shows only three primary file inputs', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const renderStart = workbench.indexOf('if (!session) return')
+  const recoveryCard = workbench.indexOf('className="adjudication-recovery"', renderStart)
+  const newSessionDisclosure = workbench.indexOf('className="adjudication-new-session"', renderStart)
+  const createStart = workbench.indexOf('const beginNewSession = async')
+  const resumeStart = workbench.indexOf('const resumeSavedSession', createStart)
+  const createHandler = workbench.slice(createStart, resumeStart)
+  assert.ok(renderStart >= 0 && recoveryCard > renderStart && newSessionDisclosure > recoveryCard)
+  assert.ok(createStart >= 0 && resumeStart > createStart)
+  assert.ok(createHandler.indexOf('setSavedSessions(current =>') >= 0)
+  assert.ok(createHandler.indexOf('setSavedSessions(current =>') < createHandler.indexOf('begin(created)'))
+  assert.match(createHandler, /sessionKey\(created\)/)
+  assert.match(workbench, /listSessions<unknown>\('adjudication::'\)/)
+  assert.match(workbench, /\.resume\(async value =>/)
+  assert.match(workbench, /Eingabepaket auswählen/)
+  assert.match(workbench, /\$\{role\}-Export auswählen/)
+  assert.match(workbench, /const roles: ExpertRole\[\] = \['E01', 'E02'\]/)
+  assert.match(workbench, /adjudication-backup-import/)
+  assert.match(createHandler, /!mappingConfirmed \|\| !frozenEvidenceConfirmed/)
+  assert.match(workbench, /checked=\{mappingConfirmed\}/)
+  assert.match(workbench, /checked=\{frozenEvidenceConfirmed\}/)
+  assert.match(workbench, /attests_completed_frozen_evidence: true as const/)
 })
