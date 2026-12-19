@@ -27,16 +27,23 @@ require.cache[localModulePath] = {
       localStorageHarness.writeCount += 1
       localEntries.set(key, structuredClone(value))
     },
+    async listSessions(prefix) {
+      return [...localEntries.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value: structuredClone(value) }))
+    },
   },
 }
 const {
   ADJUDICATION_BASELINE_ID,
+  ADJUDICATION_SCHEMA_VERSION,
   FROZEN_REFERENCE_SHA256,
   REFERENCE_RATIONALE_STARTER,
   readinessReasons,
   pairwiseReasons,
   adjudicationComplete,
   blindedFeedbackForStage,
+  originalReferenceComments,
   confirmFinalStage,
   confirmReferenceStage,
   createAdjudicationExport,
@@ -128,7 +135,10 @@ function makeExport(bundle, bundleHash, evaluatorId, expert, bCTieCaseIndexes = 
         case_id: evaluationCase.case_id,
         reflection_id: evaluationCase.reflection_id,
         display_order: { ...evaluationCase.display_order },
-        reference_scores: Object.fromEntries(Object.entries(scores).map(([dimensionId, score]) => [dimensionId, { score }])),
+        reference_scores: Object.fromEntries(Object.entries(scores).map(([dimensionId, score]) => [dimensionId, {
+          score,
+          ...(index === 0 && dimensionId === 'SW' ? { comment: `Synthetic ${expert} comment.` } : {}),
+        }])),
         reference_confirmed_at: now,
         release_readiness: expert === 'E01' ? releaseE01 : releaseE02,
         pairwise_preferences: preferencesFor(evaluationCase, expert, index).map((preference, pairIndex) =>
@@ -537,6 +547,86 @@ test('reference-first gating, blinded display data and pairwise orientation are 
   assert.equal(pairRecord.candidate_2, expectedSecond)
 })
 
+test('reflection summary clearly indicates its collapse action', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const styles = readFileSync(new URL('../src/AdjudicationWorkbench.css', import.meta.url), 'utf8')
+  assert.match(workbench, /adjudication-reflection-action"\>\{expanded \? 'Einklappen' : 'Ausklappen'\}/)
+  assert.match(styles, /\.adjudication-reflection > summary \{[^}]*cursor: pointer !important/)
+})
+
+test('original reference comments stay attached to their expert and dimension', async () => {
+  const { bundle, session } = await fixture()
+  const firstCase = bundle.cases[0]
+  const comments = originalReferenceComments(session)
+  assert.deepEqual(comments.get(firstCase.case_id)?.get('SW'), {
+    E01: 'Synthetic E01 comment.',
+    E02: 'Synthetic E02 comment.',
+  })
+  assert.equal(comments.get(firstCase.case_id)?.get('UA'), undefined)
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /className="adjudication-original-comment"/)
+  assert.match(workbench, /originalComments=\{originalCommentsBySource\.get\(record\.case_id\)/)
+})
+
+test('rubric categories validate, export, and preserve older unclassified flags', async () => {
+  const { session } = await fixture()
+  const reference = disagreements(session, 'reference_score')[0]
+  let marked = setRubricAmbiguity(session, reference.unit_id, {
+    dimension_id: reference.dimension_id,
+    categories: ['unclear', 'illogical'],
+    explanation: 'Synthetic optional comment.',
+  }, now)
+  const validated = await validateAdjudicationSession(JSON.parse(JSON.stringify(marked)))
+  assert.deepEqual(validated.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, ['unclear', 'illogical'])
+
+  for (const categories of [['unknown'], ['unclear', 'unclear'], []]) {
+    const invalid = structuredClone(marked)
+    invalid.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories = categories
+    await assert.rejects(() => validateAdjudicationSession(invalid), /Rubrik-Unklarheit/)
+  }
+  assert.throws(() => setRubricAmbiguity(marked, reference.unit_id, {
+    dimension_id: reference.dimension_id,
+    categories: ['unknown'],
+  }, now), /gültige, nicht doppelte/)
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /Welche Rubrikproblematiken treffen zu\?/)
+  assert.match(workbench, /Mehrfachauswahl möglich/)
+  assert.match(workbench, /Kommentar \(optional\)/)
+  assert.match(workbench, /ohne erfasste Kategorie/)
+
+  marked = finishAll(marked)
+  marked = confirmFinalStage(confirmFinalStage(marked, 'E01', now), 'E02', now)
+  const output = createAdjudicationExport(marked)
+  assert.equal(output.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  const restored = await validateAdjudicationExport(JSON.parse(JSON.stringify(output)))
+  assert.deepEqual(restored.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, ['unclear', 'illogical'])
+
+  const oldExport = structuredClone(output)
+  oldExport.schema_version = '1.2.0'
+  delete oldExport.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories
+  const migratedExport = await validateAdjudicationExport(oldExport)
+  const oldAmbiguity = migratedExport.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity
+  assert.equal(migratedExport.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(oldAmbiguity.explanation, 'Synthetic optional comment.')
+  assert.equal(oldAmbiguity.categories, undefined)
+})
+
+test('consensus radios highlight selected rubric anchors and actions share an icon row', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const styles = readFileSync(new URL('../src/AdjudicationWorkbench.css', import.meta.url), 'utf8')
+  assert.match(workbench, /type="radio"\s+name=\{`consensus-\$\{record\.unit_id\}`\}/)
+  assert.match(workbench, /className=\{rowClass \|\| undefined\}/)
+  assert.match(workbench, /consensus-highlighted/)
+  assert.match(workbench, /scoreAnchorKeys\(Number\(consensusSelection\)\)/)
+  assert.match(workbench, /<Save size=\{16\} aria-hidden="true" \/>Konsens speichern/)
+  assert.match(workbench, /<CircleHelp size=\{16\} aria-hidden="true" \/>Abweichung ungelöst dokumentieren/)
+  assert.match(workbench, /title="Setzt alle Eingabefelder auf den zuletzt gespeicherten Stand zurück\."/)
+  assert.match(workbench, /<RotateCcw size=\{16\} aria-hidden="true" \/>Eingaben zurücksetzen/)
+  assert.match(workbench, /<div className="adjudication-editor-actions">[\s\S]*?<button className="icon-button adjudication-reset-button"[\s\S]*?<\/button>\s*<\/div>/)
+  assert.match(styles, /\.adjudication-editor-actions \{ margin-top: 10px; display: grid; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+  assert.match(styles, /\.adjudication-rubric > div\.consensus-highlighted/)
+})
+
 test('unresolved outcomes remain explicit and final export needs same-version dual confirmation', async () => {
   const { session } = await fixture()
   const unresolvedRecord = disagreements(session, 'pairwise_preference')[0]
@@ -598,6 +688,23 @@ test('frozen reference and legacy schema fail closed without inferring reason co
   await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '1.0.0' }), /Legacy-Adjudikation 1.0.0/)
   await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '1.1.0' }), /Legacy-Adjudikation 1.1.0/)
   await assert.rejects(() => validateAdjudicationSession({ ...session, schema_version: '2.0.0' }), /nicht unterstützte Version/)
+
+  const legacy = structuredClone(session)
+  const legacyReference = disagreements(legacy, 'reference_score')[0]
+  legacy.schema_version = '1.2.0'
+  legacyReference.rubric_ambiguity = { dimension_id: legacyReference.dimension_id, explanation: 'Historischer Hinweis ohne Kategorie.' }
+  const migrated = await validateAdjudicationSession(legacy)
+  const migratedAmbiguity = migrated.records.find(item => item.unit_id === legacyReference.unit_id).rubric_ambiguity
+  assert.equal(migrated.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(migratedAmbiguity.explanation, 'Historischer Hinweis ohne Kategorie.')
+  assert.equal(migratedAmbiguity.categories, undefined)
+  const updatedLegacy = setRubricAmbiguity(migrated, legacyReference.unit_id, {
+    dimension_id: legacyReference.dimension_id,
+    explanation: 'Updated legacy comment.',
+  }, now)
+  const updatedLegacyAmbiguity = updatedLegacy.records.find(item => item.unit_id === legacyReference.unit_id).rubric_ambiguity
+  assert.equal(updatedLegacyAmbiguity.explanation, 'Updated legacy comment.')
+  assert.equal(updatedLegacyAmbiguity.categories, undefined)
 })
 
 test('standard feedback reasons allow optional text, while other and unresolved require it', async () => {
@@ -623,7 +730,7 @@ test('standard feedback reasons allow optional text, while other and unresolved 
   next = resolveKind(next, 'pairwise_preference')
   next = confirmFinalStage(confirmFinalStage(next, 'E01', now), 'E02', now)
   const output = createAdjudicationExport(next)
-  assert.equal(output.schema_version, '1.2.0')
+  assert.equal(output.schema_version, ADJUDICATION_SCHEMA_VERSION)
   const restored = await validateAdjudicationExport(JSON.parse(JSON.stringify(output)))
   assert.equal(restored.records.find(item => item.unit_id === readiness.unit_id).rationale, undefined)
   assert.equal(restored.records.find(item => item.unit_id === pair.unit_id).rationale, undefined)
@@ -641,10 +748,12 @@ test('starter, outcome-specific reasons, unresolved decisions and ambiguity vali
   const ref = disagreements(session, 'reference_score')[0]
   assert.throws(() => setAdjudicationOutcome(session, ref.unit_id, 'consensus', 1, `${REFERENCE_RATIONALE_STARTER}   `, now), /ergänzt oder ersetzt/)
   let next = setAdjudicationOutcome(session, ref.unit_id, 'consensus', 1, `${REFERENCE_RATIONALE_STARTER} ein konkreter Bezug vorliegt.`, now)
-  next = setRubricAmbiguity(next, ref.unit_id, { dimension_id: ref.dimension_id, explanation: 'Grenze unklar' }, now)
+  next = setRubricAmbiguity(next, ref.unit_id, { dimension_id: ref.dimension_id, categories: ['unclear'], explanation: 'Grenze unklar' }, now)
   assert.equal(next.records.find(item => item.unit_id === ref.unit_id).status, 'consensus')
   assert.equal(next.records.find(item => item.unit_id === ref.unit_id).rubric_ambiguity.dimension_id, ref.dimension_id)
+  assert.deepEqual(next.records.find(item => item.unit_id === ref.unit_id).rubric_ambiguity.categories, ['unclear'])
   assert.throws(() => setRubricAmbiguity(next, ref.unit_id, { dimension_id: 'INVALID' }, now), /Dimension/)
+  assert.throws(() => setRubricAmbiguity(next, ref.unit_id, { dimension_id: ref.dimension_id }, now), /mindestens eine/)
   next = resolveKind(next, 'reference_score')
   next = confirmReference(next)
   const referenceRevision = next.reference_revisions[ref.case_id]
@@ -718,7 +827,7 @@ test('overlapping candidate labels retain distinct stable decisions and invalida
   assert.equal(referenceStageConfirmed(next, firstCase.case_id), true)
   assert.equal(next.records.find(item => item.unit_id === first.unit_id).rationale, 'Erster Fall.')
   const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
-  assert.equal((workbench.match(/<DecisionEditor key=\{record\.unit_id\}/g) ?? []).length, 3)
+  assert.equal((workbench.match(/<DecisionEditor\b/g) ?? []).length, 3)
 })
 
 test('outcome, primary reason and justification edits invalidate final confirmation', async () => {
@@ -785,6 +894,40 @@ test('backup restoration permits a new local session and skips writes for identi
   assert.deepEqual(identical.session, session)
   assert.equal(localStorageHarness.writeCount, 1)
   assert.deepEqual(localEntries.get(key), session)
+})
+
+test('legacy 1.2 backup restore preserves unclassified flags and only persists the 1.3 upgrade after an edit', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = disagreements(session, 'reference_score')[0]
+  const legacy = structuredClone(session)
+  legacy.schema_version = '1.2.0'
+  legacy.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity = {
+    dimension_id: reference.dimension_id,
+    explanation: 'Historical note.',
+  }
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  localEntries.set(key, legacy)
+  localStorageHarness.writeCount = 0
+
+  const persistence = new AdjudicationPersistence(key)
+  const backup = await validateAdjudicationSession(legacy)
+  const restored = await persistence.restoreBackup(backup, validateAdjudicationSession)
+  assert.equal(restored.shouldPersist, false)
+  assert.equal(restored.session.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(restored.session.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, undefined)
+  assert.equal(localEntries.get(key).schema_version, '1.2.0')
+  assert.equal(localStorageHarness.writeCount, 0)
+
+  const edited = setRubricAmbiguity(restored.session, reference.unit_id, {
+    dimension_id: reference.dimension_id,
+    categories: ['unclear'],
+    explanation: 'Explicitly selected after migration.',
+  }, now)
+  await persistence.save(edited)
+  assert.equal(localEntries.get(key).schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.deepEqual(localEntries.get(key).records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories, ['unclear'])
+  assert.equal(localStorageHarness.writeCount, 1)
 })
 
 test('React backup import rejects before activation, skips identical autosave, then saves edits', async () => {
@@ -1082,4 +1225,20 @@ test('normal local-session recovery validates and preserves the stored session',
   assert.deepEqual(recovered, session)
   assert.deepEqual(localEntries.get(key), session)
   assert.equal(localStorageHarness.writeCount, 0)
+})
+
+test('setup prioritizes saved sessions, resumes them safely, and shows only three primary file inputs', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const renderStart = workbench.indexOf('if (!session) return')
+  const recoveryCard = workbench.indexOf('className="adjudication-recovery"', renderStart)
+  const newSessionDisclosure = workbench.indexOf('className="adjudication-new-session"', renderStart)
+  assert.ok(renderStart >= 0 && recoveryCard > renderStart && newSessionDisclosure > recoveryCard)
+  assert.match(workbench, /listSessions<unknown>\('adjudication::'\)/)
+  assert.match(workbench, /\.restoreBackup\(candidate, validateAdjudicationSession\)/)
+  assert.match(workbench, /Eingabepaket auswählen/)
+  assert.match(workbench, /\$\{role\}-Export auswählen/)
+  assert.match(workbench, /const roles: ExpertRole\[\] = \['E01', 'E02'\]/)
+  assert.match(workbench, /adjudication-backup-import/)
+  assert.doesNotMatch(workbench, /adjudication-checkbox|mappingConfirmed|frozenEvidenceConfirmed/)
+  assert.match(workbench, /attests_completed_frozen_evidence: true as const/)
 })

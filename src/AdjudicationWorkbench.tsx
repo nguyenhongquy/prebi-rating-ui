@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Check, Download, Upload } from 'lucide-react'
+import { BookOpenCheck, Check, ChevronDown, CircleHelp, Download, EyeOff, MessageSquare, RotateCcw, Save, Upload } from 'lucide-react'
 import { AppShell } from './AppShell'
 import { AdjudicationFooter, AdjudicationSummary } from './AdjudicationProgress'
 import { AdjudicationPersistence } from './adjudicationPersistence'
 import { frozenRubricContext } from './frozenRubricContext'
+import { listSessions } from './localSessions'
 import {
   ADJUDICATION_BASELINE_ID,
   REFERENCE_RATIONALE_STARTER,
@@ -20,6 +21,7 @@ import {
   readinessReasons,
   pairwiseReasons,
   EXPECTED_JUDGMENT_COUNT,
+  originalReferenceComments,
   setAdjudicationOutcome,
   setRubricAmbiguity,
   sha256Text,
@@ -33,6 +35,7 @@ import {
   type ExpertRole,
   type JudgmentValue,
   type PrimaryReason,
+  type RubricAmbiguityCategory,
   type SourceExport,
 } from './adjudication'
 import { nextUnfinishedReflection, reflectionProgress } from './adjudicationNavigation'
@@ -48,6 +51,7 @@ type Inputs = {
 }
 type InputCheck = { status: 'idle' | 'checking' | 'valid' | 'error'; summary?: Awaited<ReturnType<typeof validateAdjudicationInputs>>; message?: string }
 type Option = { value: JudgmentValue; label: string }
+type SavedSessionChoice = { key: string; session: AdjudicationSession } | { key: string; error: string }
 
 const roles: ExpertRole[] = ['E01', 'E02']
 const labels: CandidateLabel[] = ['A', 'B', 'C']
@@ -59,6 +63,11 @@ const readinessOptions: Option[] = [
   { value: 'ready', label: readinessNames.ready },
   { value: 'edit', label: readinessNames.edit },
   { value: 'reject', label: readinessNames.reject },
+]
+const ambiguityOptions: Array<{ value: RubricAmbiguityCategory; label: string }> = [
+  { value: 'unclear', label: 'Unklar' },
+  { value: 'incorrect', label: 'Fehlerhaft' },
+  { value: 'illogical', label: 'Unlogisch' },
 ]
 
 function sessionKey(session: Pick<AdjudicationSession, 'source_bundle_sha256' | 'source_exports'>): string {
@@ -97,23 +106,28 @@ function FileButton({ label, onChange, icon, accept = 'application/json,.json', 
 }
 
 function Reflection({ evaluationCase }: { evaluationCase: PairwiseInputBundle['cases'][number] }) {
-  return <section className="adjudication-reflection" aria-label="Reflexion">
-    <h2>Reflexion</h2>
+  const [expanded, setExpanded] = useState(true)
+  return <details className="adjudication-reflection" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary><strong>Reflexion</strong><span>{evaluationCase.reflection.segments.length} Abschnitte</span><span className="adjudication-reflection-action">{expanded ? 'Einklappen' : 'Ausklappen'}</span><ChevronDown size={18} aria-hidden="true" /></summary>
     {evaluationCase.reflection.segments.map(segment => <article className="adjudication-segment" key={segment.segment_id}>
       <span>{segment.order + 1}</span><p>{segment.text}</p>
     </article>)}
-  </section>
+  </details>
 }
 
-function StageGuidance({ instruction, question, choices }: {
-  instruction: string
+function StageGuidance({ steps, question, choices }: {
+  steps: Array<{ text: string; icon: ReactNode }>
   question?: string
   choices?: string[]
 }) {
   return <section className={`adjudication-guidance${question ? ' with-question' : ''}`} aria-label="Hinweise zur Adjudikation">
     <div className="adjudication-guidance-instruction">
       <h2>Vorgehen</h2>
-      <p>{instruction}</p>
+      <ol className="adjudication-guidance-steps">
+        {steps.map((step, index) => <li key={`${index}-${step.text}`}>
+          <span aria-hidden="true">{step.icon}</span><p><strong>Schritt {index + 1}</strong>{step.text}</p>
+        </li>)}
+      </ol>
     </div>
     {question && <div className="adjudication-guidance-question">
       <h2>Ursprüngliche Bewertungsfrage</h2>
@@ -121,6 +135,90 @@ function StageGuidance({ instruction, question, choices }: {
       {choices && <ul aria-label="Ursprüngliche Antwortmöglichkeiten">{choices.map(choice => <li key={choice}>{choice}</li>)}</ul>}
     </div>}
   </section>
+}
+
+function ProtocolText({ text }: { text: string }) {
+  const paragraphs = text.trim().split(/\n\s*\n/)
+  return <div className="adjudication-protocol-copy">
+    {paragraphs.map((paragraph, index) => {
+      const heading = index === 0 ? paragraph.match(/^#\s+(.+)$/) : null
+      return heading
+        ? <h3 key={paragraph}>{heading[1]}</h3>
+        : <p key={`${index}-${paragraph}`}>{paragraph}</p>
+    })}
+  </div>
+}
+
+function EvidenceTable({ rows, firstColumn = 'Angabe', secondColumn = 'Festlegung' }: {
+  rows: ReadonlyArray<readonly [string, string]>
+  firstColumn?: string
+  secondColumn?: string
+}) {
+  return <div className="adjudication-evidence-table-wrap">
+    <table className="adjudication-evidence-table">
+      <colgroup><col /><col /></colgroup>
+      <thead><tr><th scope="col">{firstColumn}</th><th scope="col">{secondColumn}</th></tr></thead>
+      <tbody>{rows.map(([label, description]) => <tr key={label}>
+        <th scope="row">{label}</th><td>{description}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>
+}
+
+function RubricContextDisplay() {
+  const { scale, glossary, assessment_principles: principles } = frozenRubricContext
+  return <div className="adjudication-rubric-context">
+    <section>
+      <h3>Skala und Version</h3>
+      <EvidenceTable rows={[
+        ['Rubrik', `${frozenRubricContext.rubric_id} · Version ${frozenRubricContext.version}`],
+        ['Bewertungsebene', 'Gesamtes Reflexionsdokument'],
+        ['Wertebereich', `${scale.min} bis ${scale.max}`],
+        ['Hauptanker', scale.anchors.join(', ')],
+        ['Schrittweite', scale.step.toLocaleString('de-DE')],
+        ['Zulässige Werte', scale.allowed_scores.map(score => score.toLocaleString('de-DE')).join(', ')],
+        ['Zwischenwerte', scale.intermediate_scores.map(score => score.toLocaleString('de-DE')).join(', ')],
+        ['Interpretation', scale.interpretation],
+      ]} />
+    </section>
+    <section>
+      <h3>Begriffe</h3>
+      <EvidenceTable firstColumn="Begriff" secondColumn="Definition" rows={[
+        ['Bedeutsame und reflexionsrelevante Situation', glossary.bedeutsame_und_reflexionsrelevante_situation],
+        ['Tiefenstrukturen und Ursachenanalyse', glossary.tiefenstrukturen_und_ursachenanalyse],
+        ['Handlungsalternativen', glossary.handlungsalternativen],
+        ['Core reflections', glossary.core_reflections],
+        ['Analyse und Reflexion', glossary.analyse_und_reflexion],
+      ]} />
+    </section>
+    <section>
+      <h3>Bewertungsprinzipien</h3>
+      <EvidenceTable secondColumn="Vorgabe" rows={[
+        ['Bewertungseinheit', principles.unit],
+        ['Segmenthinweise', principles.segment_evidence],
+        ['Entscheidungsregel', principles.decision_rule],
+        ['Evidenz und Begründung', principles.evidence_requirements],
+        ['Bewertungsgenauigkeit', principles.scoring_precision],
+      ]} />
+    </section>
+    <section>
+      <h3>Kriterien für die Zusammenführung</h3>
+      <EvidenceTable firstColumn="Kriterium" secondColumn="Leitfrage" rows={[
+        ['Belegte Tiefe', principles.synthesis_criteria.demonstrated_depth],
+        ['Ausarbeitung', principles.synthesis_criteria.development],
+        ['Zusammenhang', principles.synthesis_criteria.integrative_coherence],
+      ]} />
+    </section>
+    <section>
+      <h3>Zwischenwerte begründen</h3>
+      <EvidenceTable firstColumn="Wert" secondColumn="Begründung" rows={[
+        ['0,5', principles.intermediate_score_rule['0.5']],
+        ['1,5', principles.intermediate_score_rule['1.5']],
+        ['2,5', principles.intermediate_score_rule['2.5']],
+        ['Begründung', principles.intermediate_score_rule.justification],
+      ]} />
+    </section>
+  </div>
 }
 
 function ValueLabel(record: AdjudicationRecord, value: JudgmentValue): string {
@@ -144,6 +242,15 @@ function recordLabel(record: AdjudicationRecord, bundle: PairwiseInputBundle): s
   return `${evaluationCase.reflection_id} · ${record.pair_key?.replace('-', '–') ?? 'Paarvergleich'}`
 }
 
+function scoreAnchorKeys(score: JudgmentValue | undefined): Set<string> {
+  if (typeof score !== 'number' || !Number.isFinite(score)) return new Set()
+  return new Set(Number.isInteger(score) ? [String(score)] : [String(Math.floor(score)), String(Math.ceil(score))])
+}
+
+function referenceRubricAnchors(record: AdjudicationRecord): Set<string> {
+  return new Set([...scoreAnchorKeys(record.original_e01), ...scoreAnchorKeys(record.original_e02)])
+}
+
 function reasonLabel(record: AdjudicationRecord): string | undefined {
   if (!record.primary_reason || record.status !== 'consensus') return undefined
   const value = record.consensus_value
@@ -154,17 +261,28 @@ function reasonLabel(record: AdjudicationRecord): string | undefined {
   return reasons?.[record.primary_reason]
 }
 
-function DecisionEditor({ record, options, onSave, onAmbiguity, onDirty }: {
+function rubricAmbiguityLabel(record: AdjudicationRecord): string | undefined {
+  const ambiguity = record.rubric_ambiguity
+  if (!ambiguity) return undefined
+  const categories = ambiguity.categories === undefined
+    ? 'ohne erfasste Kategorie'
+    : ambiguity.categories.map(category => ambiguityOptions.find(option => option.value === category)?.label ?? category).join(', ')
+  return `${ambiguity.dimension_id} · ${categories}${ambiguity.explanation?.trim() ? ` · ${ambiguity.explanation.trim()}` : ''}`
+}
+
+function DecisionEditor({ record, options, originalComments, onSave, onAmbiguity, onDirty, onSelectionChange }: {
   record: AdjudicationRecord
   options: Option[]
+  originalComments?: Partial<Record<ExpertRole, string>>
   onSave: (status: 'consensus' | 'unresolved', value: JudgmentValue | undefined, rationale: string, reason?: PrimaryReason) => void
   onAmbiguity: (ambiguity: AdjudicationRecord['rubric_ambiguity']) => void
   onDirty: (unitId: string, dirty: boolean) => void
+  onSelectionChange?: (unitId: string, selected: string) => void
 }) {
   const [selected, setSelected] = useState(record.status === 'consensus' ? String(record.consensus_value) : '')
   const [rationale, setRationale] = useState(record.rationale ?? (record.judgment_type === 'reference_score' ? REFERENCE_RATIONALE_STARTER : ''))
   const [primaryReason, setPrimaryReason] = useState<PrimaryReason | ''>(record.primary_reason ?? '')
-  const [ambiguityChecked, setAmbiguityChecked] = useState(Boolean(record.rubric_ambiguity))
+  const [ambiguityCategories, setAmbiguityCategories] = useState<Set<RubricAmbiguityCategory>>(new Set(record.rubric_ambiguity?.categories ?? []))
   const [ambiguityExplanation, setAmbiguityExplanation] = useState(record.rubric_ambiguity?.explanation ?? '')
   const [message, setMessage] = useState('')
 
@@ -175,6 +293,7 @@ function DecisionEditor({ record, options, onSave, onAmbiguity, onDirty }: {
       if (status === 'unresolved') {
         setSelected('')
         setPrimaryReason('')
+        onSelectionChange?.(record.unit_id, '')
       }
       onDirty(`${record.unit_id}:outcome`, false)
       setMessage('')
@@ -188,13 +307,16 @@ function DecisionEditor({ record, options, onSave, onAmbiguity, onDirty }: {
     : record.judgment_type === 'pairwise_preference' && (selected === 'first' || selected === 'second' || selected === 'tie')
       ? pairwiseReasons(selected) : null
   const reference = record.judgment_type === 'reference_score'
+  const legacyAmbiguity = Boolean(record.rubric_ambiguity && record.rubric_ambiguity.categories === undefined)
   const consensusNeedsText = reference || primaryReason === 'other'
   const markDirty = (part: 'outcome' | 'ambiguity') => onDirty(`${record.unit_id}:${part}`, true)
   const reset = () => {
-    setSelected(record.status === 'consensus' ? String(record.consensus_value) : '')
+    const savedSelection = record.status === 'consensus' ? String(record.consensus_value) : ''
+    setSelected(savedSelection)
+    onSelectionChange?.(record.unit_id, savedSelection)
     setRationale(record.rationale ?? (record.judgment_type === 'reference_score' ? REFERENCE_RATIONALE_STARTER : ''))
     setPrimaryReason(record.primary_reason ?? '')
-    setAmbiguityChecked(Boolean(record.rubric_ambiguity))
+    setAmbiguityCategories(new Set(record.rubric_ambiguity?.categories ?? []))
     setAmbiguityExplanation(record.rubric_ambiguity?.explanation ?? '')
     setMessage('')
     onDirty(`${record.unit_id}:outcome`, false)
@@ -202,11 +324,41 @@ function DecisionEditor({ record, options, onSave, onAmbiguity, onDirty }: {
   }
   return <article className={`adjudication-decision ${record.status === 'agreed_without_adjudication' ? 'agreed' : 'disagreement'}`}>
     <header><strong>{record.status === 'agreed_without_adjudication' ? 'Übereinstimmung übernommen' : record.status === 'pending' ? 'Abweichung zu adjudizieren' : record.status === 'unresolved' ? 'Als ungelöst markiert' : 'Konsens dokumentiert'}</strong></header>
-    <div className="adjudication-originals"><p><b>E01</b>{ValueLabel(record, record.original_e01)}</p><p><b>E02</b>{ValueLabel(record, record.original_e02)}</p></div>
+    <div className="adjudication-originals">{(['E01', 'E02'] as const).map(role => {
+      const value = role === 'E01' ? record.original_e01 : record.original_e02
+      const comment = originalComments?.[role]
+      return <section className="adjudication-original" aria-label={`${role} Originalurteil`} key={role}>
+        <p><b>{role}</b>{ValueLabel(record, value)}</p>
+        {comment && <p className="adjudication-original-comment"><b>Originalkommentar</b><span>{comment}</span></p>}
+      </section>
+    })}</div>
     {record.status === 'agreed_without_adjudication' ? <p className="adjudication-carry">Unverändert übernommen: <strong>{ValueLabel(record, record.original_e01)}</strong></p> : <>
-    <label className="adjudication-select">Konsensentscheidung<select value={selected} onChange={event => {
+    {reference
+      ? <fieldset className="adjudication-score-options">
+        <legend>Konsensentscheidung</legend>
+        <div className="adjudication-score-option-list">
+          {options.map(option => {
+            const value = String(option.value)
+            return <label className={`adjudication-score-option${selected === value ? ' selected' : ''}`} key={value}>
+              <input
+                type="radio"
+                name={`consensus-${record.unit_id}`}
+                value={value}
+                checked={selected === value}
+                onChange={() => {
+                  setSelected(value)
+                  onSelectionChange?.(record.unit_id, value)
+                  markDirty('outcome')
+                }}
+              />
+              <span>{option.label}</span>
+            </label>
+          })}
+        </div>
+      </fieldset>
+      : <label className="adjudication-select">Konsensentscheidung<select value={selected} onChange={event => {
       const next = event.target.value
-      if (next !== selected && record.judgment_type !== 'reference_score') {
+      if (next !== selected) {
         setPrimaryReason('')
         setRationale('')
       }
@@ -215,7 +367,7 @@ function DecisionEditor({ record, options, onSave, onAmbiguity, onDirty }: {
     }}>
       <option value="">Bitte auswählen</option>
       {options.map(option => <option key={`${option.value}`} value={`${option.value}`}>{option.label}</option>)}
-    </select></label>
+    </select></label>}
     {reasons && <label className="adjudication-select">Hauptgrund<select value={primaryReason} onChange={event => { setPrimaryReason(event.target.value as PrimaryReason | ''); markDirty('outcome') }}>
       <option value="">Bitte auswählen</option>
       {Object.entries(reasons).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
@@ -226,29 +378,62 @@ function DecisionEditor({ record, options, onSave, onAmbiguity, onDirty }: {
       <textarea rows={3} value={rationale} onChange={event => { setRationale(event.target.value); markDirty('outcome') }} placeholder="Bezug zur Rubrik oder zu den Kategorien nennen; sonstigen Grund erläutern." />
     </label>
     <div className="adjudication-editor-actions">
-      <button className="submit-button" disabled={!selected || (!reference && !primaryReason) || (consensusNeedsText && !rationale.trim())} onClick={() => save('consensus')}>Konsens speichern</button>
-      <button className="icon-button" disabled={!rationale.trim()} onClick={() => save('unresolved')}>Ungelöst speichern</button>
+      <button className="submit-button" disabled={!selected || (!reference && !primaryReason) || (consensusNeedsText && !rationale.trim())} onClick={() => save('consensus')}>
+        <Save size={16} aria-hidden="true" />Konsens speichern
+      </button>
+      <button className="icon-button" title="Dokumentiert die Abweichung als ungelöst, ohne einen Konsenswert festzulegen." disabled={!rationale.trim()} onClick={() => save('unresolved')}>
+        <CircleHelp size={16} aria-hidden="true" />Abweichung ungelöst dokumentieren
+      </button>
+      <button className="icon-button adjudication-reset-button" title="Setzt alle Eingabefelder auf den zuletzt gespeicherten Stand zurück." onClick={reset}>
+        <RotateCcw size={16} aria-hidden="true" />Eingaben zurücksetzen
+      </button>
     </div>
     </>}
     {reference && <fieldset className="adjudication-ambiguity">
-      <legend>Hinweis zur Rubrik</legend>
-      <p>Ist die Rubrik für diese Dimension unklar, fehlerhaft oder unlogisch?</p>
-      <p className="adjudication-ambiguity-help">Die Markierung ist unabhängig vom Ergebnis und ändert die Bewertung nicht.</p>
-      <label className="adjudication-ambiguity-check"><input type="checkbox" checked={ambiguityChecked} onChange={event => { setAmbiguityChecked(event.target.checked); markDirty('ambiguity') }} />
-        <span>Ja, Unklarheit für {record.dimension_id} markieren</span>
-      </label>
-      {ambiguityChecked && <label className="adjudication-ambiguity-explanation">Erläuterung (optional)<textarea rows={2} value={ambiguityExplanation} onChange={event => { setAmbiguityExplanation(event.target.value); markDirty('ambiguity') }} /></label>}
-      <button className="icon-button" onClick={() => {
+      <legend>Welche Rubrikproblematiken treffen zu? · {record.dimension_id}</legend>
+      <p className="adjudication-ambiguity-help">Mehrfachauswahl möglich. Die Auswahl dokumentiert die Rubrik, ändert aber nicht die Bewertung.</p>
+      {legacyAmbiguity && <p className="adjudication-ambiguity-legacy">Diese vorhandene Markierung enthält keine Kategorie. Es wurde keine nachträglich abgeleitet.</p>}
+      <div className="adjudication-ambiguity-options">
+        {ambiguityOptions.map(option => <label className="adjudication-ambiguity-check" key={option.value}>
+          <input type="checkbox" checked={ambiguityCategories.has(option.value)} onChange={event => {
+            setAmbiguityCategories(current => {
+              const next = new Set(current)
+              if (event.target.checked) next.add(option.value)
+              else next.delete(option.value)
+              return next
+            })
+            markDirty('ambiguity')
+          }} />
+          <span>{option.label}</span>
+        </label>)}
+      </div>
+      <label className="adjudication-ambiguity-explanation">Kommentar (optional)<textarea rows={2} value={ambiguityExplanation} onChange={event => { setAmbiguityExplanation(event.target.value); markDirty('ambiguity') }} /></label>
+      <div className="adjudication-ambiguity-actions">
+        <button className="icon-button" disabled={!ambiguityCategories.size && !legacyAmbiguity} onClick={() => {
         try {
-          if (ambiguityChecked && !record.dimension_id) throw new Error('Die Referenzdimension fehlt.')
-          onAmbiguity(ambiguityChecked && record.dimension_id ? { dimension_id: record.dimension_id, ...(ambiguityExplanation.trim() ? { explanation: ambiguityExplanation.trim() } : {}) } : undefined)
-          if (!ambiguityChecked) setAmbiguityExplanation('')
+          if (!record.dimension_id) throw new Error('Die Referenzdimension fehlt.')
+          const categories = [...ambiguityCategories]
+          const ambiguity = categories.length
+            ? { dimension_id: record.dimension_id, categories, ...(ambiguityExplanation.trim() ? { explanation: ambiguityExplanation.trim() } : {}) }
+            : legacyAmbiguity
+              ? { dimension_id: record.dimension_id, ...(ambiguityExplanation.trim() ? { explanation: ambiguityExplanation.trim() } : {}) }
+              : undefined
+          onAmbiguity(ambiguity)
           onDirty(`${record.unit_id}:ambiguity`, false)
           setMessage('')
         } catch (reason) { setMessage(errorText(reason)) }
-      }}>Unklarheit speichern</button>
+        }}><Save size={16} aria-hidden="true" />Auswahl speichern</button>
+        {record.rubric_ambiguity && <button className="icon-button" onClick={() => {
+          try {
+            onAmbiguity(undefined)
+            setAmbiguityCategories(new Set())
+            setAmbiguityExplanation('')
+            onDirty(`${record.unit_id}:ambiguity`, false)
+            setMessage('')
+          } catch (reason) { setMessage(errorText(reason)) }
+        }}>Markierung entfernen</button>}
+      </div>
     </fieldset>}
-    <button className="icon-button" onClick={reset}>Ungespeicherte Eingaben verwerfen</button>
     {message && <p className="adjudication-inline-error" role="alert">{message}</p>}
   </article>
 }
@@ -281,14 +466,17 @@ function StageTabs({ stage, onChange, unlocked }: { stage: Stage; onChange: (sta
 export default function AdjudicationWorkbench() {
   const [inputs, setInputs] = useState<Inputs>({ bundle: null, bundleHash: '', sources: {} })
   const [check, setCheck] = useState<InputCheck>({ status: 'idle' })
+  const [savedSessions, setSavedSessions] = useState<SavedSessionChoice[]>([])
+  const [savedSessionsLoading, setSavedSessionsLoading] = useState(true)
+  const [savedSessionsError, setSavedSessionsError] = useState('')
+  const [newSessionExpanded, setNewSessionExpanded] = useState(true)
   const [recovered, setRecovered] = useState<AdjudicationSession | null>(null)
   const [recoveryError, setRecoveryError] = useState('')
   const [researcherId, setResearcherId] = useState('')
-  const [mappingConfirmed, setMappingConfirmed] = useState(false)
-  const [frozenEvidenceConfirmed, setFrozenEvidenceConfirmed] = useState(false)
   const [session, setSession] = useState<AdjudicationSession | null>(null)
   const [activeStage, setActiveStage] = useState<Stage>('reference')
   const [activeCaseIndex, setActiveCaseIndex] = useState(0)
+  const [pendingConsensusValues, setPendingConsensusValues] = useState<Record<string, string>>({})
   const [correctionReason, setCorrectionReason] = useState('')
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
@@ -300,10 +488,47 @@ export default function AdjudicationWorkbench() {
   const sourcePair = useMemo(() => inputs.sources.E01 && inputs.sources.E02
     ? { E01: inputs.sources.E01, E02: inputs.sources.E02 }
     : null, [inputs.sources.E01, inputs.sources.E02])
+  const originalCommentsBySource = useMemo(
+    () => session ? originalReferenceComments(session) : new Map<string, Map<string, Partial<Record<ExpertRole, string>>>>(),
+    [session?.source_exports],
+  )
   const persistenceFor = (key: string) => {
     if (persistenceRef.current?.key !== key) persistenceRef.current = { key, storage: new AdjudicationPersistence(key) }
     return persistenceRef.current.storage
   }
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const entries = await listSessions<unknown>('adjudication::')
+        const choices: SavedSessionChoice[] = []
+        for (const entry of entries) {
+          try {
+            const restored = await validateAdjudicationSession(entry.value)
+            if (entry.key !== sessionKey(restored)) throw new Error('Der lokale Sitzungsschlüssel passt nicht zu den Quelldateien.')
+            choices.push({ key: entry.key, session: restored })
+          } catch (reason) {
+            choices.push({ key: entry.key, error: errorText(reason) })
+          }
+        }
+        choices.sort((first, second) => {
+          const firstValid = 'session' in first
+          const secondValid = 'session' in second
+          if (firstValid !== secondValid) return firstValid ? -1 : 1
+          const firstUpdated = firstValid ? first.session.updated_at : ''
+          const secondUpdated = secondValid ? second.session.updated_at : ''
+          return secondUpdated.localeCompare(firstUpdated)
+        })
+        if (active) setSavedSessions(choices)
+      } catch (reason) {
+        if (active) setSavedSessionsError(`Gespeicherte Sitzungen konnten nicht geprüft werden: ${errorText(reason)}`)
+      } finally {
+        if (active) setSavedSessionsLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     if (!inputs.bundle || !inputs.bundleHash || !sourcePair) {
@@ -321,7 +546,18 @@ export default function AdjudicationWorkbench() {
         const stored = await persistenceFor(key).load()
         if (stored !== undefined) {
           const restored = await validateAdjudicationSession(stored)
-          if (active) setRecovered(restored)
+          if (active) {
+            setRecovered(restored)
+            setSavedSessions(current => {
+              const next = current.filter(choice => choice.key !== key)
+              next.push({ key, session: restored })
+              next.sort((first, second) => {
+                if (('session' in first) !== ('session' in second)) return 'session' in first ? -1 : 1
+                return ('session' in second ? second.session.updated_at : '').localeCompare('session' in first ? first.session.updated_at : '')
+              })
+              return next
+            })
+          }
         }
       } catch (reason) {
         if (active) setRecoveryError(`Der lokale Wiederaufnahmestand ist nicht verfügbar: ${errorText(reason)}`)
@@ -422,18 +658,19 @@ export default function AdjudicationWorkbench() {
     setError('')
   }
 
-  const attestAndBegin = async () => {
+  const beginNewSession = async () => {
     if (!inputs.bundle || !sourcePair || !check.summary) return
     if (recoveryError) {
       setError('Der vorhandene lokale Stand kann nicht sicher ersetzt werden. Bewahren Sie ihn auf und klären Sie die Wiederherstellung.')
       return
     }
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(researcherId.trim())) {
-      setError('Geben Sie eine pseudonyme Forschungs-ID ein (1–64 Zeichen, ohne Leerzeichen).')
+    const existingKey = `adjudication::${check.summary.source_bundle_sha256}::${check.summary.source_export_sha256.E01}::${check.summary.source_export_sha256.E02}`
+    if (recovered || savedSessions.some(choice => choice.key === existingKey)) {
+      setError('Für diese Dateien ist bereits eine Sitzung gespeichert. Wählen Sie sie oben zum Fortsetzen aus.')
       return
     }
-    if (!mappingConfirmed || !frozenEvidenceConfirmed) {
-      setError('Bestätigen Sie ausdrücklich die E01/E02-Zuordnung und den eingefrorenen Evidenzstand.')
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(researcherId.trim())) {
+      setError('Geben Sie eine pseudonyme Forschungs-ID ein (1–64 Zeichen, ohne Leerzeichen).')
       return
     }
     try {
@@ -452,8 +689,23 @@ export default function AdjudicationWorkbench() {
     }
   }
 
-  const restoreSaved = () => {
-    if (recovered) begin(recovered)
+  const resumeSavedSession = async (candidate: AdjudicationSession) => {
+    setError('')
+    try {
+      const restoration = await persistenceFor(sessionKey(candidate))
+        .restoreBackup(candidate, validateAdjudicationSession)
+      const restored = restoration.session
+      setSaveError('')
+      if (!restoration.shouldPersist) {
+        skipSaveFingerprintRef.current = canonicalEvaluationJson(restored)
+        setSaveStatus('saved')
+      } else {
+        skipSaveFingerprintRef.current = null
+      }
+      begin(restored)
+    } catch (reason) {
+      setError(`Die gespeicherte Sitzung konnte nicht sicher fortgesetzt werden: ${errorText(reason)} Der lokale Stand wurde nicht überschrieben.`)
+    }
   }
 
   const updateDecision = (record: AdjudicationRecord, status: 'consensus' | 'unresolved', value: JudgmentValue | undefined, rationale: string, reason?: PrimaryReason) => {
@@ -518,51 +770,87 @@ export default function AdjudicationWorkbench() {
     }
   }
 
+  const savedSessionsByKey = new Map<string, { key: string; session: AdjudicationSession }>()
+  for (const choice of savedSessions) {
+    if ('session' in choice) savedSessionsByKey.set(choice.key, choice)
+  }
+  if (recovered) {
+    const key = sessionKey(recovered)
+    savedSessionsByKey.set(key, { key, session: recovered })
+  }
+  const resumableSessions = [...savedSessionsByKey.values()]
+    .sort((first, second) => second.session.updated_at.localeCompare(first.session.updated_at))
+  const invalidSavedSessions = savedSessions.filter((choice): choice is { key: string; error: string } => 'error' in choice)
+  useEffect(() => {
+    if (!savedSessionsLoading) setNewSessionExpanded(resumableSessions.length === 0)
+  }, [savedSessionsLoading, resumableSessions.length])
+
   if (!session) return <AppShell workflow="Blinded adjudication">
     <main className="evaluation-start">
       <section className="start-content adjudication-start">
         <h1>Blinde Expertenadjudikation</h1>
-        <p className="start-description">Laden Sie das eingefrorene Evaluationspaket und die beiden unabhängigen Expert:innenexporte. Die Quellen werden lokal validiert; die Originalurteile bleiben unverändert.</p>
-        <section className="adjudication-import" aria-labelledby="import-title">
-          <h2 id="import-title">1 · Import</h2>
-          <FileButton primary label="Eingabepaket öffnen" onChange={event => void setBundleFile(event)} icon={<Upload size={18} />} />
-          <p>{inputs.bundle ? `${inputs.bundle.cases.length} Fälle · SHA-256 ${inputs.bundleHash}` : 'Kein Eingabepaket geladen.'}</p>
-          {roles.map(role => <div className="adjudication-source-upload" key={role}>
-            <FileButton label={`${role}-Export laden`} onChange={event => void setSourceFile(role, event)} icon={<Upload size={16} />} />
-            <p>{inputs.sources[role]
-              ? `Bewertungs-ID ${inputs.sources[role]!.evaluator_id} · SHA-256 ${inputs.sources[role]!.sha256}`
-              : `Kein ${role}-Export geladen.`}</p>
-          </div>)}
-          <FileButton label="Sitzungssicherung wiederherstellen" onChange={event => void restoreBackup(event)} icon={<Upload size={16} />} />
-        </section>
-        {check.status === 'checking' && <p role="status">Bundle-Verknüpfung und 162 Urteileinheiten werden geprüft …</p>}
-        {check.status === 'error' && <p className="adjudication-inline-error" role="alert">{check.message}</p>}
-        {check.status === 'valid' && check.summary && <section className="adjudication-attestation" aria-labelledby="attestation-title">
-          <h2 id="attestation-title">2 · Validieren und attestieren</h2>
-          <dl>
-            <div><dt>Baseline</dt><dd>{ADJUDICATION_BASELINE_ID}</dd></div>
-            <div><dt>Abgleich</dt><dd>{check.summary.case_count} Fälle · {check.summary.judgment_count} übereinstimmende Urteileinheiten je Expert:in</dd></div>
-            <div><dt>E01</dt><dd>{check.summary.evaluator_mapping.E01} · SHA-256 {check.summary.source_export_sha256.E01}</dd></div>
-            <div><dt>E02</dt><dd>{check.summary.evaluator_mapping.E02} · SHA-256 {check.summary.source_export_sha256.E02}</dd></div>
-          </dl>
-          <p className="adjudication-attestation-note">Die Validierung belegt die Übereinstimmung der Dateien und Metadaten, nicht die Herkunft aus der Baseline. Die folgende Attestierung ist eine Forschungsbestätigung und keine kryptografische Verifikation.</p>
-          <label className="annotator-field">Pseudonyme Forschungs-ID<input value={researcherId} onChange={event => setResearcherId(event.target.value)} autoComplete="off" /></label>
-          <label className="adjudication-checkbox"><input type="checkbox" checked={mappingConfirmed} onChange={event => setMappingConfirmed(event.target.checked)} />
-            Ich bestätige die oben angezeigte Zuordnung der geladenen Dateien zu E01 und E02.
-          </label>
-          <label className="adjudication-checkbox"><input type="checkbox" checked={frozenEvidenceConfirmed} onChange={event => setFrozenEvidenceConfirmed(event.target.checked)} />
-            Ich bestätige für Baseline {ADJUDICATION_BASELINE_ID}, dass genau diese beiden anhand ihrer SHA-256-Prüfsummen bezeichneten Exporte abgeschlossene, eingefrorene unabhängige Bewertungsevidenz sind.
-          </label>
-          <button className="submit-button" disabled={Boolean(recoveryError) || !mappingConfirmed || !frozenEvidenceConfirmed || !researcherId.trim()} onClick={() => void attestAndBegin()}>Attestieren und adjudizieren</button>
+        <p className="start-description">Setzen Sie eine vorhandene Sitzung fort oder starten Sie mit drei Dateien neu. Originalurteile bleiben unverändert.</p>
+        {savedSessionsLoading && <p className="adjudication-saved-loading" role="status">Gespeicherte Sitzungen werden gesucht …</p>}
+        {savedSessionsError && <p className="adjudication-inline-error" role="alert">{savedSessionsError}</p>}
+        {(resumableSessions.length > 0 || invalidSavedSessions.length > 0) && <section className="adjudication-recovery" aria-labelledby="saved-sessions-title">
+          <h2 id="saved-sessions-title">{resumableSessions.length ? 'Gespeicherte Sitzungen' : 'Gespeicherte Sitzungsdaten'}</h2>
+          <p>{resumableSessions.length
+            ? 'Wählen Sie eine Sitzung, um ohne erneutes Laden der Quelldateien fortzufahren.'
+            : 'Vorhandene lokale Daten konnten nicht automatisch geöffnet werden. Sie wurden nicht verändert.'}</p>
+          <div className="adjudication-saved-list">{resumableSessions.map(({ key, session: saved }) => <article className="adjudication-saved-item" key={key}>
+            <div>
+              <strong>{saved.attestation.researcher_id}</strong>
+              <span>{saved.finalized_at ? 'Finalisiert' : 'In Bearbeitung'} · zuletzt gespeichert {new Date(saved.updated_at).toLocaleString()}</span>
+            </div>
+            <button className="submit-button" type="button" onClick={() => void resumeSavedSession(saved)}>Fortsetzen</button>
+          </article>)}</div>
+          {invalidSavedSessions.map(choice => <p className="adjudication-inline-error" role="alert" key={choice.key}>Eine gespeicherte Sitzung kann nicht geöffnet werden: {choice.error}</p>)}
         </section>}
-        {recoveryError && <p className="adjudication-inline-error" role="alert">{recoveryError}</p>}
-        {recovered && <section className="adjudication-recovery">
-          <h2>Lokaler Stand gefunden</h2>
-          <p>Für genau dieses Bundle und diese beiden Exportdateien existiert eine lokal gespeicherte Sitzung.</p>
-          <button className="submit-button" onClick={restoreSaved}>Gespeicherte Sitzung fortsetzen</button>
-        </section>}
+        {!savedSessionsLoading && !resumableSessions.length && !savedSessionsError && !invalidSavedSessions.length
+          && <p className="adjudication-no-sessions">Keine gespeicherte Sitzung gefunden. Laden Sie drei Dateien, um zu beginnen.</p>}
+        <details className="adjudication-new-session" open={newSessionExpanded} onToggle={event => setNewSessionExpanded(event.currentTarget.open)}>
+          <summary>Neue Sitzung mit drei Dateien starten</summary>
+          <section className="adjudication-import" aria-labelledby="import-title">
+            <h2 id="import-title">1 · Drei Dateien auswählen</h2>
+            <FileButton primary label={inputs.bundle ? 'Eingabepaket ersetzen' : 'Eingabepaket auswählen'} onChange={event => void setBundleFile(event)} icon={<Upload size={18} />} />
+            <p>{inputs.bundle ? `Eingabepaket geladen · ${inputs.bundle.cases.length} Fälle` : '1 von 3 · Eingefrorenes Evaluationspaket'}</p>
+            {roles.map(role => <div className="adjudication-source-upload" key={role}>
+              <FileButton label={`${role}-Export auswählen`} onChange={event => void setSourceFile(role, event)} icon={<Upload size={16} />} />
+              <p>{inputs.sources[role] ? `${role}-Export geladen.` : `${role === 'E01' ? '2' : '3'} von 3 · Unabhängiger ${role}-Export`}</p>
+            </div>)}
+          </section>
+          {check.status === 'checking' && <p role="status">Die drei Dateien werden geprüft …</p>}
+          {check.status === 'error' && <p className="adjudication-inline-error" role="alert">{check.message}</p>}
+          {recoveryError && <p className="adjudication-inline-error" role="alert">{recoveryError}</p>}
+          {check.status === 'valid' && check.summary && <section className="adjudication-attestation" aria-labelledby="attestation-title">
+            <h2 id="attestation-title">2 · Prüfung bestanden</h2>
+            <p className="adjudication-validation-summary">Alle drei Dateien stimmen überein: {check.summary.case_count} Fälle und {check.summary.judgment_count} Urteilseinheiten je Expert:in.</p>
+            <details className="adjudication-validation-details">
+              <summary>Prüfdetails ansehen</summary>
+              <dl>
+                <div><dt>Baseline</dt><dd>{ADJUDICATION_BASELINE_ID}</dd></div>
+                <div><dt>Abgleich</dt><dd>{check.summary.case_count} Fälle · {check.summary.judgment_count} übereinstimmende Urteilseinheiten je Expert:in</dd></div>
+                <div><dt>E01</dt><dd>{check.summary.evaluator_mapping.E01} · SHA-256 {check.summary.source_export_sha256.E01}</dd></div>
+                <div><dt>E02</dt><dd>{check.summary.evaluator_mapping.E02} · SHA-256 {check.summary.source_export_sha256.E02}</dd></div>
+                <div><dt>Eingabepaket</dt><dd>SHA-256 {inputs.bundleHash}</dd></div>
+              </dl>
+              <p className="adjudication-attestation-note">Die Prüfung vergleicht Dateien und Metadaten; sie weist nicht kryptografisch nach, dass die Dateien aus der Baseline stammen.</p>
+            </details>
+            <label className="annotator-field">Pseudonyme Forschungs-ID
+              <input value={researcherId} onChange={event => setResearcherId(event.target.value)} autoComplete="off" aria-describedby="researcher-id-help" />
+              <span id="researcher-id-help" className="adjudication-id-help">ID nach Studienkonvention; keine direkt identifizierenden Angaben. Beispiel: Researcher-01.</span>
+            </label>
+            <p className="adjudication-attestation-instruction">Beim Start werden die pseudonyme ID, E01/E02-Zuordnung und erfolgreiche Dateiprüfung dokumentiert.</p>
+            <button className="submit-button" disabled={Boolean(recoveryError)} onClick={() => void beginNewSession()}>Adjudikation starten</button>
+          </section>}
+        </details>
+        <details className="adjudication-backup-import">
+          <summary>Oder eine Sitzungssicherung importieren</summary>
+          <p>Nur nötig, wenn Sie eine zuvor exportierte Sitzungssicherung wiederherstellen möchten.</p>
+          <FileButton label="Sitzungssicherung auswählen" onChange={event => void restoreBackup(event)} icon={<Upload size={16} />} />
+        </details>
         {error && <div className="rating-error" role="alert">{error}</div>}
-        <p className="local-storage-note">Entwürfe werden ausschließlich lokal in einem eigenen Adjudikations-Namensraum gespeichert. Die unabhängigen Evaluationssitzungen werden nicht verändert.</p>
+        <p className="local-storage-note">Sitzungen werden nur lokal gespeichert; unabhängige Bewertungen bleiben unverändert.</p>
       </section>
     </main>
   </AppShell>
@@ -655,21 +943,71 @@ export default function AdjudicationWorkbench() {
 
     {displayStage === 'reference' && <main className="adjudication-stage-content">
       <h1>1 · Reflexionsbewertung</h1>
-      <StageGuidance instruction="Vergleichen Sie die unabhängigen Referenzwerte anhand der eingefrorenen Rubrik. Dokumentieren Sie bei Abweichungen einen Konsens oder markieren Sie das Urteil als ungelöst. Feedbackkandidaten und Feedbackurteile werden in diesem Schritt nicht angezeigt." />
-      <details><summary>Ursprünglicher Bewertungsleitfaden</summary><pre>{session.input_bundle.reference_scoring.human_protocol}</pre></details>
-      <details><summary>Vollständige eingefrorene Rubrik</summary><pre>{JSON.stringify(frozenRubricContext, null, 2)}</pre>{session.input_bundle.reference_scoring.dimensions.map(dimension => <section key={dimension.dimension_id}>
-        <h3>{dimension.dimension_id} · {dimension.name}</h3><p>{dimension.description}</p>
-        <dl>{Object.entries(dimension.bands).map(([score, description]) => <div key={score}><dt>{score}</dt><dd>{description}</dd></div>)}</dl>
-      </section>)}</details>
-      <Reflection evaluationCase={activeCase} />
+      <StageGuidance steps={[
+        { icon: <BookOpenCheck size={18} />, text: 'Vergleichen Sie die unabhängigen Referenzwerte anhand der eingefrorenen Rubrik.' },
+        { icon: <MessageSquare size={18} />, text: 'Dokumentieren Sie bei Abweichungen einen Konsens oder markieren Sie das Urteil als ungelöst.' },
+        { icon: <EyeOff size={18} />, text: 'Feedbackkandidaten und Feedbackurteile werden in diesem Schritt nicht angezeigt.' },
+      ]} />
+      <p className="adjudication-rubric-key">Markierte Anker passen zu den Originalwerten; bei halben Punkten sind beide Nachbaranker markiert.</p>
+      <details className="adjudication-reference-details">
+        <summary>Ursprünglicher Bewertungsleitfaden</summary>
+        <ProtocolText text={session.input_bundle.reference_scoring.human_protocol} />
+        <details className="adjudication-raw-source">
+          <summary>Leitfaden im Originalformat anzeigen</summary>
+          <pre>{session.input_bundle.reference_scoring.human_protocol}</pre>
+        </details>
+      </details>
+      <details className="adjudication-reference-details">
+        <summary>Vollständige eingefrorene Rubrik</summary>
+        <RubricContextDisplay />
+        <details className="adjudication-raw-source">
+          <summary>Rubrikdaten im Originalformat (JSON)</summary>
+          <pre>{JSON.stringify(frozenRubricContext, null, 2)}</pre>
+        </details>
+        <div className="adjudication-rubric-dimensions">
+          {session.input_bundle.reference_scoring.dimensions.map(dimension => <section key={dimension.dimension_id}>
+            <h3>{dimension.dimension_id} · {dimension.name}</h3>
+            <p>{dimension.description}</p>
+            <EvidenceTable
+              firstColumn="Punktzahl"
+              secondColumn="Ankerbeschreibung"
+              rows={Object.entries(dimension.bands).map(([score, description]) => [score, description] as const)}
+            />
+          </section>)}
+        </div>
+      </details>
+      <Reflection key={activeCase.case_id} evaluationCase={activeCase} />
       <div className="adjudication-units">
         {referenceRecords.map(record => {
           const dimension = session.input_bundle.reference_scoring.dimensions.find(item => item.dimension_id === record.dimension_id)!
+          const highlightedAnchors = referenceRubricAnchors(record)
+          const consensusSelection = pendingConsensusValues[record.unit_id] ??
+            (record.status === 'consensus' ? String(record.consensus_value) : '')
+          const consensusAnchors = consensusSelection ? scoreAnchorKeys(Number(consensusSelection)) : new Set<string>()
           return <section className="adjudication-unit" key={record.unit_id}>
             <h2>{dimension.dimension_id} · {dimension.name}</h2>
             <p>{dimension.description}</p>
-            <dl className="adjudication-rubric">{Object.entries(dimension.bands).map(([score, description]) => <div key={score}><dt>{score}</dt><dd>{description}</dd></div>)}</dl>
-            <DecisionEditor key={record.unit_id} record={record} options={scoreOptions} onSave={(status, value, rationale, reason) => updateDecision(record, status, value, rationale, reason)} onAmbiguity={ambiguity => updateAmbiguity(record, ambiguity)} onDirty={updateDirty} />
+            <dl className="adjudication-rubric">{Object.entries(dimension.bands).map(([score, description]) => {
+              const isConsensus = consensusAnchors.has(score)
+              const rowClass = [
+                highlightedAnchors.has(score) && 'highlighted',
+                isConsensus && 'consensus-highlighted',
+              ].filter(Boolean).join(' ')
+              return <div className={rowClass || undefined} key={score}>
+                <dt>{score}{isConsensus && <span className="adjudication-rubric-consensus-marker">Konsens</span>}</dt>
+                <dd>{description}</dd>
+              </div>
+            })}</dl>
+            <DecisionEditor
+              key={record.unit_id}
+              record={record}
+              options={scoreOptions}
+              originalComments={originalCommentsBySource.get(record.case_id)?.get(record.dimension_id ?? '')}
+              onSave={(status, value, rationale, reason) => updateDecision(record, status, value, rationale, reason)}
+              onAmbiguity={ambiguity => updateAmbiguity(record, ambiguity)}
+              onDirty={updateDirty}
+              onSelectionChange={(unitId, selected) => setPendingConsensusValues(current => ({ ...current, [unitId]: selected }))}
+            />
           </section>
         })}
       </div>
@@ -685,11 +1023,15 @@ export default function AdjudicationWorkbench() {
     {displayStage === 'readiness' && <main className="adjudication-stage-content">
       <h1>2 · Freigabebereitschaft</h1>
       <StageGuidance
-        instruction="Vergleichen Sie die unabhängigen Urteile zu jedem verblindeten Feedback. Dokumentieren Sie bei Abweichungen einen Konsens oder markieren Sie das Urteil als ungelöst. Die Zuordnung zu experimentellen Bedingungen bleibt verborgen."
+        steps={[
+          { icon: <BookOpenCheck size={18} />, text: 'Vergleichen Sie die unabhängigen Urteile zu jedem verblindeten Feedback.' },
+          { icon: <MessageSquare size={18} />, text: 'Dokumentieren Sie bei Abweichungen einen Konsens oder markieren Sie das Urteil als ungelöst.' },
+          { icon: <EyeOff size={18} />, text: 'Die Zuordnung zu experimentellen Bedingungen bleibt verborgen.' },
+        ]}
         question="Würden Sie diese Rückmeldung an die studierende Person weitergeben?"
         choices={readinessOptions.map(option => option.label)}
       />
-      <Reflection evaluationCase={activeCase} />
+      <Reflection key={activeCase.case_id} evaluationCase={activeCase} />
       {labels.map(label => {
         const candidateId = activeCase.display_order[label]
         const candidate = visibleFeedback?.find(item => item.label === label)
@@ -705,10 +1047,15 @@ export default function AdjudicationWorkbench() {
     {displayStage === 'pairwise' && <main className="adjudication-stage-content">
       <h1>3 · Paarpräferenz</h1>
       <StageGuidance
-        instruction="Vergleichen Sie die unabhängigen Präferenzen für jedes Feedbackpaar. Dokumentieren Sie bei Abweichungen einen Konsens oder markieren Sie das Urteil als ungelöst. Die Reihenfolge A/B, A/C und B/C bleibt unverändert. „Keine wesentliche Präferenz“ ist ein Ergebnis und keine ungelöste Abweichung."
+        steps={[
+          { icon: <BookOpenCheck size={18} />, text: 'Vergleichen Sie die unabhängigen Präferenzen für jedes Feedbackpaar.' },
+          { icon: <MessageSquare size={18} />, text: 'Dokumentieren Sie bei Abweichungen einen Konsens oder markieren Sie das Urteil als ungelöst.' },
+          { icon: <EyeOff size={18} />, text: 'Die Reihenfolge A/B, A/C und B/C bleibt unverändert.' },
+          { icon: <Check size={18} />, text: '„Keine wesentliche Präferenz“ ist ein Ergebnis und keine ungelöste Abweichung.' },
+        ]}
         question="Welche der beiden Rückmeldungen würden Sie der studierenden Person bevorzugt geben?"
       />
-      <Reflection evaluationCase={activeCase} />
+      <Reflection key={activeCase.case_id} evaluationCase={activeCase} />
       {pairs.map(pairKey => {
         const [firstLabel, secondLabel] = pairKey.split('-') as [CandidateLabel, CandidateLabel]
         const record = pairRecords.find(item => item.pair_key === pairKey)!
@@ -750,7 +1097,7 @@ export default function AdjudicationWorkbench() {
             <span>E01: {ValueLabel(record, record.original_e01)} · E02: {ValueLabel(record, record.original_e02)}</span>
             <span>{record.status === 'agreed_without_adjudication' ? `Übereinstimmung: ${ValueLabel(record, record.original_e01)}` : record.status === 'consensus' ? `Konsens: ${ValueLabel(record, record.consensus_value!)}` : record.status === 'unresolved' ? 'Ungelöst' : 'Offen'}</span>
             {record.primary_reason && <span>Hauptgrund: {reasonLabel(record) ?? record.primary_reason}</span>}
-            {record.rubric_ambiguity && <span>Rubrik-Unklarheit: {record.rubric_ambiguity.dimension_id} {record.rubric_ambiguity.explanation}</span>}
+            {record.rubric_ambiguity && <span>Rubrikhinweis: {rubricAmbiguityLabel(record)}</span>}
             {record.rationale && <p>{record.rationale}</p>}
           </li>)}</ol>
         </details>)}
