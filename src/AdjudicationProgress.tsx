@@ -1,9 +1,10 @@
-import type { AdjudicationStage, stageProgress } from './adjudication'
+import type { AdjudicationRecord, AdjudicationStage, stageProgress } from './adjudication'
 import type { ReflectionProgress } from './adjudicationNavigation'
 
 type Props = {
   stage: AdjudicationStage
   progress: ReturnType<typeof stageProgress>
+  records: AdjudicationRecord[]
   reflectionProgress: ReflectionProgress
   globalProgress: {
     complete: number
@@ -22,7 +23,7 @@ const confirmationLabels = {
   stale: 'veraltet',
 } as const
 
-export function AdjudicationSummary({ stage, progress, reflectionProgress, globalProgress, finalizationReady, finalized }: Props) {
+export function AdjudicationSummary({ stage, progress, records, reflectionProgress, globalProgress, finalizationReady, finalized }: Props) {
   const label = {
     reference: 'Referenz',
     readiness: 'Freigabe dieses Falls',
@@ -47,6 +48,25 @@ export function AdjudicationSummary({ stage, progress, reflectionProgress, globa
       <span>{label} {progress.complete}/{progress.total}</span>
       <span>Übereinstimmungen {progress.agreed}</span>
     </div>
+    <div className="adjudication-progress-types" aria-label="Gesamtfortschritt nach Urteilsart">
+      {([
+        ['reference_score', 'Referenz'],
+        ['release_readiness', 'Freigabe'],
+        ['pairwise_preference', 'Paarpräferenz'],
+      ] as const).map(([kind, name]) => {
+        const items = records.filter(record => record.judgment_type === kind)
+        const agreed = items.filter(record => record.status === 'agreed_without_adjudication').length
+        const consensus = items.filter(record => record.status === 'consensus').length
+        const unresolved = items.filter(record => record.status === 'unresolved').length
+        const pending = items.filter(record => record.status === 'pending').length
+        const completed = agreed + consensus + unresolved
+        return <div key={kind}>
+          <strong>{name}: {completed}/{items.length} abgeschlossen</strong>
+          <progress value={completed} max={items.length} aria-label={`${name}: ${completed} von ${items.length} abgeschlossen`} />
+          <span>{agreed} übernommen · {consensus} Konsens · {unresolved} ungelöst · {pending} offen</span>
+        </div>
+      })}
+    </div>
     <div className="adjudication-summary-reflection" aria-label="Fortschritt dieser Reflexion">
       {reflectionStageProgress
         ? <span>{reflectionLabel} {reflectionStageProgress.complete}/{reflectionStageProgress.total}</span>
@@ -64,7 +84,7 @@ export function AdjudicationSummary({ stage, progress, reflectionProgress, globa
     {stage === 'reference' && <div className="adjudication-summary-global" aria-label="Referenzbestätigungen">
       <span>Referenzbestätigungen {globalProgress.confirmedReflections}/{globalProgress.reflectionTotal} Reflexionen</span>
     </div>}
-    {(stage === 'pairwise' || stage === 'confirmation') && reflectionProgress.complete &&
+    {reflectionProgress.complete &&
       <p className="adjudication-reflection-complete" role="status">Alle 9 Urteile für diese Reflexion sind abgeschlossen.</p>}
     {stage === 'confirmation' && <>
       <div className="adjudication-summary-global" aria-label="Gesamtfortschritt">

@@ -38,6 +38,20 @@ export async function writeSession(key: string, value: unknown): Promise<void> {
   })
 }
 
+export async function writeSessionPair(key: string, value: unknown, companionKey: string, companion: unknown | undefined, writePrimary = true): Promise<void> {
+  const connection = await openDatabase()
+  return new Promise((resolve, reject) => {
+    const transaction = connection.transaction('sessions', 'readwrite')
+    const store = transaction.objectStore('sessions')
+    if (writePrimary) store.put({ key, value })
+    if (companion === undefined) store.delete(companionKey)
+    else store.put({ key: companionKey, value: companion })
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(transaction.error)
+    transaction.onerror = () => reject(transaction.error)
+  })
+}
+
 export async function deleteSession(key: string): Promise<void> {
   const connection = await openDatabase()
   return new Promise((resolve, reject) => {
