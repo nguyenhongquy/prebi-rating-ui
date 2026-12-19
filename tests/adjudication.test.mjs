@@ -696,7 +696,7 @@ test('rubric categories validate, export, and preserve older unclassified flags'
   delete oldExport.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity.categories
   const migratedExport = await validateAdjudicationExport(oldExport)
   const oldAmbiguity = migratedExport.records.find(item => item.unit_id === reference.unit_id).rubric_ambiguity
-  assert.equal(migratedExport.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(migratedExport.schema_version, '1.2.0')
   assert.equal(oldAmbiguity.explanation, 'Synthetic optional comment.')
   assert.equal(oldAmbiguity.categories, undefined)
 })
@@ -766,6 +766,24 @@ test('corrections create a linked revision and preserve source attestations', as
   assert.deepEqual(corrected.source_exports, sources)
   assert.throws(() => createAdjudicationExport(corrected), /Bestätigungen/)
   assert.equal((await validateAdjudicationExport(createAdjudicationExport(final))).revision.number, 1)
+})
+
+test('legacy corrections require and link the exact matching original export', async () => {
+  const { session } = await fixture()
+  let final = finishAll(session)
+  final = confirmFinalStage(confirmFinalStage(final, 'E01', now), 'E02', now)
+  const original = { ...createAdjudicationExport(final), schema_version: '1.2.0' }
+  const originalJson = `${JSON.stringify(original, null, 2)}\n`
+  const legacySession = await validateAdjudicationSession({ ...final, schema_version: '1.2.0' })
+  assert.equal(legacySession.schema_version, '1.2.0')
+  assert.equal(createAdjudicationExport(legacySession).schema_version, '1.2.0')
+  await assert.rejects(() => createCorrectionRevision(legacySession, 'Correction', now), /ursprünglich exportierte/)
+  await assert.rejects(() => createCorrectionRevision(legacySession, 'Correction', now, '{'), /gültiges JSON/)
+  const different = { ...original, updated_at: '2026-12-18T02:00:00.000Z' }
+  await assert.rejects(() => createCorrectionRevision(legacySession, 'Correction', now, JSON.stringify(different)), /passt nicht/)
+  const corrected = await createCorrectionRevision(legacySession, 'Correction', now, originalJson)
+  assert.equal(corrected.schema_version, ADJUDICATION_SCHEMA_VERSION)
+  assert.equal(corrected.revision.supersedes_export_sha256, await sha256Text(originalJson))
 })
 
 test('frozen reference and legacy schema fail closed without inferring reason codes', async () => {
@@ -1514,6 +1532,28 @@ test('normal local-session recovery validates and preserves the stored session',
   assert.equal(localStorageHarness.writeCount, 0)
 })
 
+test('resuming a saved session reads the latest persisted session and draft', async () => {
+  localEntries.clear()
+  const { session } = await fixture()
+  const reference = disagreements(session, 'reference_score')[0]
+  const key = `adjudication::${session.source_bundle_sha256}::${session.source_exports.E01.sha256}::${session.source_exports.E02.sha256}`
+  const writer = new AdjudicationPersistence(key)
+  await writer.load()
+  await writer.saveWithDraft(session, undefined)
+  const edited = setAdjudicationOutcome(session, reference.unit_id, 'consensus', reference.original_e01, 'Saved decision.', now)
+  const draft = { version: 1, caseId: reference.case_id, stage: 'reference', entries: {
+    [reference.unit_id]: { ambiguity: { baseline: ambiguityBaseline(edited.records.find(item => item.unit_id === reference.unit_id)), categories: ['unclear'], explanation: 'Pending note' } },
+  } }
+  await writer.saveWithDraft(edited, draft)
+
+  const resumed = await writer.resume(validateAdjudicationSession)
+  assert.deepEqual(resumed.session, edited)
+  assert.deepEqual(validateAdjudicationDrafts(resumed.draft, resumed.session), draft)
+  await writer.saveWithDraft(edited, draft)
+  const missing = new AdjudicationPersistence('adjudication::missing')
+  await assert.rejects(() => missing.resume(validateAdjudicationSession), /nicht gefunden/)
+})
+
 test('setup prioritizes saved sessions, resumes them safely, and shows only three primary file inputs', () => {
   const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
   const renderStart = workbench.indexOf('if (!session) return')
@@ -1528,11 +1568,13 @@ test('setup prioritizes saved sessions, resumes them safely, and shows only thre
   assert.ok(createHandler.indexOf('setSavedSessions(current =>') < createHandler.indexOf('begin(created)'))
   assert.match(createHandler, /sessionKey\(created\)/)
   assert.match(workbench, /listSessions<unknown>\('adjudication::'\)/)
-  assert.match(workbench, /\.restoreBackup\(candidate, validateAdjudicationSession\)/)
+  assert.match(workbench, /\.resume\(async value =>/)
   assert.match(workbench, /Eingabepaket auswählen/)
   assert.match(workbench, /\$\{role\}-Export auswählen/)
   assert.match(workbench, /const roles: ExpertRole\[\] = \['E01', 'E02'\]/)
   assert.match(workbench, /adjudication-backup-import/)
-  assert.doesNotMatch(workbench, /adjudication-checkbox|mappingConfirmed|frozenEvidenceConfirmed/)
+  assert.match(createHandler, /!mappingConfirmed \|\| !frozenEvidenceConfirmed/)
+  assert.match(workbench, /checked=\{mappingConfirmed\}/)
+  assert.match(workbench, /checked=\{frozenEvidenceConfirmed\}/)
   assert.match(workbench, /attests_completed_frozen_evidence: true as const/)
 })

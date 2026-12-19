@@ -30,6 +30,8 @@
 .adjudication-validation-details > dl, .adjudication-validation-details > .adjudication-attestation-note { margin-top: 10px; }
 .adjudication-validation-details summary { color: var(--ph-moss); font-size: 13px; font-weight: 700; cursor: pointer; }
 .adjudication-attestation .annotator-field { width: 100%; justify-self: stretch; text-align: left; }
+.adjudication-checkbox { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
+.adjudication-checkbox input { flex: 0 0 auto; margin-top: 4px; }
 .adjudication-id-help { color: var(--rating-muted); font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; }
 .adjudication-attestation-note { margin: 0; padding: 10px 12px; color: #674c1f; background: #fff7e6; border-left: 3px solid #d5a846; font-size: 13px; line-height: 1.5; }
 .adjudication-file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }

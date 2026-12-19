@@ -5,6 +5,7 @@ export const ADJUDICATION_BASELINE_ID = 'hcii27-independent-v1'
 export const ADJUDICATION_PROTOCOL_ID = 'hcii27_expert_adjudication'
 export const ADJUDICATION_PROTOCOL_VERSION = '1.0.0'
 export const ADJUDICATION_SCHEMA_VERSION = '1.3.0'
+export type AdjudicationSchemaVersion = '1.2.0' | typeof ADJUDICATION_SCHEMA_VERSION
 export const REASON_VOCABULARY_VERSION = '1.0.0'
 export const REFERENCE_RATIONALE_STARTER = 'Die gewählte Punktzahl entspricht den Bewertungsrubrikkriterien für diese Dimension, weil …'
 export const FROZEN_REFERENCE_SHA256 = 'c6611946bed40b956540d46c7d54b3765efa1c13c04ec4df761da7771e7e68d3'
@@ -101,7 +102,7 @@ export type Confirmation = {
 
 export type AdjudicationSession = {
   kind: 'prebi_expert_adjudication_session'
-  schema_version: typeof ADJUDICATION_SCHEMA_VERSION
+  schema_version: AdjudicationSchemaVersion
   protocol_id: typeof ADJUDICATION_PROTOCOL_ID
   protocol_version: typeof ADJUDICATION_PROTOCOL_VERSION
   baseline_id: typeof ADJUDICATION_BASELINE_ID
@@ -126,7 +127,7 @@ export type AdjudicationSession = {
 
 export type AdjudicationExport = {
   kind: 'prebi_expert_adjudication_export'
-  schema_version: typeof ADJUDICATION_SCHEMA_VERSION
+  schema_version: AdjudicationSchemaVersion
   protocol_id: typeof ADJUDICATION_PROTOCOL_ID
   protocol_version: typeof ADJUDICATION_PROTOCOL_VERSION
   baseline_id: typeof ADJUDICATION_BASELINE_ID
@@ -772,7 +773,7 @@ export async function validateAdjudicationSession(value: unknown): Promise<Adjud
     || !Number.isSafeInteger(raw.decision_revision) || Number(raw.decision_revision) < 0) throw new Error('Die Entscheidungsversionsnummer ist ungültig.')
   const session = {
     ...(raw as unknown as AdjudicationSession),
-    schema_version: ADJUDICATION_SCHEMA_VERSION,
+    schema_version: raw.schema_version === '1.2.0' && raw.finalized_at !== null ? '1.2.0' : ADJUDICATION_SCHEMA_VERSION,
     input_bundle: bundle,
     source_exports: sources,
     attestation,
@@ -938,18 +939,34 @@ export function confirmFinalStage(session: AdjudicationSession, expert: ExpertRo
   }
 }
 
-export function createCorrectionRevision(session: AdjudicationSession, reason: string, now = new Date().toISOString()): Promise<AdjudicationSession> {
-  return createCorrectionRevisionAsync(session, reason, now)
+export function createCorrectionRevision(session: AdjudicationSession, reason: string, now = new Date().toISOString(), previousExportJson?: string): Promise<AdjudicationSession> {
+  return createCorrectionRevisionAsync(session, reason, now, previousExportJson)
 }
 
-async function createCorrectionRevisionAsync(session: AdjudicationSession, reason: string, now: string): Promise<AdjudicationSession> {
+async function createCorrectionRevisionAsync(session: AdjudicationSession, reason: string, now: string, previousExportJson?: string): Promise<AdjudicationSession> {
   if (!session.finalized_at || !adjudicationComplete(session)) throw new Error('Nur eine vollständig bestätigte und finalisierte Version kann korrigiert werden.')
   if (typeof reason !== 'string' || !reason.trim()) throw new Error('Für eine Korrekturversion ist ein Grund erforderlich.')
   validTimestamp(now, 'now')
   const previous = createAdjudicationExport(session)
-  const previousHash = await sha256Text(JSON.stringify(previous, null, 2))
+  let serializedPrevious = JSON.stringify(previous, null, 2)
+  if (session.schema_version === '1.2.0') {
+    if (previousExportJson === undefined) throw new Error('Für eine Korrektur der Version 1.2.0 wird der ursprünglich exportierte Adjudikationsexport benötigt.')
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(previousExportJson) as unknown
+    } catch {
+      throw new Error('Der ursprüngliche Adjudikationsexport enthält kein gültiges JSON.')
+    }
+    const validated = await validateAdjudicationExport(parsed)
+    if (canonicalEvaluationJson(validated) !== canonicalEvaluationJson(previous)) {
+      throw new Error('Der ursprüngliche Adjudikationsexport passt nicht zum finalisierten Sitzungsstand.')
+    }
+    serializedPrevious = previousExportJson
+  }
+  const previousHash = await sha256Text(serializedPrevious)
   return validateAdjudicationSession({
     ...session,
+    schema_version: ADJUDICATION_SCHEMA_VERSION,
     decision_revision: session.decision_revision + 1,
     final_confirmations: {},
     finalized_at: null,
@@ -969,7 +986,7 @@ export function createAdjudicationExport(session: AdjudicationSession): Adjudica
   }
   return {
     kind: 'prebi_expert_adjudication_export',
-    schema_version: ADJUDICATION_SCHEMA_VERSION,
+    schema_version: session.schema_version,
     protocol_id: ADJUDICATION_PROTOCOL_ID,
     protocol_version: ADJUDICATION_PROTOCOL_VERSION,
     baseline_id: ADJUDICATION_BASELINE_ID,
@@ -1001,5 +1018,5 @@ export async function validateAdjudicationExport(value: unknown): Promise<Adjudi
     finalized_at: output.finalized_at,
   })
   if (!adjudicationComplete(session) || !session.finalized_at) throw new Error('Der Adjudikationsexport ist unvollständig oder nicht finalisiert.')
-  return { ...output, schema_version: ADJUDICATION_SCHEMA_VERSION, records: session.records } as unknown as AdjudicationExport
+  return { ...output, schema_version: session.schema_version, records: session.records } as unknown as AdjudicationExport
 }

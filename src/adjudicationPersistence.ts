@@ -24,6 +24,24 @@ export class AdjudicationPersistence {
     return navigator.locks ? navigator.locks.request(`prebi:${this.key}`, read) : read()
   }
 
+  resume<T>(validate: (value: unknown) => Promise<T>): Promise<{ session: T; draft: unknown | undefined }> {
+    const operation = this.queue.catch(() => undefined).then(async () => {
+      if (!navigator.locks) throw new Error('Dieser Browser unterstützt keine sichere tabübergreifende Speicherung. Exportieren Sie eine Sitzungssicherung.')
+      return navigator.locks.request(`prebi:${this.key}`, async () => {
+        const stored = await readSession<unknown>(this.key)
+        const draft = await readSession<unknown>(`adjudication-draft::${this.key}`)
+        if (stored === undefined && draft !== undefined) throw new Error(orphanedDraftError)
+        if (stored === undefined) throw new Error('Die gespeicherte Sitzung wurde nicht gefunden.')
+        const session = await validate(stored)
+        this.expected = canonicalEvaluationJson(stored)
+        this.expectedDraft = draft === undefined ? undefined : canonicalEvaluationJson(draft)
+        return { session, draft }
+      })
+    })
+    this.queue = operation.then(() => undefined, () => undefined)
+    return operation
+  }
+
   restoreBackup<T>(
     backup: T,
     validate: (value: unknown) => Promise<T>,

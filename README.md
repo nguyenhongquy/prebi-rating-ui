@@ -194,7 +194,10 @@ durable. Use only the secure data handling procedure approved by the research
 team. Implementation tests use synthetic data only.
 
 Adjudication uses schema `1.3.0` and the separately versioned reason vocabulary
-`1.0.0`; independent-evaluation schemas are unchanged. Under the
+`1.0.0`; independent-evaluation schemas are unchanged. Finalized schema `1.2.0`
+sessions retain their version. Starting a correction from one requires the
+originally downloaded adjudication export, which is checked against the session
+and linked by its exact file hash; the new revision uses schema `1.3.0`. Under the
 [published Gate A amendment](https://github.com/nguyenhongquy/prebi-rating-ui/issues/62#issuecomment-7827227416),
 written justification is optional for resolved readiness and pairwise
 disagreements when a standard structured reason is selected. It remains

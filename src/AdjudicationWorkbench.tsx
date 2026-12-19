@@ -514,11 +514,15 @@ export default function AdjudicationWorkbench() {
   const [recovered, setRecovered] = useState<AdjudicationSession | null>(null)
   const [recoveryError, setRecoveryError] = useState('')
   const [researcherId, setResearcherId] = useState('')
+  const [mappingConfirmed, setMappingConfirmed] = useState(false)
+  const [frozenEvidenceConfirmed, setFrozenEvidenceConfirmed] = useState(false)
   const [session, setSession] = useState<AdjudicationSession | null>(null)
   const [activeStage, setActiveStage] = useState<Stage>('reference')
   const [activeCaseIndex, setActiveCaseIndex] = useState(0)
   const [pendingConsensusValues, setPendingConsensusValues] = useState<Record<string, string>>({})
   const [correctionReason, setCorrectionReason] = useState('')
+  const [previousExportJson, setPreviousExportJson] = useState<string | undefined>()
+  const [previousExportName, setPreviousExportName] = useState('')
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [dirtyEditors, setDirtyEditors] = useState<Set<string>>(new Set())
@@ -564,7 +568,10 @@ export default function AdjudicationWorkbench() {
           const secondUpdated = secondValid ? second.session.updated_at : ''
           return secondUpdated.localeCompare(firstUpdated)
         })
-        if (active) setSavedSessions(choices)
+        if (active) setSavedSessions(current => [
+          ...current,
+          ...choices.filter(choice => !current.some(existing => existing.key === choice.key)),
+        ])
       } catch (reason) {
         if (active) setSavedSessionsError(`Gespeicherte Sitzungen konnten nicht geprüft werden: ${errorText(reason)}`)
       } finally {
@@ -623,6 +630,9 @@ export default function AdjudicationWorkbench() {
     setSaveError('')
     void persistenceFor(sessionKey(session)).saveWithDraft(session, drafts).then(() => {
       if (!active) return
+      const key = sessionKey(session)
+      setSavedSessions(current => [{ key, session }, ...current.filter(choice => choice.key !== key)])
+      setRecovered(current => current && sessionKey(current) === key ? session : current)
       setSavedFingerprint(fingerprint)
       setSaveStatus('saved')
     }).catch(reason => {
@@ -648,6 +658,8 @@ export default function AdjudicationWorkbench() {
     event.target.value = ''
     if (!file) return
     setError('')
+    setMappingConfirmed(false)
+    setFrozenEvidenceConfirmed(false)
     setInputs(current => ({ ...current, sources: { ...current.sources, [role]: undefined } }))
     try {
       const rawJson = await readFile(file)
@@ -673,6 +685,8 @@ export default function AdjudicationWorkbench() {
     event.target.value = ''
     if (!file) return
     setError('')
+    setMappingConfirmed(false)
+    setFrozenEvidenceConfirmed(false)
     setInputs(current => ({ ...current, bundle: null, bundleHash: '' }))
     try {
       const parsed = JSON.parse(await readFile(file)) as unknown
@@ -713,6 +727,9 @@ export default function AdjudicationWorkbench() {
 
   const begin = (next: AdjudicationSession, restoredDrafts?: AdjudicationDrafts) => {
     setSession(next)
+    setPreviousExportJson(undefined)
+    setPreviousExportName('')
+    setCorrectionReason('')
     setDrafts(restoredDrafts)
     const dirty = new Set<string>()
     const selections: Record<string, string> = {}
@@ -732,6 +749,10 @@ export default function AdjudicationWorkbench() {
 
   const beginNewSession = async () => {
     if (!inputs.bundle || !sourcePair || !check.summary) return
+    if (savedSessionsLoading) {
+      setError('Gespeicherte Sitzungen werden noch geprüft.')
+      return
+    }
     if (recoveryError) {
       setError('Der vorhandene lokale Stand kann nicht sicher ersetzt werden. Bewahren Sie ihn auf und klären Sie die Wiederherstellung.')
       return
@@ -743,6 +764,10 @@ export default function AdjudicationWorkbench() {
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(researcherId.trim())) {
       setError('Geben Sie eine pseudonyme Forschungs-ID ein (1–64 Zeichen, ohne Leerzeichen).')
+      return
+    }
+    if (!mappingConfirmed || !frozenEvidenceConfirmed) {
+      setError('Bestätigen Sie ausdrücklich die E01/E02-Zuordnung und den eingefrorenen Evidenzstand.')
       return
     }
     try {
@@ -769,18 +794,20 @@ export default function AdjudicationWorkbench() {
   const resumeSavedSession = async (candidate: AdjudicationSession) => {
     setError('')
     try {
-      const restoration = await persistenceFor(sessionKey(candidate))
-        .restoreBackup(candidate, validateAdjudicationSession)
+      const key = sessionKey(candidate)
+      const restoration = await persistenceFor(key).resume(async value => {
+        const restored = await validateAdjudicationSession(value)
+        if (sessionKey(restored) !== key) throw new Error('Der lokale Sitzungsschlüssel passt nicht zu den Quelldateien.')
+        return restored
+      })
       const restored = restoration.session
       const restoredDrafts = validateAdjudicationDrafts(restoration.draft, restored)
       setSaveError('')
-      if (!restoration.shouldPersist) {
-        skipSaveFingerprintRef.current = canonicalEvaluationJson({ session: restored, drafts: restoredDrafts ?? null })
-        setSavedFingerprint(skipSaveFingerprintRef.current)
-        setSaveStatus('saved')
-      } else {
-        skipSaveFingerprintRef.current = null
-      }
+      skipSaveFingerprintRef.current = canonicalEvaluationJson({ session: restored, drafts: restoredDrafts ?? null })
+      setSavedFingerprint(skipSaveFingerprintRef.current)
+      setSaveStatus('saved')
+      setSavedSessions(current => [{ key, session: restored }, ...current.filter(choice => choice.key !== key)])
+      setRecovered(current => current && sessionKey(current) === key ? restored : current)
       begin(restored, restoredDrafts)
     } catch (reason) {
       setError(`Die gespeicherte Sitzung konnte nicht sicher fortgesetzt werden: ${errorText(reason)} Der lokale Stand wurde nicht überschrieben.`)
@@ -865,8 +892,10 @@ export default function AdjudicationWorkbench() {
   const startCorrection = async () => {
     if (!session) return
     try {
-      setSession(await createCorrectionRevision(session, correctionReason))
+      setSession(await createCorrectionRevision(session, correctionReason, undefined, previousExportJson))
       setCorrectionReason('')
+      setPreviousExportJson(undefined)
+      setPreviousExportName('')
       setActiveStage('reference')
       setError('')
     } catch (reason) {
@@ -944,8 +973,14 @@ export default function AdjudicationWorkbench() {
               <input value={researcherId} onChange={event => setResearcherId(event.target.value)} autoComplete="off" aria-describedby="researcher-id-help" />
               <span id="researcher-id-help" className="adjudication-id-help">ID nach Studienkonvention; keine direkt identifizierenden Angaben. Beispiel: Researcher-01.</span>
             </label>
-            <p className="adjudication-attestation-instruction">Beim Start werden die pseudonyme ID, E01/E02-Zuordnung und erfolgreiche Dateiprüfung dokumentiert.</p>
-            <button className="submit-button" disabled={Boolean(recoveryError)} onClick={() => void beginNewSession()}>Adjudikation starten</button>
+            <label className="adjudication-checkbox"><input type="checkbox" checked={mappingConfirmed} onChange={event => setMappingConfirmed(event.target.checked)} />
+              Ich bestätige die Zuordnung {check.summary.evaluator_mapping.E01} zu E01 und {check.summary.evaluator_mapping.E02} zu E02.
+            </label>
+            <label className="adjudication-checkbox"><input type="checkbox" checked={frozenEvidenceConfirmed} onChange={event => setFrozenEvidenceConfirmed(event.target.checked)} />
+              Ich bestätige für Baseline {ADJUDICATION_BASELINE_ID}, dass diese beiden Exporte abgeschlossene, eingefrorene unabhängige Bewertungsevidenz sind.
+            </label>
+            <p className="adjudication-attestation-instruction">Diese Forschungsbestätigung wird mit der pseudonymen ID und den Datei-Prüfsummen dokumentiert.</p>
+            <button className="submit-button" disabled={Boolean(recoveryError) || savedSessionsLoading || !mappingConfirmed || !frozenEvidenceConfirmed} onClick={() => void beginNewSession()}>Attestieren und adjudizieren</button>
           </section>}
         </details>
         <details className="adjudication-backup-import">
@@ -1018,7 +1053,7 @@ export default function AdjudicationWorkbench() {
         <span className={`adjudication-save save-${saveStatus}`} role="status">{statusText}</span>
         <button className="icon-button" disabled={hasDirtyEditors} onClick={() => downloadJson('prebi-wp04-session-backup.json', session)}><Download size={16} />Sitzung sichern</button>
         {session.finalized_at && <button className="submit-button" onClick={() => void exportFinal()}><Download size={16} />Adjudikationsexport herunterladen</button>}
-        <button className="icon-button" disabled={hasDirtyEditors} onClick={() => { setSession(null); setSaveStatus('idle') }}>Sitzung schließen</button>
+        <button className="icon-button" disabled={hasDirtyEditors || persistence === 'saving'} onClick={() => { setSession(null); setSaveStatus('idle') }}>Sitzung schließen</button>
       </div>
     </header>
     {saveError && <div className="pairwise-save-error" role="alert">{saveError}</div>}
@@ -1218,8 +1253,24 @@ export default function AdjudicationWorkbench() {
       {session.finalized_at && <section className="adjudication-correction">
         <h2>Korrektur nach Finalisierung</h2>
         <p>Die finale Version bleibt unverändert. Eine Korrektur startet eine neue, verknüpfte Revision und erfordert erneut beide Bestätigungen.</p>
+        {session.schema_version === '1.2.0' && <>
+          <p>Wählen Sie den ursprünglich heruntergeladenen Adjudikationsexport dieser Version, damit die Korrektur auf genau diese Datei verweist.</p>
+          <FileButton label="Ursprünglichen Adjudikationsexport auswählen" icon={<Upload size={16} />} onChange={event => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file) return
+            setPreviousExportJson(undefined)
+            setPreviousExportName('')
+            void file.arrayBuffer().then(bytes => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)).then(content => {
+              setPreviousExportJson(content)
+              setPreviousExportName(file.name)
+              setError('')
+            }).catch(reason => setError(`Der ursprüngliche Export konnte nicht gelesen werden: ${errorText(reason)}`))
+          }} />
+          {previousExportName && <p>Ausgewählt: {previousExportName}</p>}
+        </>}
         <label>Grund der Korrektur<textarea rows={3} value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} /></label>
-        <button className="icon-button" disabled={!correctionReason.trim()} onClick={() => void startCorrection()}>Verknüpfte Korrekturversion beginnen</button>
+        <button className="icon-button" disabled={!correctionReason.trim() || (session.schema_version === '1.2.0' && previousExportJson === undefined)} onClick={() => void startCorrection()}>Verknüpfte Korrekturversion beginnen</button>
       </section>}
     </main>}
 
