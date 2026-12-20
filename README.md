@@ -169,20 +169,45 @@ completed independent exports. It checks each export against the bundle hash,
 protocol/rubric metadata, distinct reflection IDs, stable case and candidate identifiers, and all 162
 judgment units before presenting the researcher attestation.
 
-The researcher explicitly maps the two files to E01/E02 and attests the
-`hcii27-independent-v1` baseline and frozen status. This attestation is a
-researcher assertion; matching hashes and metadata do not cryptographically
-verify baseline provenance or finalization. Reference scoring is reviewed
-first and jointly confirmed before feedback is shown. Progress summaries show
-aggregate counts for all three judgment types, as approved by the researcher;
-feedback access remains stage-gated and condition mappings are not displayed.
+After entering a pseudonymous researcher ID, the researcher starts adjudication
+directly; there are no separate mapping or frozen-status checkboxes. Starting
+the session records the validated E01/E02 mapping, source hashes, baseline ID,
+and timestamp as the researcher's attestation to the `hcii27-independent-v1`
+baseline and frozen status. The former checkboxes did not validate or correct
+the files, so file matching remains automated and the deliberate start action
+serves as the single attestation. File matching and metadata checks do not
+cryptographically verify baseline provenance or finalization. Reference scoring
+is reviewed first and jointly confirmed before feedback is shown.
+Progress summaries show aggregate counts for all three judgment types, as
+approved by the researcher; feedback access remains stage-gated and condition
+mappings are not displayed.
+Each task shows its current-reflection and overall open-decision counts before
+and after its decisions. Automatically carried agreements and judgments
+explicitly documented as unresolved count as handled, not open.
+The tracker distinguishes completed and open work for the current reflection
+and across all reflections, including uncommitted edits. Step-blocker hints
+refer to the current task; remaining overall work is shown separately.
+Pairwise comparison for a reflection opens only after all three readiness
+judgments for that reflection are saved or explicitly documented as unresolved.
+The readiness screen lists any feedback items still blocking the next step.
+Once a reflection is complete, the pairwise screen explains any remaining
+global judgments and reference confirmations and links to the next unfinished
+reflection. Once all reflections are ready, the overall review and both experts'
+final confirmations appear at the end of pairwise comparison, without a separate
+fourth step. Finalized sessions retain the review, export and correction controls.
+It also shows any original readiness explanations beside the corresponding
+expert's choice; an explanation retained after changing to "ready" is identified
+as potentially belonging to an earlier choice.
 Disagreements require an explicit consensus or unresolved
 outcome; agreements are carried forward.
 
 The session and incomplete editor drafts use separate local IndexedDB keys.
 Draft edits are autosaved locally but remain unconfirmed; they must be saved as
 decisions or discarded before navigation or confirmation. Session backups do
-not include incomplete editor drafts. Saving requires IndexedDB and Web Locks;
+not include incomplete editor drafts. An end-of-task warning identifies each
+unsaved decision or rubric marking and links back to its editor; incomplete
+reference judgments are also explained beside the confirmation area.
+Saving requires IndexedDB and Web Locks;
 storage errors and conflicting tabs are reported without overwriting local work.
 If a draft exists without its session, it is preserved and opening a replacement
 session is blocked for recovery.

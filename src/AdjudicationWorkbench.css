@@ -1,6 +1,9 @@
-.adjudication-start { display: grid; gap: 18px; }
-.adjudication-start .start-description { margin: 0; }
-.adjudication-start .submit-button { width: min(100%, 360px); justify-self: center; justify-content: center; text-align: center; }
+.adjudication-start { width: min(100%, 680px); display: grid; align-content: start; gap: 16px; }
+.adjudication-start > h1 { font-size: 30px; }
+.adjudication-start .start-description { max-width: 62ch; margin: 0; color: var(--rating-muted); font-size: 17px; line-height: 1.55; }
+.adjudication-start .submit-button { width: min(100%, 360px); min-height: 48px; padding: 12px 20px; justify-self: center; justify-content: center; text-align: center; font-size: 16px; }
+.adjudication-start .icon-button { width: 100%; min-height: 44px; padding: 9px 12px; justify-content: flex-start; color: var(--ph-moss); background: var(--ph-white); border-color: var(--rating-line); font-size: 14px; text-align: left; }
+.adjudication-start .icon-button:hover:not(:disabled) { border-color: var(--ph-green); color: var(--ph-green); }
 .adjudication-import, .adjudication-attestation, .adjudication-recovery { padding: 18px; display: grid; gap: 12px; border: 1px solid var(--rating-line); border-radius: 5px; background: white; }
 .adjudication-import h2, .adjudication-attestation h2, .adjudication-recovery h2 { margin: 0; color: var(--ph-moss); font-size: 19px; }
 .adjudication-recovery { border-color: #9eb4a0; background: #f7faf6; }
@@ -29,7 +32,8 @@
 .adjudication-validation-summary, .adjudication-attestation-instruction { margin: 0; line-height: 1.5; }
 .adjudication-validation-details > dl, .adjudication-validation-details > .adjudication-attestation-note { margin-top: 10px; }
 .adjudication-validation-details summary { color: var(--ph-moss); font-size: 13px; font-weight: 700; cursor: pointer; }
-.adjudication-attestation .annotator-field { width: 100%; justify-self: stretch; text-align: left; }
+.adjudication-attestation .annotator-field { width: 100%; display: grid; gap: 6px; justify-self: stretch; text-align: left; font-size: 14px; font-weight: 600; }
+.adjudication-attestation .annotator-field input { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--rating-line); border-radius: 4px; background: white; font-size: 16px; }
 .adjudication-checkbox { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
 .adjudication-checkbox input { flex: 0 0 auto; margin-top: 4px; }
 .adjudication-id-help { color: var(--rating-muted); font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; }
@@ -40,11 +44,20 @@
 .adjudication-toolbar > div:first-child span, .adjudication-save { color: var(--rating-muted); font-size: 11px; }
 .adjudication-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .adjudication-unsaved-notice { margin: 0; padding: 10px 24px; color: #674c1f; background: #fff7e6; border-bottom: 1px solid #e8d6ad; font-size: 14px; line-height: 1.5; }
+.adjudication-draft-warning { margin: 20px 0; padding: 16px; color: #674c1f; background: #fff7e6; border: 1px solid #e8d6ad; border-left: 4px solid #d5a846; border-radius: 5px; line-height: 1.5; }
+.adjudication-draft-warning h2 { margin: 0 0 8px; font-size: 17px; }
+.adjudication-draft-warning p { margin: 0; }
+.adjudication-draft-warning ul { margin: 8px 0 0; padding-left: 22px; }
+.adjudication-draft-warning a { color: #14583d; font-weight: 700; text-decoration: underline; }
+.adjudication-draft-inline { margin: 8px 0; padding: 8px 10px; color: #674c1f; background: #fff7e6; border-left: 3px solid #d5a846; line-height: 1.4; }
 .adjudication-stage-tabs { position: sticky; top: 0; z-index: 3; padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--rating-line); background: #f5f7f3; }
 .adjudication-stage-tabs button { min-height: 42px; padding: 8px 12px; color: #536158; background: white; border: 1px solid #cbd2cc; border-radius: 4px; font-size: 13px; font-weight: 700; }
 .adjudication-stage-tabs button.active { color: #14583d; border-color: var(--ph-green); box-shadow: inset 0 -2px var(--ph-green); }
 .adjudication-stage-tabs button:disabled { cursor: not-allowed; opacity: .48; }
 .adjudication-stage-blockers, .adjudication-inline-help { margin: 0; padding: 6px 24px; color: #674c1f; font-size: 13px; line-height: 1.4; }
+.adjudication-stage-blockers-end { margin: 20px 0; padding: 16px; color: #674c1f; background: #fff7e6; border: 1px solid #e8d6ad; border-left: 4px solid #d5a846; border-radius: 5px; line-height: 1.5; }
+.adjudication-stage-blockers-end h2 { margin: 0 0 8px; font-size: 17px; }
+.adjudication-stage-blockers-end ul { margin: 0; padding-left: 22px; }
 .adjudication-inline-help { padding: 6px 0; }
 .adjudication-summary { padding: 9px 24px; display: grid; gap: 6px; color: #45534a; background: white; border-bottom: 1px solid var(--rating-line); font-size: 12px; }
 .adjudication-summary-current, .adjudication-summary-reflection, .adjudication-summary-global { display: flex; flex-wrap: wrap; gap: 6px 18px; }
@@ -52,6 +65,7 @@
 .adjudication-progress-types > div { flex: 1 1 190px; display: grid; gap: 4px; }
 .adjudication-progress-types progress { width: 100%; accent-color: var(--ph-green); }
 .adjudication-reflection-complete, .adjudication-finalization-lock, .adjudication-navigation-complete { margin: 0; padding: 5px 8px; border-left: 3px solid var(--ph-green); background: #f5f9f4; line-height: 1.45; }
+.adjudication-navigation-complete button { margin: 4px 0 4px 12px; }
 .adjudication-finalization-lock { color: #674c1f; border-left-color: #d5a846; background: #fff7e6; }
 .adjudication-summary-global { padding-top: 5px; border-top: 1px solid #e6ebe6; font-weight: 700; }
 .adjudication-case-picker { padding: 12px 24px; display: flex; align-items: end; justify-content: space-between; gap: 12px; background: var(--ph-offwhite); }
@@ -62,6 +76,17 @@
 .adjudication-stage-content { width: min(100% - 32px, 1040px); margin: 24px auto 40px; }
 .adjudication-stage-content > h1 { margin: 0 0 16px; color: var(--ph-moss); font-size: 25px; line-height: 1.25; }
 .adjudication-stage-content > p { margin: 0 0 18px; line-height: 1.55; }
+.adjudication-task-progress { margin: 16px 0 20px; padding: 14px 16px; display: grid; gap: 8px; border: 1px solid var(--rating-line); border-radius: 5px; background: white; }
+.adjudication-task-progress h2 { margin: 0; color: var(--ph-moss); font-size: 16px; }
+.adjudication-task-progress-scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px 20px; }
+.adjudication-task-progress-scopes > div { min-width: 0; padding: 10px; display: grid; gap: 4px; color: #344139; border: 1px solid; border-radius: 4px; font-size: 13px; line-height: 1.4; }
+.adjudication-task-progress-scopes > .is-open { background: #fff7e6; border-color: #e8d6ad; }
+.adjudication-task-progress-scopes > .is-complete { background: #edf5ee; border-color: #a9cbb1; }
+.adjudication-progress-status { font-weight: 700; }
+.adjudication-task-progress-scopes > .is-open .adjudication-progress-status { color: #674c1f; }
+.adjudication-task-progress-scopes > .is-complete .adjudication-progress-status { color: #14583d; }
+.adjudication-task-progress progress { width: 100%; accent-color: var(--ph-green); }
+.adjudication-task-progress p { margin: 0; color: var(--rating-muted); font-size: 12px; line-height: 1.5; }
 .adjudication-guidance { margin-bottom: 20px; display: grid; overflow: hidden; border: 1px solid #cbd9ce; border-radius: 6px; background: #f5f9f4; }
 .adjudication-guidance.with-question { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .adjudication-guidance-instruction, .adjudication-guidance-question { padding: 16px 18px; }
@@ -83,6 +108,7 @@
 .adjudication-reflection > summary:focus-visible { outline: 2px solid var(--ph-green); outline-offset: 3px; }
 .adjudication-reflection > summary svg { transition: transform .15s ease; }
 .adjudication-reflection:not([open]) > summary svg { transform: rotate(-90deg); }
+.adjudication-reflection-collapse { width: fit-content; max-width: 100%; margin-left: auto; display: flex; }
 .adjudication-segment { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; }
 .adjudication-segment > span { color: var(--rating-muted); font-size: 12px; font-weight: 700; }
 .adjudication-segment p { margin: 0; font-size: 15px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -124,8 +150,9 @@
 .adjudication-evidence-table tbody th[scope="row"] { font-weight: 700; }
 .adjudication-stage-content details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .adjudication-decision { margin-top: 12px; padding: 13px; border: 1px solid #d5ddd6; border-radius: 4px; background: white; }
-.adjudication-decision.agreed { border-left: 4px solid var(--ph-green); }
-.adjudication-decision.disagreement { border-left: 4px solid #c08b36; }
+.adjudication-decision.is-open { border-left: 4px solid #c08b36; }
+.adjudication-decision.is-complete { border-left: 4px solid var(--ph-green); }
+.adjudication-decision.is-unresolved { border-left: 4px solid #65759d; }
 .adjudication-decision header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 7px; color: var(--ph-moss); font-size: 13px; }
 .adjudication-decision header span { color: var(--rating-muted); font-weight: 400; }
 .adjudication-originals { margin: 10px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -139,14 +166,17 @@
 .adjudication-score-options { min-width: 0; margin: 14px 0 0; padding: 0; display: grid; gap: 7px; border: 0; }
 .adjudication-score-options legend { margin-bottom: 6px; color: #344139; font-size: 14px; font-weight: 700; }
 .adjudication-score-option-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
+.adjudication-readiness-option-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; }
+.adjudication-readiness-option-list .adjudication-score-option { justify-content: flex-start; }
 .adjudication-score-option { min-height: 44px; padding: 8px 10px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--rating-line); border-radius: 4px; background: white; color: #344139; font-size: 15px; font-weight: 700; cursor: pointer; }
-.adjudication-score-option input { width: 18px; height: 18px; margin: 0; accent-color: var(--ph-green); }
+.adjudication-score-option input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; accent-color: var(--ph-green); }
 .adjudication-score-option.selected { border-color: var(--ph-green); background: #eaf4ec; color: var(--ph-moss); box-shadow: inset 0 0 0 1px #bfd8c4; }
 .adjudication-rationale span { color: var(--rating-muted); font-size: 13px; font-weight: 400; line-height: 1.45; }
 .adjudication-rationale textarea, .adjudication-correction textarea { width: 100%; padding: 9px 10px; resize: vertical; border: 1px solid var(--rating-line); border-radius: 4px; background: white; font: inherit; line-height: 1.5; }
 .adjudication-rationale textarea { font-size: 15px; font-weight: 400; }
 .adjudication-editor-actions { margin-top: 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
 .adjudication-editor-actions button { width: 100%; min-width: 0; min-height: 44px; justify-content: center; text-align: center; white-space: normal; }
+.adjudication-decision-status { margin: 8px 0 0; color: var(--ph-moss); font-size: 13px; line-height: 1.4; }
 .adjudication-ambiguity { min-width: 0; margin: 20px 0 12px; padding: 14px; display: grid; gap: 10px; border: 1px solid #d5ddd6; border-radius: 5px; background: #f7faf6; }
 .adjudication-ambiguity legend { padding: 0 5px; color: var(--ph-moss); font-size: 14px; font-weight: 700; }
 .adjudication-ambiguity p { margin: 0; color: #344139; font-size: 14px; line-height: 1.5; }
@@ -155,13 +185,11 @@
 .adjudication-ambiguity-options { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .adjudication-ambiguity-check { min-height: 44px; padding: 9px 10px; display: flex; align-items: center; gap: 9px; border: 1px solid #d5ddd6; border-radius: 4px; background: white; color: #344139; font-size: 14px; font-weight: 700; line-height: 1.4; cursor: pointer; }
 .adjudication-ambiguity-check input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; accent-color: var(--ph-green); }
-.adjudication-ambiguity-comment { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
-.adjudication-ambiguity-comment > button { min-height: 42px; justify-content: center; }
 .adjudication-ambiguity-explanation { width: 100%; display: grid; gap: 6px; color: #344139; font-size: 14px; font-weight: 700; }
 .adjudication-ambiguity-explanation textarea { width: 100%; padding: 9px 10px; resize: vertical; border: 1px solid var(--rating-line); border-radius: 4px; font-size: 15px; font-weight: 400; line-height: 1.5; }
-.adjudication-ambiguity-actions { width: 100%; display: grid; gap: 8px; }
+.adjudication-ambiguity-actions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .adjudication-ambiguity-actions button { min-width: 0; min-height: 42px; justify-content: center; text-align: center; white-space: normal; }
-.adjudication-ambiguity-actions button:disabled, .adjudication-ambiguity-comment button:disabled { cursor: not-allowed; opacity: .55; }
+.adjudication-ambiguity-actions button:disabled { cursor: not-allowed; opacity: .55; }
 .adjudication-ambiguity-status { margin: 0; color: #344139; font-size: 13px; line-height: 1.4; }
 .adjudication-reset-button { justify-content: center; text-align: center; white-space: normal; }
 .adjudication-inline-error { margin: 8px 0; color: #822d27; font-size: 13px; line-height: 1.5; }
@@ -183,8 +211,15 @@
 .adjudication-review-list li { padding: 8px; display: grid; gap: 4px; background: #f7f9f6; font-size: 12px; line-height: 1.45; }
 .adjudication-review-list li p { width: auto; padding-top: 5px; border-top: 1px solid #e1e7e1; overflow-wrap: anywhere; }
 .adjudication-confirm-panel .confirmed { color: #14583d; background: #edf5ee; border-color: var(--ph-green); }
+.adjudication-reference-continuation { width: 100%; padding-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--rating-line); }
+.adjudication-reference-continuation button { justify-content: center; }
+.adjudication-pairwise-continuation { margin: 20px 0; padding: 16px; display: grid; justify-items: start; gap: 10px; color: var(--ph-moss); background: white; border: 1px solid var(--rating-line); border-left: 4px solid var(--ph-green); border-radius: 5px; line-height: 1.5; }
+.adjudication-pairwise-continuation h2, .adjudication-pairwise-continuation p { margin: 0; }
+.adjudication-pairwise-continuation h2 { font-size: 17px; }
+.adjudication-pairwise-continuation ul { margin: 0; padding-left: 22px; }
 .adjudication-confirm-panel .adjudication-finalized { padding: 10px; color: #14583d; background: #edf5ee; }
 .adjudication-stage-ready { display: flex; align-items: center; gap: 8px; color: #14583d; }
+.adjudication-readiness-blocker { padding: 12px; color: #674c1f; background: #fff7e6; border-left: 3px solid #d5a846; line-height: 1.5; }
 .adjudication-correction { align-items: flex-start; }
 .adjudication-correction label { width: 100%; display: grid; gap: 6px; font-size: 12px; font-weight: 700; }
 .adjudication-footer { padding: 12px 24px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--rating-line); color: var(--rating-muted); font-size: 11px; }
@@ -207,5 +242,5 @@
   .adjudication-saved-item .submit-button { width: 100%; justify-self: stretch; }
   .adjudication-evidence-table th, .adjudication-evidence-table td { padding: 8px; }
   .adjudication-editor-actions { grid-template-columns: 1fr; }
-  .adjudication-ambiguity-options, .adjudication-ambiguity-actions, .adjudication-ambiguity-comment { grid-template-columns: 1fr; }
+  .adjudication-ambiguity-options { grid-template-columns: 1fr; }
 }

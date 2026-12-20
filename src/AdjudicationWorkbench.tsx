@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { ArrowRight, BookOpenCheck, Check, ChevronDown, CircleHelp, Download, EyeOff, MessageSquare, RotateCcw, Save, Upload } from 'lucide-react'
 import { AppShell } from './AppShell'
-import { AdjudicationFooter, AdjudicationSummary } from './AdjudicationProgress'
+import { AdjudicationFooter, AdjudicationSummary, AdjudicationTaskProgress, PairwiseContinuation, ReadinessGate, ReferenceContinuation, StageBlockers, UnsavedDraftNotice } from './AdjudicationProgress'
 import { AdjudicationPersistence } from './adjudicationPersistence'
-import { adjudicationAnnotationLevel, rubricMarkControls, rubricMarkIsDirty } from './adjudicationAnnotation'
+import { adjudicationAnnotationLevel, decisionDisplayState, decisionSaveStatus, rubricMarkControls, rubricMarkIsDirty } from './adjudicationAnnotation'
 import { ambiguityBaseline, outcomeBaseline, validateAdjudicationDrafts, type AdjudicationDrafts, type EditorDraft } from './adjudicationDrafts'
 import { frozenRubricContext } from './frozenRubricContext'
 import { listSessions } from './localSessions'
@@ -23,6 +23,7 @@ import {
   readinessReasons,
   pairwiseReasons,
   EXPECTED_JUDGMENT_COUNT,
+  originalReadinessComments,
   originalReferenceComments,
   setAdjudicationOutcome,
   setRubricAmbiguity,
@@ -40,13 +41,13 @@ import {
   type RubricAmbiguityCategory,
   type SourceExport,
 } from './adjudication'
-import { nextUnfinishedReflection, reflectionProgress } from './adjudicationNavigation'
+import { adjudicationEditorId, nextUnfinishedReflection, pendingReadinessLabels, reflectionProgress, stageForSelectedReflection, unsavedDraftItems } from './adjudicationNavigation'
 import { canonicalEvaluationJson, validateEvaluationBundle } from './pairwiseEvaluationValidation'
 import type { CandidateLabel, GeneratedFeedback, PairKey, PairwiseInputBundle } from './pairwiseEvaluationTypes'
 import './SourceComparison.css'
 import './AdjudicationWorkbench.css'
 
-type Stage = AdjudicationStage
+type Stage = Exclude<AdjudicationStage, 'confirmation'>
 type Inputs = {
   bundle: PairwiseInputBundle | null
   bundleHash: string
@@ -110,19 +111,22 @@ function FileButton({ label, onChange, icon, accept = 'application/json,.json', 
 
 function Reflection({ evaluationCase }: { evaluationCase: PairwiseInputBundle['cases'][number] }) {
   const [expanded, setExpanded] = useState(true)
+  const summaryRef = useRef<HTMLElement>(null)
   return <details className="adjudication-reflection" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary><strong>Reflexion</strong><span>{evaluationCase.reflection.segments.length} Abschnitte</span><span className="adjudication-reflection-action">{expanded ? 'Einklappen' : 'Ausklappen'}</span><ChevronDown size={18} aria-hidden="true" /></summary>
+    <summary ref={summaryRef}><strong>Reflexion</strong><span>{evaluationCase.reflection.segments.length} Abschnitte</span><span className="adjudication-reflection-action">{expanded ? 'Einklappen' : 'Ausklappen'}</span><ChevronDown size={18} aria-hidden="true" /></summary>
     <p className="annotation-source-note">Segmentannotationen sind Kontext und keine Dokumentbewertung.</p>
     {evaluationCase.reflection.segments.map(segment => {
       const annotations = evaluationCase.human_annotations
         .filter(annotation => annotation.segment_id === segment.segment_id)
         .map(annotation => ({ ...annotation, band: adjudicationAnnotationLevel(annotation.level) }))
+        .filter(annotation => annotation.band !== null)
       return <article className="adjudication-segment" key={segment.segment_id}>
         <span>{segment.order + 1}</span><div><p>{segment.text}</p>
           {annotations.length > 0 && <ul className="segment-annotations human-segment-annotations" aria-label={`Menschliche Annotationen zu Reflexionssegment ${segment.order + 1}`}>{annotations.map((annotation, index) => <li className={`annotation-${annotation.dimension_id.toLowerCase()}`} key={`${annotation.dimension_id}-${annotation.skill_label}-${index}`}><strong>{annotation.skill_label}</strong><small>{annotation.band}</small></li>)}</ul>}
         </div>
       </article>
     })}
+    <button className="icon-button adjudication-reflection-collapse" type="button" onClick={() => { setExpanded(false); summaryRef.current?.focus() }}>Reflexion einklappen</button>
   </details>
 }
 
@@ -281,7 +285,7 @@ function rubricAmbiguityLabel(record: AdjudicationRecord): string | undefined {
   return `${ambiguity.dimension_id} · ${categories}${ambiguity.explanation?.trim() ? ` · ${ambiguity.explanation.trim()}` : ''}`
 }
 
-function DecisionEditor({ record, options, originalComments, draft, onSave, onAmbiguity, onDirty, onDraft, onSelectionChange, ambiguityDirty, persistence }: {
+function DecisionEditor({ record, options, originalComments, draft, onSave, onAmbiguity, onDirty, onDraft, onSelectionChange, outcomeDirty, ambiguityDirty, persistence }: {
   record: AdjudicationRecord
   options: Option[]
   originalComments?: Partial<Record<ExpertRole, string>>
@@ -291,6 +295,7 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
   onDirty: (unitId: string, dirty: boolean) => void
   onDraft: (unitId: string, part: 'outcome' | 'ambiguity', draft: EditorDraft) => void
   onSelectionChange?: (unitId: string, selected: string) => void
+  outcomeDirty: boolean
   ambiguityDirty: boolean
   persistence: 'saving' | 'saved' | 'error'
 }) {
@@ -300,6 +305,7 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
   const [ambiguityCategories, setAmbiguityCategories] = useState<Set<RubricAmbiguityCategory>>(new Set(draft?.ambiguity?.categories ?? record.rubric_ambiguity?.categories ?? []))
   const [ambiguityExplanation, setAmbiguityExplanation] = useState(draft?.ambiguity?.explanation ?? record.rubric_ambiguity?.explanation ?? '')
   const [message, setMessage] = useState('')
+  const [outcomeAcknowledged, setOutcomeAcknowledged] = useState(false)
 
   const save = (status: 'consensus' | 'unresolved') => {
     try {
@@ -311,6 +317,7 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
         onSelectionChange?.(record.unit_id, '')
       }
       onDirty(`${record.unit_id}:outcome`, false)
+      setOutcomeAcknowledged(true)
       setMessage('')
     } catch (reason) {
       setMessage(errorText(reason))
@@ -334,6 +341,7 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
     persistence,
   })
   const updateOutcomeDraft = (nextSelected: string, nextRationale: string, nextReason: PrimaryReason | '') => {
+    setOutcomeAcknowledged(false)
     onDraft(record.unit_id, 'outcome', { outcome: { baseline: outcomeBaseline(record), selected: nextSelected, rationale: nextRationale, primaryReason: nextReason } })
     onDirty(`${record.unit_id}:outcome`, true)
   }
@@ -351,24 +359,26 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
     setAmbiguityCategories(new Set(record.rubric_ambiguity?.categories ?? []))
     setAmbiguityExplanation(record.rubric_ambiguity?.explanation ?? '')
     setMessage('')
+    setOutcomeAcknowledged(false)
     onDirty(`${record.unit_id}:outcome`, false)
     onDirty(`${record.unit_id}:ambiguity`, false)
   }
-  return <article className={`adjudication-decision ${record.status === 'agreed_without_adjudication' ? 'agreed' : 'disagreement'}`}>
+  return <article id={adjudicationEditorId(record.unit_id)} tabIndex={-1} className={`adjudication-decision is-${decisionDisplayState(record.status, outcomeDirty || ambiguityDirty)}`}>
     <header><strong>{record.status === 'agreed_without_adjudication' ? 'Übereinstimmung übernommen' : record.status === 'pending' ? 'Abweichung zu adjudizieren' : record.status === 'unresolved' ? 'Als ungelöst markiert' : 'Konsens dokumentiert'}</strong></header>
+    {(outcomeDirty || ambiguityDirty) && <p className="adjudication-draft-inline" role="status">Ungespeicherte {outcomeDirty && ambiguityDirty ? 'Entscheidung und Rubrikmarkierung' : outcomeDirty ? 'Entscheidung' : 'Rubrikmarkierung'}: Bitte unten speichern oder zurücksetzen.</p>}
     <div className="adjudication-originals">{(['E01', 'E02'] as const).map(role => {
       const value = role === 'E01' ? record.original_e01 : record.original_e02
       const comment = originalComments?.[role]
       return <section className="adjudication-original" aria-label={`${role} Originalurteil`} key={role}>
         <p><b>{role}</b>{ValueLabel(record, value)}</p>
-        {comment && <p className="adjudication-original-comment"><b>Originalkommentar</b><span>{comment}</span></p>}
+        {comment && <p className="adjudication-original-comment"><b>{record.judgment_type === 'release_readiness' ? 'Ursprüngliche Begründung' : 'Originalkommentar'}</b><span>{comment}</span>{record.judgment_type === 'release_readiness' && value === 'ready' && <small>Diese Begründung kann aus einer früheren Freigabeentscheidung stammen.</small>}</p>}
       </section>
     })}</div>
     {record.status === 'agreed_without_adjudication' ? <p className="adjudication-carry">Unverändert übernommen: <strong>{ValueLabel(record, record.original_e01)}</strong></p> : <>
-    {reference
+    {reference || record.judgment_type === 'release_readiness'
       ? <fieldset className="adjudication-score-options">
         <legend>Konsensentscheidung</legend>
-        <div className="adjudication-score-option-list">
+        <div className={reference ? 'adjudication-score-option-list' : 'adjudication-readiness-option-list'}>
           {options.map(option => {
             const value = String(option.value)
             return <label className={`adjudication-score-option${selected === value ? ' selected' : ''}`} key={value}>
@@ -378,9 +388,11 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
                 value={value}
                 checked={selected === value}
                 onChange={() => {
+                  const nextReason = reference || value === selected ? primaryReason : ''
                   setSelected(value)
+                  setPrimaryReason(nextReason)
                   onSelectionChange?.(record.unit_id, value)
-                  updateOutcomeDraft(value, rationale, primaryReason)
+                  updateOutcomeDraft(value, rationale, nextReason)
                 }}
               />
               <span>{option.label}</span>
@@ -420,6 +432,7 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
       </button>
     </div>
     {consensusBlocker && <p className="adjudication-inline-help">{consensusBlocker}</p>}
+    {outcomeAcknowledged && <p className="adjudication-decision-status" role="status">{decisionSaveStatus(outcomeAcknowledged, persistence)}</p>}
     </>}
     {reference && <fieldset className="adjudication-ambiguity">
       <legend>Rubrikproblematik melden (optional) · {record.dimension_id}</legend>
@@ -437,11 +450,12 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
           <span>{option.label}</span>
         </label>)}
       </div>
-      <div className="adjudication-ambiguity-comment"><label className="adjudication-ambiguity-explanation">Kommentar (optional)<textarea rows={2} value={ambiguityExplanation} onChange={event => {
+      <label className="adjudication-ambiguity-explanation">Kommentar (optional)<textarea rows={2} value={ambiguityExplanation} onChange={event => {
         const next = event.target.value
         setAmbiguityExplanation(next)
         updateAmbiguityDraft(ambiguityCategories, next)
       }} /></label>
+      <div className="adjudication-ambiguity-actions">
         <button className="icon-button" disabled={!ambiguityDirty || (!ambiguityCategories.size && !legacyAmbiguity)} onClick={() => {
         try {
           if (!record.dimension_id) throw new Error('Die Referenzdimension fehlt.')
@@ -456,8 +470,7 @@ function DecisionEditor({ record, options, originalComments, draft, onSave, onAm
           onDirty(`${record.unit_id}:ambiguity`, false)
           setMessage('')
         } catch (reason) { setMessage(errorText(reason)) }
-        }}><Save size={16} aria-hidden="true" />Auswahl speichern</button></div>
-      <div className="adjudication-ambiguity-actions">
+        }}><Save size={16} aria-hidden="true" />Auswahl speichern</button>
         <button className="icon-button" type="button" disabled={!ambiguityControls.canClear} title={ambiguityControls.removeSaved ? 'Entfernt die gespeicherte Markierung.' : 'Verwirft die noch nicht gespeicherte Auswahl.'} onClick={() => {
           try {
             if (ambiguityControls.removeSaved) onAmbiguity(undefined)
@@ -487,21 +500,15 @@ function FeedbackCard({ feedback, label }: { feedback: GeneratedFeedback; label:
   </section>
 }
 
-function StageTabs({ stage, onChange, unlocked, dirty, referenceConfirmed, readinessComplete, allDone }: { stage: Stage; onChange: (stage: Stage) => void; unlocked: Record<Stage, boolean>; dirty: boolean; referenceConfirmed: boolean; readinessComplete: boolean; allDone: boolean }) {
+function StageTabs({ stage, onChange, unlocked }: { stage: Stage; onChange: (stage: Stage) => void; unlocked: Record<Stage, boolean> }) {
   const tabs: Array<[Stage, string]> = [
     ['reference', '1 · Reflexionsbewertung'],
     ['readiness', '2 · Freigabebereitschaft'],
     ['pairwise', '3 · Paarpräferenz'],
-    ['confirmation', '4 · Gemeinsame Bestätigung'],
   ]
-  const blockers = dirty ? ['Ungespeicherte Eingaben speichern oder zurücksetzen.'] : [
-    !referenceConfirmed && 'Freigabe und Paarpräferenz benötigen beide Referenzbestätigungen.',
-    referenceConfirmed && !readinessComplete && 'Paarpräferenz benötigt vollständige Freigabeurteile.',
-    !allDone && 'Die Endbestätigung benötigt alle Urteile und Referenzbestätigungen.',
-  ].filter(Boolean)
-  return <><nav className="adjudication-stage-tabs" aria-label="Adjudikationsschritte">
+  return <nav className="adjudication-stage-tabs" aria-label="Adjudikationsschritte">
     {tabs.map(([key, title]) => <button key={key} className={stage === key ? 'active' : ''} disabled={!unlocked[key]} aria-current={stage === key ? 'step' : undefined} onClick={() => onChange(key)}>{title}</button>)}
-  </nav>{blockers.length > 0 && <p className="adjudication-stage-blockers">{blockers.join(' ')}</p>}</>
+  </nav>
 }
 
 export default function AdjudicationWorkbench() {
@@ -514,8 +521,6 @@ export default function AdjudicationWorkbench() {
   const [recovered, setRecovered] = useState<AdjudicationSession | null>(null)
   const [recoveryError, setRecoveryError] = useState('')
   const [researcherId, setResearcherId] = useState('')
-  const [mappingConfirmed, setMappingConfirmed] = useState(false)
-  const [frozenEvidenceConfirmed, setFrozenEvidenceConfirmed] = useState(false)
   const [session, setSession] = useState<AdjudicationSession | null>(null)
   const [activeStage, setActiveStage] = useState<Stage>('reference')
   const [activeCaseIndex, setActiveCaseIndex] = useState(0)
@@ -538,6 +543,10 @@ export default function AdjudicationWorkbench() {
   const currentSessionFingerprint = useMemo(() => session ? canonicalEvaluationJson({ session, drafts: drafts ?? null }) : null, [session, drafts])
   const originalCommentsBySource = useMemo(
     () => session ? originalReferenceComments(session) : new Map<string, Map<string, Partial<Record<ExpertRole, string>>>>(),
+    [session?.source_exports],
+  )
+  const readinessCommentsBySource = useMemo(
+    () => session ? originalReadinessComments(session) : new Map<string, Map<string, Partial<Record<ExpertRole, string>>>>(),
     [session?.source_exports],
   )
   const persistenceFor = (key: string) => {
@@ -658,8 +667,6 @@ export default function AdjudicationWorkbench() {
     event.target.value = ''
     if (!file) return
     setError('')
-    setMappingConfirmed(false)
-    setFrozenEvidenceConfirmed(false)
     setInputs(current => ({ ...current, sources: { ...current.sources, [role]: undefined } }))
     try {
       const rawJson = await readFile(file)
@@ -685,8 +692,6 @@ export default function AdjudicationWorkbench() {
     event.target.value = ''
     if (!file) return
     setError('')
-    setMappingConfirmed(false)
-    setFrozenEvidenceConfirmed(false)
     setInputs(current => ({ ...current, bundle: null, bundleHash: '' }))
     try {
       const parsed = JSON.parse(await readFile(file)) as unknown
@@ -742,7 +747,7 @@ export default function AdjudicationWorkbench() {
     }
     setDirtyEditors(dirty)
     setPendingConsensusValues(selections)
-    setActiveStage(restoredDrafts?.stage ?? (next.finalized_at ? 'confirmation' : 'reference'))
+    setActiveStage(restoredDrafts?.stage ?? (next.finalized_at ? 'pairwise' : 'reference'))
     setActiveCaseIndex(restoredDrafts ? next.input_bundle.cases.findIndex(item => item.case_id === restoredDrafts.caseId) : 0)
     setError('')
   }
@@ -764,10 +769,6 @@ export default function AdjudicationWorkbench() {
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(researcherId.trim())) {
       setError('Geben Sie eine pseudonyme Forschungs-ID ein (1–64 Zeichen, ohne Leerzeichen).')
-      return
-    }
-    if (!mappingConfirmed || !frozenEvidenceConfirmed) {
-      setError('Bestätigen Sie ausdrücklich die E01/E02-Zuordnung und den eingefrorenen Evidenzstand.')
       return
     }
     try {
@@ -849,7 +850,6 @@ export default function AdjudicationWorkbench() {
   }
 
   const updateDraft = (unitId: string, part: 'outcome' | 'ambiguity', next: EditorDraft) => {
-    if (displayStage === 'confirmation') throw new Error('In der Endbestätigung können keine Entwürfe bearbeitet werden.')
     setDrafts(current => ({
       version: 1,
       caseId: activeCase.case_id,
@@ -869,7 +869,7 @@ export default function AdjudicationWorkbench() {
   }
 
   const confirmFinal = (expert: ExpertRole) => {
-    if (!session) return
+    if (!session || dirtyEditors.size > 0) return
     try {
       setSession(confirmFinalStage(session, expert))
       setError('')
@@ -973,14 +973,8 @@ export default function AdjudicationWorkbench() {
               <input value={researcherId} onChange={event => setResearcherId(event.target.value)} autoComplete="off" aria-describedby="researcher-id-help" />
               <span id="researcher-id-help" className="adjudication-id-help">ID nach Studienkonvention; keine direkt identifizierenden Angaben. Beispiel: Researcher-01.</span>
             </label>
-            <label className="adjudication-checkbox"><input type="checkbox" checked={mappingConfirmed} onChange={event => setMappingConfirmed(event.target.checked)} />
-              Ich bestätige die Zuordnung {check.summary.evaluator_mapping.E01} zu E01 und {check.summary.evaluator_mapping.E02} zu E02.
-            </label>
-            <label className="adjudication-checkbox"><input type="checkbox" checked={frozenEvidenceConfirmed} onChange={event => setFrozenEvidenceConfirmed(event.target.checked)} />
-              Ich bestätige für Baseline {ADJUDICATION_BASELINE_ID}, dass diese beiden Exporte abgeschlossene, eingefrorene unabhängige Bewertungsevidenz sind.
-            </label>
-            <p className="adjudication-attestation-instruction">Diese Forschungsbestätigung wird mit der pseudonymen ID und den Datei-Prüfsummen dokumentiert.</p>
-            <button className="submit-button" disabled={Boolean(recoveryError) || savedSessionsLoading || !mappingConfirmed || !frozenEvidenceConfirmed} onClick={() => void beginNewSession()}>Attestieren und adjudizieren</button>
+            <p className="adjudication-attestation-instruction">Mit dem Start werden diese ID, die geprüfte Zuordnung und die Datei-Prüfsummen für die Forschungsbestätigung dokumentiert.</p>
+            <button className="submit-button" disabled={Boolean(recoveryError) || savedSessionsLoading} onClick={() => void beginNewSession()}>Adjudikation starten</button>
           </section>}
         </details>
         <details className="adjudication-backup-import">
@@ -1006,22 +1000,20 @@ export default function AdjudicationWorkbench() {
   const releaseDone = readinessStageComplete(session, activeCase.case_id)
   const allDone = adjudicationComplete(session)
   const displayStage: Stage = session.finalized_at
-    ? 'confirmation'
+    ? 'pairwise'
     : !refConfirmed
       ? 'reference'
       : activeStage === 'pairwise' && !releaseDone
         ? 'readiness'
-        : activeStage === 'confirmation' && !allDone
-          ? releaseDone ? 'pairwise' : 'readiness'
-          : activeStage
+        : activeStage
   const visibleFeedback = blindedFeedbackForStage(session.input_bundle, activeCase.case_id, displayStage)
   const stagesUnlocked: Record<Stage, boolean> = {
     reference: !session.finalized_at,
     readiness: !session.finalized_at && refConfirmed,
-    pairwise: !session.finalized_at && refConfirmed && releaseDone,
-    confirmation: session.finalized_at !== null || (refConfirmed && allDone),
+    pairwise: Boolean(session.finalized_at) || (refConfirmed && releaseDone),
   }
-  const progress = stageProgress(session, displayStage, activeCase.case_id)
+  const progressStage: AdjudicationStage = session.finalized_at ? 'confirmation' : displayStage
+  const progress = stageProgress(session, progressStage, activeCase.case_id)
   const referenceConfirmedCases = cases.filter(item => referenceStageConfirmed(session, item.case_id)).length
   const completedJudgments = session.records.filter(record => record.status !== 'pending').length
   const globalProgress = {
@@ -1032,7 +1024,7 @@ export default function AdjudicationWorkbench() {
     reflectionTotal: cases.length,
   }
   const progressProps = {
-    stage: displayStage,
+    stage: progressStage,
     progress,
     records: session.records,
     reflectionProgress: selectedReflectionProgress,
@@ -1041,9 +1033,18 @@ export default function AdjudicationWorkbench() {
     finalized: Boolean(session.finalized_at),
   }
   const hasDirtyEditors = dirtyEditors.size > 0
+  const blockerProps = { stage: displayStage, dirty: hasDirtyEditors, referenceConfirmed: refConfirmed, readinessComplete: releaseDone, pairwiseComplete: pairRecords.every(record => record.status !== 'pending') }
   const persistence = saveStatus === 'error' ? 'error' : saveStatus === 'saved' && savedFingerprint === currentSessionFingerprint ? 'saved' : 'saving'
   const statusText = persistence === 'error' ? 'Speicherfehler' : session.finalized_at ? persistence === 'saving' ? 'Finalisiert · lokale Speicherung läuft …' : 'Finalisiert · schreibgeschützt' : hasDirtyEditors ? persistence === 'saved' ? 'Entwurf lokal gespeichert · Entscheidung nicht übernommen' : 'Entwurf wird lokal gespeichert …' : persistence === 'saving' ? 'Speichert …' : 'Lokal gespeichert'
   const nextReflection = nextUnfinishedReflection(session, activeCaseIndex)
+  const draftItems = unsavedDraftItems(session, activeCase.case_id, dirtyEditors)
+  const goToNextUnfinishedReflection = () => {
+    if (!nextReflection || hasDirtyEditors || session.finalized_at) return
+    setActiveCaseIndex(nextReflection.caseIndex)
+    setActiveStage(nextReflection.stage)
+    setError('')
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0 }))
+  }
 
   return <AppShell workflow="Blinded adjudication" context={<><span>Baseline {session.baseline_id} · Revision {session.revision.number}</span><span>{session.attestation.researcher_id} · {statusText}</span></>}>
     {error && <div className="rating-error" role="alert">{error}</div>}
@@ -1058,10 +1059,15 @@ export default function AdjudicationWorkbench() {
     </header>
     {saveError && <div className="pairwise-save-error" role="alert">{saveError}</div>}
     {hasDirtyEditors && <p id="adjudication-unsaved-notice" className="adjudication-unsaved-notice" role="status">Der Entwurf ist keine übernommene Entscheidung. Bitte speichern oder verwerfen Sie Ihre Eingaben vor Navigation oder Bestätigung. Entwürfe werden nicht in Sitzungssicherungen exportiert.</p>}
-    <StageTabs stage={displayStage} onChange={setActiveStage} unlocked={hasDirtyEditors ? { reference: false, readiness: false, pairwise: false, confirmation: false } : stagesUnlocked} dirty={hasDirtyEditors} referenceConfirmed={refConfirmed} readinessComplete={releaseDone} allDone={allDone} />
+    <StageTabs stage={displayStage} onChange={setActiveStage} unlocked={hasDirtyEditors ? { reference: false, readiness: false, pairwise: false } : stagesUnlocked} />
+    <StageBlockers {...blockerProps} position="header" />
     <AdjudicationSummary {...progressProps} />
-    <div className="adjudication-case-picker">
-      <label>Reflexion<select disabled={hasDirtyEditors} value={activeCaseIndex} onChange={event => setActiveCaseIndex(Number(event.target.value))}>
+    {!session.finalized_at && <div className="adjudication-case-picker">
+      <label>Reflexion<select disabled={hasDirtyEditors} value={activeCaseIndex} onChange={event => {
+        const index = Number(event.target.value)
+        setActiveCaseIndex(index)
+        setActiveStage(stageForSelectedReflection(session, cases[index].case_id, activeStage))
+      }}>
         {cases.map((item, index) => <option key={item.case_id} value={index}>Reflexion {index + 1}</option>)}
       </select></label>
       <div className="adjudication-case-navigation">
@@ -1071,19 +1077,22 @@ export default function AdjudicationWorkbench() {
           type="button"
           disabled={hasDirtyEditors || !nextReflection || Boolean(session.finalized_at)}
           aria-describedby={hasDirtyEditors ? 'adjudication-unsaved-notice' : !nextReflection ? 'adjudication-next-complete' : undefined}
-          onClick={() => {
-            if (!nextReflection || hasDirtyEditors) return
-            setActiveCaseIndex(nextReflection.caseIndex)
-            setActiveStage(nextReflection.stage)
-            setError('')
-          }}
+          onClick={goToNextUnfinishedReflection}
         ><ArrowRight size={16} aria-hidden="true" />Nächste offene Reflexion</button>
       </div>
-    </div>
-    {!nextReflection && <p id="adjudication-next-complete" className="adjudication-navigation-complete" role="status">Alle Reflexionen sind abgeschlossen. Wechseln Sie zur gemeinsamen Endbestätigung.</p>}
+    </div>}
+    {!nextReflection && !session.finalized_at && <div id="adjudication-next-complete" className="adjudication-navigation-complete" role="status">
+      Alle Reflexionen sind abgeschlossen. Die gemeinsame Endbestätigung befindet sich am Ende von Schritt 3.
+      <button className="icon-button" type="button" disabled={hasDirtyEditors} onClick={() => {
+        if (hasDirtyEditors || !allDone) return
+        setActiveStage('pairwise')
+        window.requestAnimationFrame(() => document.getElementById('adjudication-final-review')?.scrollIntoView())
+      }}>Zur Endbestätigung</button>
+    </div>}
 
     {displayStage === 'reference' && <main className="adjudication-stage-content">
       <h1>1 · Reflexionsbewertung</h1>
+      <AdjudicationTaskProgress stage="reference" records={session.records} caseId={activeCase.case_id} position="start" dirty={hasDirtyEditors} />
       <StageGuidance steps={[
         { icon: <BookOpenCheck size={18} />, text: 'Vergleichen Sie die unabhängigen Referenzwerte anhand der eingefrorenen Rubrik.' },
         { icon: <MessageSquare size={18} />, text: 'Dokumentieren Sie bei Abweichungen einen Konsens oder markieren Sie das Urteil als ungelöst.' },
@@ -1150,23 +1159,38 @@ export default function AdjudicationWorkbench() {
               onDirty={updateDirty}
               onDraft={updateDraft}
               onSelectionChange={(unitId, selected) => setPendingConsensusValues(current => ({ ...current, [unitId]: selected }))}
+              outcomeDirty={dirtyEditors.has(`${record.unit_id}:outcome`)}
               ambiguityDirty={dirtyEditors.has(`${record.unit_id}:ambiguity`)}
               persistence={persistence}
             />
           </details>
         })}
       </div>
-      {caseReferenceDone && <section className="adjudication-confirm-panel">
+      <UnsavedDraftNotice items={draftItems} />
+      <section className="adjudication-confirm-panel">
         <h2>Gemeinsame Bestätigung der Referenzbewertung</h2>
         <p>Feedback für diesen Fall wird erst freigegeben, wenn E01 und E02 denselben vollständigen Referenzstand bestätigt haben.</p>
+        {!caseReferenceDone && <p className="adjudication-readiness-blocker" role="status">Bestätigung noch nicht möglich: {referenceRecords.filter(record => record.status === 'pending').length} offene Referenzurteile. Speichern Sie für jedes offene Urteil einen Konsens oder dokumentieren Sie es als ungelöst.</p>}
+        {caseReferenceDone && <>
         {roles.map(role => <button className={session.reference_confirmations[activeCase.case_id]?.[role]?.decision_version === session.reference_revisions[activeCase.case_id] ? 'icon-button confirmed' : 'submit-button'} key={role} onClick={() => confirmReference(role)} disabled={Boolean(session.finalized_at) || hasDirtyEditors}>
           {session.reference_confirmations[activeCase.case_id]?.[role]?.decision_version === session.reference_revisions[activeCase.case_id] ? <Check size={16} /> : null}{role} bestätigt Reflexion {activeCaseIndex + 1}
         </button>)}
-      </section>}
+        <ReferenceContinuation
+          confirmed={refConfirmed}
+          disabled={hasDirtyEditors || Boolean(session.finalized_at)}
+          hasNextReflection={activeCaseIndex + 1 < cases.length}
+          onNextReflection={() => { setActiveCaseIndex(activeCaseIndex + 1); setActiveStage('reference'); setError(''); window.scrollTo({ top: 0 }) }}
+          onReadiness={() => { setActiveStage('readiness'); setError(''); window.scrollTo({ top: 0 }) }}
+        />
+        </>}
+      </section>
+      <AdjudicationTaskProgress stage="reference" records={session.records} caseId={activeCase.case_id} position="end" dirty={hasDirtyEditors} />
+      <StageBlockers {...blockerProps} position="end" />
     </main>}
 
     {displayStage === 'readiness' && <main className="adjudication-stage-content">
       <h1>2 · Freigabebereitschaft</h1>
+      <AdjudicationTaskProgress stage="readiness" records={session.records} caseId={activeCase.case_id} position="start" dirty={hasDirtyEditors} />
       <StageGuidance
         steps={[
           { icon: <BookOpenCheck size={18} />, text: 'Vergleichen Sie die unabhängigen Urteile zu jedem verblindeten Feedback.' },
@@ -1183,14 +1207,19 @@ export default function AdjudicationWorkbench() {
         const record = readinessRecords.find(item => item.candidate_id === candidateId)!
         return <section className="adjudication-candidate" key={label}>
           {candidate && <FeedbackCard feedback={candidate.feedback} label={label} />}
-          <DecisionEditor key={record.unit_id} record={record} options={readinessOptions} draft={drafts?.entries[record.unit_id]} onSave={(status, value, rationale, reason) => updateDecision(record, status, value, rationale, reason)} onAmbiguity={ambiguity => updateAmbiguity(record, ambiguity)} onDirty={updateDirty} onDraft={updateDraft} ambiguityDirty={dirtyEditors.has(`${record.unit_id}:ambiguity`)} persistence={persistence} />
+          <DecisionEditor key={record.unit_id} record={record} options={readinessOptions} originalComments={readinessCommentsBySource.get(record.case_id)?.get(candidateId)} draft={drafts?.entries[record.unit_id]} onSave={(status, value, rationale, reason) => updateDecision(record, status, value, rationale, reason)} onAmbiguity={ambiguity => updateAmbiguity(record, ambiguity)} onDirty={updateDirty} onDraft={updateDraft} outcomeDirty={dirtyEditors.has(`${record.unit_id}:outcome`)} ambiguityDirty={dirtyEditors.has(`${record.unit_id}:ambiguity`)} persistence={persistence} />
         </section>
       })}
-      {releaseDone && <p className="adjudication-stage-ready" role="status"><Check size={16} />Alle Freigabeurteile sind dokumentiert. Paarvergleiche sind freigegeben.</p>}
+      <UnsavedDraftNotice items={draftItems} />
+      <ReadinessGate pendingLabels={pendingReadinessLabels(session, activeCase.case_id)} dirty={hasDirtyEditors} />
+      <AdjudicationTaskProgress stage="readiness" records={session.records} caseId={activeCase.case_id} position="end" dirty={hasDirtyEditors} />
+      <StageBlockers {...blockerProps} position="end" />
     </main>}
 
     {displayStage === 'pairwise' && <main className="adjudication-stage-content">
+      {!session.finalized_at && <>
       <h1>3 · Paarpräferenz</h1>
+      <AdjudicationTaskProgress stage="pairwise" records={session.records} caseId={activeCase.case_id} position="start" dirty={hasDirtyEditors} />
       <StageGuidance
         steps={[
           { icon: <BookOpenCheck size={18} />, text: 'Vergleichen Sie die unabhängigen Präferenzen für jedes Feedbackpaar.' },
@@ -1215,13 +1244,26 @@ export default function AdjudicationWorkbench() {
             {visibleFeedback?.filter(item => item.label === firstLabel).map(item => <FeedbackCard key={item.label} feedback={item.feedback} label={firstLabel} />)}
             {visibleFeedback?.filter(item => item.label === secondLabel).map(item => <FeedbackCard key={item.label} feedback={item.feedback} label={secondLabel} />)}
           </div>
-          <DecisionEditor key={record.unit_id} record={record} options={options} draft={drafts?.entries[record.unit_id]} onSave={(status, value, rationale, reason) => updateDecision(record, status, value, rationale, reason)} onAmbiguity={ambiguity => updateAmbiguity(record, ambiguity)} onDirty={updateDirty} onDraft={updateDraft} ambiguityDirty={dirtyEditors.has(`${record.unit_id}:ambiguity`)} persistence={persistence} />
+          <DecisionEditor key={record.unit_id} record={record} options={options} draft={drafts?.entries[record.unit_id]} onSave={(status, value, rationale, reason) => updateDecision(record, status, value, rationale, reason)} onAmbiguity={ambiguity => updateAmbiguity(record, ambiguity)} onDirty={updateDirty} onDraft={updateDraft} outcomeDirty={dirtyEditors.has(`${record.unit_id}:outcome`)} ambiguityDirty={dirtyEditors.has(`${record.unit_id}:ambiguity`)} persistence={persistence} />
         </section>
       })}
-    </main>}
-
-    {displayStage === 'confirmation' && <main className="adjudication-stage-content">
-      <h1>4 · Gemeinsame Bestätigung und Export</h1>
+      <UnsavedDraftNotice items={draftItems} />
+      <AdjudicationTaskProgress stage="pairwise" records={session.records} caseId={activeCase.case_id} position="end" dirty={hasDirtyEditors} />
+      <StageBlockers {...blockerProps} position="end" />
+      <PairwiseContinuation
+        reflectionComplete={selectedReflectionProgress.complete}
+        dirty={hasDirtyEditors}
+        finalizationReady={allDone}
+        pendingJudgments={globalProgress.pending}
+        unconfirmedReflections={globalProgress.reflectionTotal - globalProgress.confirmedReflections}
+        nextReflectionNumber={nextReflection ? nextReflection.caseIndex + 1 : null}
+        onNextReflection={goToNextUnfinishedReflection}
+      />
+      </>}
+      {allDone && !hasDirtyEditors && <section id="adjudication-final-review" aria-labelledby="adjudication-final-review-title">
+      {session.finalized_at
+        ? <h1 id="adjudication-final-review-title">Gemeinsame Endbestätigung und Export</h1>
+        : <h2 id="adjudication-final-review-title">Gemeinsame Endbestätigung und Export</h2>}
       <p>Bestätigen Sie gemeinsam dieselbe Entscheidungsrevision. Ungelöste Urteile bleiben ausdrücklich ausgewiesen und sind exportierbar, sofern sie begründet sind.</p>
       <section className="adjudication-confirm-panel">
         <h2>Vollständigkeitsprüfung</h2>
@@ -1246,7 +1288,7 @@ export default function AdjudicationWorkbench() {
             {record.rationale && <p>{record.rationale}</p>}
           </li>)}</ol>
         </details>)}
-        {session.finalized_at ? <p className="adjudication-finalized" role="status">Finalisiert am {new Date(session.finalized_at).toLocaleString()} · Revision {session.revision.number}</p> : roles.map(role => <button className={session.final_confirmations[role]?.decision_version === session.decision_revision ? 'icon-button confirmed' : 'submit-button'} key={role} disabled={!allDone} onClick={() => confirmFinal(role)}>
+        {session.finalized_at ? <p className="adjudication-finalized" role="status">Finalisiert am {new Date(session.finalized_at).toLocaleString()} · Revision {session.revision.number}</p> : roles.map(role => <button className={session.final_confirmations[role]?.decision_version === session.decision_revision ? 'icon-button confirmed' : 'submit-button'} key={role} disabled={!allDone || hasDirtyEditors} onClick={() => confirmFinal(role)}>
           {session.final_confirmations[role]?.decision_version === session.decision_revision ? <Check size={16} /> : null}{role} bestätigt Ergebnisse und Begründungen (Revision {session.decision_revision})
         </button>)}
       </section>
@@ -1271,6 +1313,7 @@ export default function AdjudicationWorkbench() {
         </>}
         <label>Grund der Korrektur<textarea rows={3} value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} /></label>
         <button className="icon-button" disabled={!correctionReason.trim() || (session.schema_version === '1.2.0' && previousExportJson === undefined)} onClick={() => void startCorrection()}>Verknüpfte Korrekturversion beginnen</button>
+      </section>}
       </section>}
     </main>}
 

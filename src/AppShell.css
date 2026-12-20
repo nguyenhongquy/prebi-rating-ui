@@ -1,3 +1,4 @@
+.rating-shell { --rating-ink: var(--ph-black); --rating-muted: #4c5951; --rating-line: #c4cec5; --rating-paper: var(--ph-white); --rating-green: var(--ph-green); min-height: 100vh; color: var(--rating-ink); background: var(--ph-offwhite); }
 .app-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 28px; background: var(--ph-white); border-bottom: 1px solid var(--rating-line); }
 .app-identity { display: flex; align-items: center; gap: 24px; min-width: 0; }
 .institution-logo { display: block; width: 230px; height: 90px; object-fit: contain; flex-shrink: 0; }
@@ -10,6 +11,14 @@
 .workflow-navigation a { color: var(--ph-moss); padding: 6px 0; text-underline-offset: 4px; }
 .workflow-navigation a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 2px; }
 .workflow-navigation a:focus-visible { outline: 3px solid var(--ph-purple); outline-offset: 3px; }
+.icon-button { min-height: 32px; padding: 0 9px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #38473e; background: white; border: 1px solid #cbd2cc; border-radius: 4px; font-size: 10px; font-weight: 700; }
+.icon-button:hover:not(:disabled) { border-color: var(--rating-green); color: var(--rating-green); }
+.icon-button:disabled { cursor: not-allowed; opacity: .45; }
+.submit-button { min-height: 34px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; color: white; background: #176b4a; border: 1px solid #115a3d; border-radius: 4px; font-size: 10px; font-weight: 800; }
+.submit-button:hover { background: #115a3d; }
+.rating-shell .icon-button { min-height: 44px; font-size: 13px; }
+.rating-shell .submit-button { min-height: 44px; background: var(--ph-green); border-color: var(--ph-green); font-size: 14px; }
+.rating-shell .submit-button:hover { background: var(--ph-moss); }
 .evaluation-start { min-height: calc(100svh - 131px); padding: 56px 24px; background: linear-gradient(180deg, var(--ph-white) 0%, var(--ph-offwhite) 100%); }
 .start-content { width: min(100%, 540px); margin: 0 auto; }
 .start-content h1 { margin: 0; color: var(--ph-moss); font-size: 32px; line-height: 1.2; }
