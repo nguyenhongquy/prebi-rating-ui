@@ -11,8 +11,8 @@ export function AppShell({ workflow, context, children, onNavigate, workspaceSec
   context?: ReactNode
   children: ReactNode
   onNavigate?: (href: string) => boolean
-  workspaceSection?: 'analysis' | 'export'
-  onWorkspaceSectionChange?: (section: 'analysis' | 'export') => void
+  workspaceSection?: 'analysis' | 'feedback' | 'export'
+  onWorkspaceSectionChange?: (section: 'analysis' | 'feedback' | 'export') => void
 }) {
   const lecturer = workflow === 'Lecturer generation' || workflow === 'Lecturer API'
   const lecturerApi = workflow === 'Lecturer API'

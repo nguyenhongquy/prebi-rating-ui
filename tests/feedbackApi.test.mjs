@@ -124,6 +124,40 @@ test('malformed success, mismatched condition/header and uncertain transport fai
   assert.equal(calls, 4)
 })
 
+test('IAP authentication denial is explicit, pauses generation, and never retries or exposes login HTML', async () => {
+  const session = createConfirmedSession()
+  for (const [status, category] of [[401, 'session_expired'], [403, 'access_denied']]) {
+    let calls = 0
+    await assert.rejects(api.generateFeedback('G1', session.analytics.reviewed, referenceFor(session), {
+      fetcher: async () => {
+        calls++
+        return new Response('<html>PRIVATE IAP LOGIN PAGE</html>', {
+          status,
+          headers: { 'Content-Type': 'text/html' },
+        })
+      },
+    }), error => error.category === category
+      && error.disposition === 'pause'
+      && !error.message.includes('PRIVATE'))
+    assert.equal(calls, 1)
+  }
+})
+
+test('an unexpected successful HTML login response is never accepted as feedback', async () => {
+  const session = createConfirmedSession()
+  let calls = 0
+  await assert.rejects(api.generateFeedback('G1', session.analytics.reviewed, referenceFor(session), {
+    fetcher: async () => {
+      calls++
+      return new Response('<html>LOGIN</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })
+    },
+  }), error => error.category === 'malformed_success' && error.disposition === 'pause')
+  assert.equal(calls, 1)
+})
+
 test('240-second timeout includes response body transfer and becomes interrupted without automatic retry', async () => {
   const session = createConfirmedSession()
   let calls = 0

@@ -40,7 +40,7 @@ type DraftDestination =
   | { kind: 'view'; view: AnalyticsReviewView }
   | { kind: 'review-step'; step: 'review' | 'completion' }
   | { kind: 'route'; href: string }
-  | { kind: 'workspace-section'; section: 'analysis' | 'export' }
+  | { kind: 'workspace-section'; section: 'analysis' | 'feedback' | 'export' }
   | { kind: 'finalize'; decision: AnalyticsReviewDecision }
   | { kind: 'import' | 'restore' | 'export' | 'emergency-export' }
 
@@ -64,6 +64,8 @@ type SessionSummary = Pick<ResearchSession, 'session_id' | 'reflection_id' | 're
 type AnalyticsStatusFilter = 'all' | 'needs-analysis' | 'review' | 'completed' | 'attention'
 type FeedbackStatusFilter = 'all' | 'needs-feedback' | 'pair-progress' | 'pair-ready' | 'attention'
 type GenerationTask = 'analytics' | 'feedback'
+
+const lecturerPilotBuild = import.meta.env.MODE === 'lecturer-pilot'
 
 const stateLabels: Record<PersistenceState, string> = {
   unsaved: 'Änderungen noch nicht gespeichert',
@@ -96,8 +98,9 @@ const reviewScaleQuestions = analyticsReviewQuestionnaire.items.slice(0, 2) as A
 const reviewCommentQuestion = analyticsReviewQuestionnaire.items[2]
 
 export default function G11Workbench() {
-  const [workspaceSection, setWorkspaceSection] = useState<'analysis' | 'export'>(
-    () => new URLSearchParams(window.location.search).get('view') === 'export' ? 'export' : 'analysis',
+  const initialView = new URLSearchParams(window.location.search).get('view')
+  const [workspaceSection, setWorkspaceSection] = useState<'analysis' | 'feedback' | 'export'>(
+    () => initialView === 'export' || initialView === 'feedback' ? initialView : 'analysis',
   )
   const statuses = useRef(new Map<string, PersistenceState>())
   const [persistenceBySession, setPersistenceBySession] = useState<Record<string, PersistenceState>>({})
@@ -124,7 +127,9 @@ export default function G11Workbench() {
   const [feedbackBatchEligibility, setFeedbackBatchEligibility] = useState<Record<string, FeedbackEligibility>>({})
   const [analyticsStatusFilter, setAnalyticsStatusFilter] = useState<AnalyticsStatusFilter>('all')
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<FeedbackStatusFilter>('all')
-  const [generationTask, setGenerationTask] = useState<GenerationTask>('analytics')
+  const [generationTask, setGenerationTask] = useState<GenerationTask>(
+    () => initialView === 'feedback' ? 'feedback' : 'analytics',
+  )
   const [reviewWorkbenchOpen, setReviewWorkbenchOpen] = useState(false)
   const reviewFlush = useRef<(action: () => Promise<void>) => Promise<void>>(async action => action())
   const reviewedSessionId = useRef<string | null>(null)
@@ -521,8 +526,21 @@ export default function G11Workbench() {
       return
     }
     if (destination.kind === 'workspace-section') {
-      if (destination.section === 'analysis') {
-        setWorkspaceSection('analysis')
+      if (destination.section === 'analysis' || destination.section === 'feedback') {
+        if (lecturerPilotBuild) {
+          const task = destination.section === 'feedback' ? 'feedback' : 'analytics'
+          if (!await selectGenerationTask(task)) return
+          await reviewFlush.current(async () => {
+            await autosaver.current.flush()
+            if (workspace.current.workspacePersistenceState(sessions.map(item => item.session_id)) !== 'saved') {
+              throw new Error('Der Arbeitsstand ist noch nicht gespeichert. Beheben Sie den Speicherstatus, bevor Sie fortfahren.')
+            }
+            setWorkspaceSection(destination.section)
+          })
+          setLecturerViewInUrl(destination.section)
+        } else {
+          setWorkspaceSection('analysis')
+        }
         return
       }
       await reviewFlush.current(async () => {
@@ -532,6 +550,7 @@ export default function G11Workbench() {
         }
         setWorkspaceSection(destination.section)
       })
+      if (lecturerPilotBuild) setLecturerViewInUrl('export')
       return
     }
     if (destination.kind === 'route' || destination.kind === 'import' || destination.kind === 'restore') {
@@ -559,6 +578,10 @@ export default function G11Workbench() {
 
   function handleAppNavigation(href: string) {
     if (pendingFinalization) return false
+    if (lecturerPilotBuild) {
+      requestDestination({ kind: 'route', href })
+      return false
+    }
     if (reviewWorkbenchOpen) {
       requestDestination({ kind: 'route', href })
       return false
@@ -849,12 +872,33 @@ export default function G11Workbench() {
   }
 
   async function selectGenerationTask(task: GenerationTask) {
-    if (generationPreparing || workspace.current.generationActive) return
+    if (generationPreparing || workspace.current.generationActive) {
+      if (lecturerPilotBuild) {
+        setError('Die Aufgabenwahl ist gesperrt, bis die aktive Warteschlange abgeschlossen oder ausdrücklich fortgesetzt wurde.')
+      }
+      return false
+    }
     try {
-      await reviewFlush.current(async () => { setGenerationTask(task) })
+      await reviewFlush.current(async () => {
+        setGenerationTask(task)
+        if (lecturerPilotBuild) {
+          const section = task === 'feedback' ? 'feedback' : 'analysis'
+          setWorkspaceSection(section)
+          setLecturerViewInUrl(section)
+        }
+      })
+      return true
     } catch (caught) {
       setError(message(caught))
+      return false
     }
+  }
+
+  function setLecturerViewInUrl(view: 'analysis' | 'feedback' | 'export') {
+    const url = new URL(window.location.href)
+    url.searchParams.set('workflow', 'g1.1')
+    url.searchParams.set('view', view)
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }
 
   function beginGenerationAction(): symbol | null {
@@ -1320,7 +1364,7 @@ export default function G11Workbench() {
     }}>
     <main className="g11-workspace">
       <header className="g11-page-heading">
-        <h1>{workspaceSection === 'export' ? 'Export' : 'Reflexionsanalyse'}</h1>
+        <h1>{workspaceSection === 'export' ? 'Export' : workspaceSection === 'feedback' ? 'Rückmeldungen' : 'Reflexionsanalyse'}</h1>
         <p>Der Arbeitsbereich wird lokal in diesem Browser gespeichert. Lokale Daten sind keine externe Sicherung und können durch Browserdatenlöschung oder Geräteausfall verloren gehen.</p>
       </header>
       {!writable && <section className="g11-warning" role="status">
@@ -1377,7 +1421,7 @@ export default function G11Workbench() {
           onEmergencyExport={() => requestDestination({ kind: 'emergency-export' })} onSaveConfiguration={saveLetterConfiguration}
           getDisclosureEpoch={() => disclosureEpoch.current} />
         </div>
-        <div hidden={workspaceSection !== 'analysis'}>
+        <div hidden={workspaceSection !== 'analysis' && workspaceSection !== 'feedback'}>
         <nav className="g11-generation-task-switch" aria-label="Generierungsaufgabe auswählen">
           <div role="group" aria-label="Generierungsaufgabe">
             <button

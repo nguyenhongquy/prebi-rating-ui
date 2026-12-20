@@ -134,6 +134,13 @@ export async function generateFeedback(
       )
     }
 
+    if (response.status === 401) {
+      throw new FeedbackApiError('session_expired', 'pause', 'Die Anmeldung ist abgelaufen oder nicht aktiv. Lokal gespeicherte Arbeitsstände bleiben unverändert. Melden Sie sich erneut an und starten Sie die Anfrage nur ausdrücklich erneut.')
+    }
+    if (response.status === 403) {
+      throw new FeedbackApiError('access_denied', 'pause', 'Der Zugriff auf den Feedbackdienst ist nicht freigegeben. Lokal gespeicherte Arbeitsstände bleiben unverändert; die Anfrage wurde nicht wiederholt.')
+    }
+
     let responseText: string
     try {
       responseText = await response.text()

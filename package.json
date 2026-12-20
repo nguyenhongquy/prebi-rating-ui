@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:lecturer-pilot": "tsc --noEmit && vite build --config vite.lecturer.config.ts --mode lecturer-pilot && npm run test:lecturer-build",
     "test": "node tests/run.mjs",
+    "test:lecturer-build": "node --test tests/lecturerBuild.test.mjs",
+    "test:lecturer-pilot": "npm run build:lecturer-pilot && node --test tests/lecturerPilot.browser.test.mjs",
     "test:cr01": "node tests/run.mjs --cr01",
     "test:wp3": "node tests/run.mjs --wp3",
     "test:wp6": "node tests/run.mjs --wp6",

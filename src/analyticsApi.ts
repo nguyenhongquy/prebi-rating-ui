@@ -146,6 +146,13 @@ export async function generateAnalytics(
       )
     }
 
+    if (response.status === 401) {
+      throw new AnalyticsApiError('session_expired', 'pause', 'Die Anmeldung ist abgelaufen oder nicht aktiv. Lokal gespeicherte Arbeitsstände bleiben unverändert. Melden Sie sich erneut an und starten Sie die Anfrage nur ausdrücklich erneut.')
+    }
+    if (response.status === 403) {
+      throw new AnalyticsApiError('access_denied', 'pause', 'Der Zugriff auf den Analysedienst ist nicht freigegeben. Lokal gespeicherte Arbeitsstände bleiben unverändert; die Anfrage wurde nicht wiederholt.')
+    }
+
     let responseText: string
     try {
       responseText = await response.text()

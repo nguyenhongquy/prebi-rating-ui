@@ -22,7 +22,7 @@ try {
   renameSync(join(temporaryDirectory, 'reviewContract.js'), reviewModulePath)
   const pairwiseCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/pairwiseEvaluationSession.ts', 'src/pairwiseEvaluationValidation.ts', 'src/lecturerSession.ts', 'src/lecturerService.ts', 'src/lecturerPersistence.ts', 'src/g11Workspace.ts', 'src/researchContracts.ts', 'src/preparationDraft.ts', 'src/preparationReview.ts', 'src/preparationPersistence.ts', 'src/preparationFinalization.ts', 'src/analyticsCorrectionDomain.ts', 'src/analyticsSessionCorrection.ts', 'src/analyticsReviewDraft.ts', 'src/analyticsReviewCompletion.ts', 'src/analyticsReviewPresentation.ts', 'src/analyticsApi.ts', 'src/analyticsGeneration.ts', 'src/feedbackContracts.ts', 'src/studentFeedbackProjection.ts', 'src/studentLetterPresentation.ts', 'src/studentPdfBatchSnapshot.ts', 'src/studentPdfBatchExport.ts', 'src/studentPdfZip.ts', 'src/feedbackReviewDisclosure.ts', 'src/feedbackReviewWorkflow.ts', 'src/feedbackApi.ts', 'src/feedbackGeneration.ts', 'src/feedbackGenerationPresentation.ts', 'src/generationLifecycle.ts', '--target', 'ES2022', '--module', 'CommonJS', '--moduleResolution', 'Node', '--resolveJsonModule', '--ignoreDeprecations', '6.0', '--esModuleInterop', '--strict', '--skipLibCheck', '--lib', 'ES2024,DOM', '--types', 'node', '--rootDir', 'src', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (pairwiseCompilation.status !== 0) throw new Error('Could not compile pairwise evaluation modules for tests.')
-  const authorizationCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/workspaceAuthorizations.ts', '--target', 'ES2022', '--module', 'CommonJS', '--strict', '--skipLibCheck', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
+  const authorizationCompilation = spawnSync(process.execPath, [compiler, '--ignoreConfig', 'src/workspaceAuthorizations.ts', 'src/lecturerRoutes.ts', '--target', 'ES2022', '--module', 'CommonJS', '--strict', '--skipLibCheck', '--outDir', temporaryDirectory], { cwd: projectRoot, stdio: 'inherit' })
   if (authorizationCompilation.status !== 0) throw new Error('Could not compile workspace authorizations for tests.')
   const testFiles = process.argv.includes('--m9-wp8')
     ? ['tests/m9-wp8.browser.test.mjs']
@@ -50,7 +50,7 @@ try {
     ? ['tests/wp3.test.mjs']
     : process.argv.includes('--wp6')
     ? ['tests/wp6.test.mjs']
-    : ['tests/ratingValidation.test.mjs', 'tests/reviewContract.test.mjs', 'tests/expertSession.test.mjs', 'tests/reviewSession.test.mjs', 'tests/pairwiseEvaluation.test.mjs', 'tests/lecturerSession.test.mjs', 'tests/lecturerPersistence.test.mjs', 'tests/lecturerApi.test.mjs', 'tests/g1Api.test.mjs', 'tests/researchContracts.test.mjs', 'tests/g11Workspace.test.mjs', 'tests/preparation.test.mjs', 'tests/pdfPreparation.test.mjs', 'tests/analyticsCorrectionDomain.test.mjs', 'tests/analyticsReviewDraft.test.mjs', 'tests/analyticsReviewPresentation.test.mjs', 'tests/wp3_parity.test.mjs', 'tests/analyticsApi.test.mjs', 'tests/analyticsGeneration.test.mjs', 'tests/feedbackContracts.test.mjs', 'tests/studentFeedbackProjection.test.mjs', 'tests/feedbackApi.test.mjs', 'tests/feedbackGeneration.test.mjs', 'tests/feedbackGenerationPresentation.test.mjs', 'tests/viteProxy.test.mjs', 'tests/wp3.test.mjs', 'tests/wp4.test.mjs', 'tests/wp6.test.mjs']
+    : ['tests/ratingValidation.test.mjs', 'tests/reviewContract.test.mjs', 'tests/expertSession.test.mjs', 'tests/reviewSession.test.mjs', 'tests/pairwiseEvaluation.test.mjs', 'tests/lecturerSession.test.mjs', 'tests/lecturerPersistence.test.mjs', 'tests/lecturerApi.test.mjs', 'tests/lecturerRoutes.test.mjs', 'tests/g1Api.test.mjs', 'tests/researchContracts.test.mjs', 'tests/g11Workspace.test.mjs', 'tests/preparation.test.mjs', 'tests/pdfPreparation.test.mjs', 'tests/analyticsCorrectionDomain.test.mjs', 'tests/analyticsReviewDraft.test.mjs', 'tests/analyticsReviewPresentation.test.mjs', 'tests/wp3_parity.test.mjs', 'tests/analyticsApi.test.mjs', 'tests/analyticsGeneration.test.mjs', 'tests/feedbackContracts.test.mjs', 'tests/studentFeedbackProjection.test.mjs', 'tests/feedbackApi.test.mjs', 'tests/feedbackGeneration.test.mjs', 'tests/feedbackGenerationPresentation.test.mjs', 'tests/viteProxy.test.mjs', 'tests/wp3.test.mjs', 'tests/wp4.test.mjs', 'tests/wp6.test.mjs']
   const result = spawnSync(process.execPath, ['--test', ...testFiles], {
     cwd: projectRoot,
     stdio: 'inherit',
@@ -64,6 +64,7 @@ try {
       PREBI_LECTURER_SESSION_MODULE: join(temporaryDirectory, 'lecturerSession.js'),
       PREBI_LECTURER_SERVICE_MODULE: join(temporaryDirectory, 'lecturerService.js'),
       PREBI_LECTURER_PERSISTENCE_MODULE: join(temporaryDirectory, 'lecturerPersistence.js'),
+      PREBI_LECTURER_ROUTES_MODULE: join(temporaryDirectory, 'lecturerRoutes.js'),
       PREBI_G11_WORKSPACE_MODULE: join(temporaryDirectory, 'g11Workspace.js'),
       PREBI_RESEARCH_CONTRACTS_MODULE: join(temporaryDirectory, 'researchContracts.js'),
       PREBI_PREPARATION_DRAFT_MODULE: join(temporaryDirectory, 'preparationDraft.js'),

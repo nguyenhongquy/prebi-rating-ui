@@ -166,6 +166,45 @@ test('missing or malformed backend attestation and malformed responses pause saf
   )
 })
 
+test('IAP authentication denial is explicit, pauses generation, and never retries or exposes login HTML', async () => {
+  for (const [status, category] of [[401, 'session_expired'], [403, 'access_denied']]) {
+    let calls = 0
+    await assert.rejects(
+      generateAnalytics('r-1', 'synthetic text', {
+        fetcher: async () => {
+          calls++
+          return new Response('<html>PRIVATE IAP LOGIN PAGE</html>', {
+            status,
+            headers: { 'Content-Type': 'text/html' },
+          })
+        },
+      }),
+      error => error instanceof AnalyticsApiError
+        && error.category === category
+        && error.disposition === 'pause'
+        && !error.message.includes('PRIVATE'),
+    )
+    assert.equal(calls, 1)
+  }
+})
+
+test('an unexpected successful HTML login response is never accepted as analytics', async () => {
+  let calls = 0
+  await assert.rejects(
+    generateAnalytics('r-1', 'synthetic text', {
+      fetcher: async () => {
+        calls++
+        return new Response('<html>LOGIN</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        })
+      },
+    }),
+    error => error.category === 'malformed_success' && error.disposition === 'pause',
+  )
+  assert.equal(calls, 1)
+})
+
 test('frontend timeout covers response-body consumption and records uncertain outcome', async () => {
   const fetcher = async (_url, init) => ({
     ok: true,

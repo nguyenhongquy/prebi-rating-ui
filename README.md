@@ -139,6 +139,21 @@ Run `npm test` for domain/persistence tests and existing research regressions,
 the existing isolated Playwright installation under `docs/user-guide`.
 Real API integration and real-data readiness remain separately gated.
 
+## Lecturer-only production artifact (M11 LP-WP1)
+
+The standalone lecturer pilot entry opens at `lecturer.html` in preparation.
+Build it independently with `npm run build:lecturer-pilot`; the output is
+`dist-lecturer-pilot/` and includes a nonsecret frontend build manifest. The
+build contains the existing preparation and G1.1 workbenches only. The standard
+`npm run build` remains the expert/GitHub Pages build.
+
+Run `npm run test:lecturer-pilot` for the lecturer artifact build, bundle
+isolation checks and a browser navigation smoke test. Production hosting must
+provide the approved same-origin API routes; the Vite development proxy is not
+included in either production artifact. This work does not configure hosting,
+IAP, backend packaging or deployment. See the
+[WP1 implementation and evidence record](docs/M11_LP_WP1.md).
+
 ## Local lecturer API integration (developers)
 
 Open `http://127.0.0.1:5174/?workflow=lecturer&source=api` after `npm run dev`.
