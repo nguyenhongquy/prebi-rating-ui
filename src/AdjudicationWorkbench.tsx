@@ -41,7 +41,7 @@ import {
   type RubricAmbiguityCategory,
   type SourceExport,
 } from './adjudication'
-import { adjudicationEditorId, nextUnfinishedReflection, pendingReadinessLabels, reflectionProgress, unsavedDraftItems } from './adjudicationNavigation'
+import { adjudicationEditorId, nextUnfinishedReflection, pendingReadinessLabels, reflectionProgress, stageForSelectedReflection, unsavedDraftItems } from './adjudicationNavigation'
 import { canonicalEvaluationJson, validateEvaluationBundle } from './pairwiseEvaluationValidation'
 import type { CandidateLabel, GeneratedFeedback, PairKey, PairwiseInputBundle } from './pairwiseEvaluationTypes'
 import './SourceComparison.css'
@@ -1063,7 +1063,11 @@ export default function AdjudicationWorkbench() {
     <StageBlockers {...blockerProps} position="header" />
     <AdjudicationSummary {...progressProps} />
     {!session.finalized_at && <div className="adjudication-case-picker">
-      <label>Reflexion<select disabled={hasDirtyEditors} value={activeCaseIndex} onChange={event => setActiveCaseIndex(Number(event.target.value))}>
+      <label>Reflexion<select disabled={hasDirtyEditors} value={activeCaseIndex} onChange={event => {
+        const index = Number(event.target.value)
+        setActiveCaseIndex(index)
+        setActiveStage(stageForSelectedReflection(session, cases[index].case_id, activeStage))
+      }}>
         {cases.map((item, index) => <option key={item.case_id} value={index}>Reflexion {index + 1}</option>)}
       </select></label>
       <div className="adjudication-case-navigation">

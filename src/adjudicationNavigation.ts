@@ -27,6 +27,14 @@ export type ReflectionTarget = { caseIndex: number; caseId: string; stage: Exclu
 
 export type UnsavedDraftItem = { id: string; label: string; outcome: boolean; ambiguity: boolean }
 
+export function stageForSelectedReflection(
+  session: AdjudicationSession,
+  caseId: string,
+  currentStage: ReflectionTarget['stage'],
+): ReflectionTarget['stage'] {
+  return referenceStageConfirmed(session, caseId) ? currentStage : 'reference'
+}
+
 export function adjudicationEditorId(unitId: string): string {
   return `adjudication-decision-${encodeURIComponent(unitId)}`
 }

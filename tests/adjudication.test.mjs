@@ -72,7 +72,7 @@ const {
   validateAdjudicationInputs,
   validateAdjudicationSession,
 } = require(process.env.PREBI_ADJUDICATION_MODULE)
-const { adjudicationEditorId, nextUnfinishedReflection, pendingReadinessLabels, reflectionProgress, unsavedDraftItems } = require(join(dirname(process.env.PREBI_ADJUDICATION_MODULE), 'adjudicationNavigation.js'))
+const { adjudicationEditorId, nextUnfinishedReflection, pendingReadinessLabels, reflectionProgress, stageForSelectedReflection, unsavedDraftItems } = require(join(dirname(process.env.PREBI_ADJUDICATION_MODULE), 'adjudicationNavigation.js'))
 const { AdjudicationPersistence } = require(persistenceModulePath)
 const { frozenRubricContext } = require(join(dirname(persistenceModulePath), 'frozenRubricContext.js'))
 const { AdjudicationSummary, AdjudicationFooter, AdjudicationTaskProgress, PairwiseContinuation, ReadinessGate, ReferenceContinuation, StageBlockers, UnsavedDraftNotice } = require(join(dirname(persistenceModulePath), 'AdjudicationProgress.js'))
@@ -579,6 +579,22 @@ test('reflection progress and next-open navigation preserve B-C tie agreement an
   })
   assert.equal(nextUnfinishedReflection(finishAll(session), 0), null)
   assert.throws(() => nextUnfinishedReflection(session, 18), /ausgewählte Reflexion ist ungültig/)
+})
+
+test('selecting an unconfirmed reflection keeps reference continuation visible after confirmation', async () => {
+  const { session } = await fixture()
+  const caseId = session.input_bundle.cases[1].case_id
+  const next = resolveCaseKind(session, 'reference_score', caseId)
+
+  for (const previousStage of ['readiness', 'pairwise']) {
+    const selectedStage = stageForSelectedReflection(next, caseId, previousStage)
+    assert.equal(selectedStage, 'reference')
+    const oneConfirmed = confirmReferenceStage(next, caseId, 'E01', now)
+    assert.equal(stageForSelectedReflection(oneConfirmed, caseId, previousStage), 'reference')
+    const bothConfirmed = confirmReferenceStage(oneConfirmed, caseId, 'E02', now)
+    assert.equal(stageForSelectedReflection(bothConfirmed, caseId, selectedStage), 'reference')
+    assert.equal(stageForSelectedReflection(bothConfirmed, caseId, previousStage), previousStage)
+  }
 })
 
 test('agreements carry forward unchanged; disagreement rationale and original values are immutable', async () => {
