@@ -1,4 +1,3 @@
-.rating-shell { --rating-ink: var(--ph-black); --rating-muted: #4c5951; --rating-line: #c4cec5; --rating-paper: var(--ph-white); --rating-green: var(--ph-green); min-height: 100vh; color: var(--rating-ink); background: var(--ph-offwhite); }
 .annotator-field { width: 210px; display: grid; gap: 6px; color: var(--ph-black); font-size: 13px; font-weight: 600; text-align: left; }
 .annotator-field input { height: 34px; padding: 0 9px; border: 1px solid var(--rating-line); border-radius: 4px; background: white; color: var(--rating-ink); font-size: 12px; text-transform: none; }
 .rating-toolbar { min-height: 58px; padding: 9px 26px; display: flex; align-items: center; justify-content: space-between; gap: 14px; border-bottom: 1px solid var(--rating-line); background: #f5f7f3; }
@@ -6,9 +5,6 @@
 .task-tabs button { min-height: 34px; padding: 0 12px; color: #536158; background: transparent; border: 1px solid transparent; border-radius: 4px; font-size: 11px; font-weight: 700; }
 .task-tabs button.active { color: #14583d; background: white; border-color: #cbd7ce; box-shadow: 0 1px 2px #17221d0d; }
 .rating-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.icon-button { min-height: 32px; padding: 0 9px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #38473e; background: white; border: 1px solid #cbd2cc; border-radius: 4px; font-size: 10px; font-weight: 700; }
-.icon-button:hover:not(:disabled) { border-color: var(--rating-green); color: var(--rating-green); }
-.icon-button:disabled { cursor: not-allowed; opacity: .45; }
 .icon-button input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .icon-button.danger { color: #8a3933; }
 .rating-status { min-height: 35px; padding: 8px 26px; display: flex; align-items: center; gap: 8px; color: #43614e; background: #e7efe8; border-bottom: 1px solid #d1dfd4; font-size: 10px; }
@@ -152,12 +148,6 @@
 .rating-footer { max-width: 1120px; margin: 0 auto; padding: 12px 3px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--rating-line); }
 .rating-footer > span, .rating-footer > div { display: flex; align-items: center; gap: 8px; }
 .rating-footer > span { color: #64716a; font-size: 9px; }
-.submit-button { min-height: 34px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; color: white; background: #176b4a; border: 1px solid #115a3d; border-radius: 4px; font-size: 10px; font-weight: 800; }
-.submit-button:hover { background: #115a3d; }
-
-.rating-shell .icon-button { min-height: 44px; font-size: 13px; }
-.rating-shell .submit-button { min-height: 44px; background: var(--ph-green); border-color: var(--ph-green); font-size: 14px; }
-.rating-shell .submit-button:hover { background: var(--ph-moss); }
 .rating-shell .task-tabs button { min-height: 44px; font-size: 13px; }
 .rating-shell .task-tabs button.active { color: var(--ph-moss); }
 .rating-shell .assessment-dimension p, .rating-shell .criterion-heading p, .rating-shell .criterion-anchors, .rating-shell .rubric-dimension p, .rating-shell .rubric-dimension dl { color: var(--ph-black); }

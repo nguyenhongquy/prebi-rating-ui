@@ -53,6 +53,7 @@ const {
   pairwiseReasons,
   adjudicationComplete,
   blindedFeedbackForStage,
+  originalReadinessComments,
   originalReferenceComments,
   confirmFinalStage,
   confirmReferenceStage,
@@ -71,11 +72,11 @@ const {
   validateAdjudicationInputs,
   validateAdjudicationSession,
 } = require(process.env.PREBI_ADJUDICATION_MODULE)
-const { nextUnfinishedReflection, reflectionProgress } = require(join(dirname(process.env.PREBI_ADJUDICATION_MODULE), 'adjudicationNavigation.js'))
+const { adjudicationEditorId, nextUnfinishedReflection, pendingReadinessLabels, reflectionProgress, unsavedDraftItems } = require(join(dirname(process.env.PREBI_ADJUDICATION_MODULE), 'adjudicationNavigation.js'))
 const { AdjudicationPersistence } = require(persistenceModulePath)
 const { frozenRubricContext } = require(join(dirname(persistenceModulePath), 'frozenRubricContext.js'))
-const { AdjudicationSummary, AdjudicationFooter } = require(join(dirname(persistenceModulePath), 'AdjudicationProgress.js'))
-const { adjudicationAnnotationLevel, rubricMarkControls, rubricMarkIsDirty } = require(join(dirname(persistenceModulePath), 'adjudicationAnnotation.js'))
+const { AdjudicationSummary, AdjudicationFooter, AdjudicationTaskProgress, PairwiseContinuation, ReadinessGate, ReferenceContinuation, StageBlockers, UnsavedDraftNotice } = require(join(dirname(persistenceModulePath), 'AdjudicationProgress.js'))
+const { adjudicationAnnotationLevel, decisionDisplayState, decisionSaveStatus, rubricMarkControls, rubricMarkIsDirty } = require(join(dirname(persistenceModulePath), 'adjudicationAnnotation.js'))
 const { validateAdjudicationDrafts, outcomeBaseline, ambiguityBaseline } = require(join(dirname(persistenceModulePath), 'adjudicationDrafts.js'))
 const { createElement } = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
@@ -256,7 +257,7 @@ async function assertRestoreRejectedWithoutWrite(existing, backup) {
   assert.equal(localStorageHarness.writeCount, 0)
 }
 
-test('synthetic E01/E02 imports require explicit mapping, exact hashes, complete matching and attestation', async () => {
+test('synthetic E01/E02 imports verify mapping, exact hashes, complete matching and attestation', async () => {
   const { bundle, sourceBundleHash, sources, attestation, session } = await fixture()
   const summary = await validateAdjudicationInputs(bundle, sourceBundleHash, sources)
   assert.equal(summary.case_count, 18)
@@ -466,6 +467,47 @@ test('progress bars distinguish agreements, consensus, unresolved and pending fo
   }
 })
 
+test('task trackers show local and overall open decisions before and after each task', async () => {
+  const { session } = await fixture()
+  const caseId = session.input_bundle.cases[0].case_id
+  const markup = (current, stage, position) => renderToStaticMarkup(createElement(AdjudicationTaskProgress, {
+    stage, records: current.records, caseId, position,
+  }))
+  for (const [stage, label, overall] of [
+    ['reference', 'Reflexionsbewertung', '27 von 54 bearbeitet · 27 offen'],
+    ['readiness', 'Freigabebereitschaft', '51 von 54 bearbeitet · 3 offen'],
+    ['pairwise', 'Paarpräferenz', '18 von 54 bearbeitet · 36 offen'],
+  ]) {
+    for (const position of ['start', 'end']) {
+      const output = markup(session, stage, position)
+      assert.match(output, new RegExp(`${label}: Fortschritt ${position === 'start' ? 'vor' : 'nach'} den Entscheidungen`))
+      assert.match(output, /Diese Reflexion: 1 von 3 bearbeitet · 2 offen/)
+      assert.ok(output.includes(`Alle Reflexionen: ${overall}`))
+    }
+  }
+  let next = resolveCaseKind(session, 'reference_score', caseId)
+  next = confirmReferenceStage(confirmReferenceStage(next, caseId, 'E01', now), caseId, 'E02', now)
+  const pending = next.records.find(record => record.case_id === caseId && record.judgment_type === 'release_readiness' && record.status === 'pending')
+  next = setAdjudicationOutcome(next, pending.unit_id, 'unresolved', undefined, 'Keine Einigung.', now)
+  for (const position of ['start', 'end']) {
+    const output = markup(next, 'readiness', position)
+    assert.match(output, /Diese Reflexion: 2 von 3 bearbeitet · 1 offen/)
+    assert.match(output, /Alle Reflexionen: 52 von 54 bearbeitet · 2 offen/)
+    assert.match(output, /1 ungelöst dokumentiert/)
+  }
+  next = resolveCaseKind(next, 'release_readiness', caseId)
+  const completed = markup(next, 'readiness', 'end')
+  assert.match(completed, /class="is-complete"><strong>Diese Reflexion: 3 von 3 bearbeitet · 0 offen<\/strong><span class="adjudication-progress-status">Abgeschlossen/)
+  assert.match(completed, /class="is-open"><strong>Alle Reflexionen: 53 von 54 bearbeitet · 1 offen<\/strong><span class="adjudication-progress-status">Offen/)
+  const edited = renderToStaticMarkup(createElement(AdjudicationTaskProgress, { stage: 'readiness', records: next.records, caseId, position: 'end', dirty: true }))
+  assert.match(edited, /class="is-open"><strong>Diese Reflexion: 3 von 3 bearbeitet · 0 offen<\/strong><span class="adjudication-progress-status">Änderungen offen/)
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  for (const stage of ['reference', 'readiness', 'pairwise']) {
+    assert.match(workbench, new RegExp(`<AdjudicationTaskProgress stage="${stage}"[^>]*position="start"`))
+    assert.match(workbench, new RegExp(`<AdjudicationTaskProgress stage="${stage}"[^>]*position="end"`))
+  }
+})
+
 test('reflection progress and next-open navigation preserve B-C tie agreement and stage gating', async () => {
   const { session } = await fixture(undefined, { bCTieCaseIndexes: [0], readinessMismatchCaseIndexes: [1] })
   const [firstCase, secondCase] = session.input_bundle.cases
@@ -606,7 +648,209 @@ test('reflection summary clearly indicates its collapse action', () => {
   const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
   const styles = readFileSync(new URL('../src/AdjudicationWorkbench.css', import.meta.url), 'utf8')
   assert.match(workbench, /adjudication-reflection-action"\>\{expanded \? 'Einklappen' : 'Ausklappen'\}/)
+  assert.match(workbench, /setExpanded\(false\); summaryRef\.current\?\.focus\(\).*Reflexion einklappen/)
   assert.match(styles, /\.adjudication-reflection > summary \{[^}]*cursor: pointer !important/)
+  assert.match(styles, /\.adjudication-reflection-collapse \{[^}]*margin-left: auto; display: flex;/)
+})
+
+test('readiness gate identifies the remaining feedback and explains how to unlock pairwise comparison', async () => {
+  const { session } = await fixture()
+  const evaluationCase = session.input_bundle.cases[0]
+  const caseId = evaluationCase.case_id
+  const labelFor = candidateId => Object.entries(evaluationCase.display_order).find(([, id]) => id === candidateId)[0]
+  const firstLabel = labelFor(evaluationCase.candidates[0].candidate_id)
+  const secondLabel = labelFor(evaluationCase.candidates[1].candidate_id)
+  assert.deepEqual(new Set(pendingReadinessLabels(session, caseId)), new Set([firstLabel, secondLabel]))
+  const blocked = renderToStaticMarkup(createElement(ReadinessGate, { pendingLabels: pendingReadinessLabels(session, caseId) }))
+  assert.match(blocked, /Paarpräferenz ist noch gesperrt/)
+  assert.ok(blocked.includes(`Feedback ${firstLabel}`) && blocked.includes(`Feedback ${secondLabel}`))
+  assert.match(blocked, /als ungelöst/)
+
+  let next = resolveCaseKind(session, 'reference_score', caseId)
+  next = confirmReferenceStage(confirmReferenceStage(next, caseId, 'E01', now), caseId, 'E02', now)
+  const first = next.records.find(record => record.case_id === caseId && record.judgment_type === 'release_readiness' && record.candidate_id === evaluationCase.candidates[0].candidate_id)
+  next = setAdjudicationOutcome(next, first.unit_id, 'unresolved', undefined, 'Keine Einigung.', now)
+  assert.deepEqual(pendingReadinessLabels(next, caseId), [secondLabel])
+  assert.equal(readinessStageComplete(next, caseId), false)
+  next = resolveCaseKind(next, 'release_readiness', caseId)
+  assert.deepEqual(pendingReadinessLabels(next, caseId), [])
+  assert.equal(readinessStageComplete(next, caseId), true)
+  assert.match(renderToStaticMarkup(createElement(ReadinessGate, { pendingLabels: [] })), /Paarvergleiche sind freigegeben/)
+  const dirty = renderToStaticMarkup(createElement(ReadinessGate, { pendingLabels: [], dirty: true }))
+  assert.match(dirty, /ungespeicherten Eingaben/)
+  assert.doesNotMatch(dirty, /Paarvergleiche sind freigegeben/)
+})
+
+test('stage blockers appear consistently at the top and end as gates change', () => {
+  const props = { stage: 'reference', dirty: false, referenceConfirmed: false, readinessComplete: false, pairwiseComplete: false }
+  const render = (values, position) => renderToStaticMarkup(createElement(StageBlockers, { ...values, position }))
+  for (const position of ['header', 'end']) {
+    const reference = render(props, position)
+    assert.match(reference, /beide Referenzbestätigungen/)
+    assert.equal(render({ ...props, referenceConfirmed: true }, position), '')
+    const readiness = render({ ...props, stage: 'readiness', referenceConfirmed: true }, position)
+    assert.match(readiness, /alle drei Freigabeurteile/)
+    assert.equal(render({ ...props, stage: 'readiness', referenceConfirmed: true, readinessComplete: true }, position), '')
+    assert.match(render({ ...props, stage: 'pairwise', referenceConfirmed: true, readinessComplete: true }, position), /Paarpräferenzen offen/)
+    assert.equal(render({ ...props, stage: 'pairwise', referenceConfirmed: true, readinessComplete: true, pairwiseComplete: true }, position), '')
+    const dirty = render({ ...props, dirty: true }, position)
+    assert.match(dirty, /Ungespeicherte Eingaben/)
+    assert.doesNotMatch(dirty, /Referenzbestätigungen/)
+    assert.equal(render({ ...props, stage: 'confirmation' }, position), '')
+  }
+  assert.match(render(props, 'end'), /Hinweise zu weiteren Schritten/)
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.equal((workbench.match(/<StageBlockers \{\.\.\.blockerProps\} position="end" \/>/g) ?? []).length, 3)
+  assert.match(workbench, /<StageBlockers \{\.\.\.blockerProps\} position="header" \/>/)
+})
+
+test('decision display distinguishes pending, completed, unresolved and unsaved edits', () => {
+  assert.equal(decisionDisplayState('pending', false), 'open')
+  assert.equal(decisionDisplayState('agreed_without_adjudication', false), 'complete')
+  assert.equal(decisionDisplayState('consensus', false), 'complete')
+  assert.equal(decisionDisplayState('unresolved', false), 'unresolved')
+  assert.equal(decisionDisplayState('consensus', true), 'open')
+  assert.equal(decisionDisplayState('unresolved', true), 'open')
+})
+
+test('unsaved draft warning identifies affected editors and clears only after every part is resolved', async () => {
+  const { session } = await fixture()
+  const evaluationCase = session.input_bundle.cases[0]
+  const records = session.records.filter(record => record.case_id === evaluationCase.case_id)
+  const reference = records.find(record => record.judgment_type === 'reference_score')
+  const readiness = records.find(record => record.judgment_type === 'release_readiness')
+  const pair = records.find(record => record.judgment_type === 'pairwise_preference')
+  const otherCase = session.records.find(record => record.case_id !== evaluationCase.case_id)
+  const dirty = new Set([
+    `${reference.unit_id}:outcome`, `${reference.unit_id}:ambiguity`,
+    `${readiness.unit_id}:outcome`, `${pair.unit_id}:outcome`, `${otherCase.unit_id}:outcome`,
+  ])
+  const items = unsavedDraftItems(session, evaluationCase.case_id, dirty)
+  assert.equal(items.length, 3)
+  const ref = items.find(item => item.id === adjudicationEditorId(reference.unit_id))
+  assert.equal(ref.outcome, true)
+  assert.equal(ref.ambiguity, true)
+  assert.match(ref.label, new RegExp(reference.dimension_id))
+  const label = Object.entries(evaluationCase.display_order).find(([, candidate]) => candidate === readiness.candidate_id)[0]
+  assert.ok(items.some(item => item.label === `Feedback ${label}`))
+  assert.ok(items.some(item => item.label === `Paar ${pair.pair_key.replace('-', '–')}`))
+  const markup = renderToStaticMarkup(createElement(UnsavedDraftNotice, { items }))
+  assert.match(markup, /Ein Entwurf ist auch bei lokaler Zwischenspeicherung noch keine übernommene Entscheidung/)
+  assert.ok(markup.includes(`href="#${encodeURIComponent(ref.id)}"`))
+  assert.match(markup, /Rubrikmarkierung speichern/)
+  dirty.delete(`${reference.unit_id}:outcome`)
+  assert.equal(unsavedDraftItems(session, evaluationCase.case_id, dirty).find(item => item.id === ref.id).outcome, false)
+  assert.equal(unsavedDraftItems(session, evaluationCase.case_id, dirty).find(item => item.id === ref.id).ambiguity, true)
+  dirty.clear()
+  assert.equal(UnsavedDraftNotice({ items: unsavedDraftItems(session, evaluationCase.case_id, dirty) }), null)
+
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.equal((workbench.match(/<UnsavedDraftNotice items=\{draftItems\}/g) ?? []).length, 3)
+  assert.match(workbench, /Bestätigung noch nicht möglich:.*offene Referenzurteile/)
+})
+
+test('readiness consensus uses radios and changing the outcome clears the previous reason', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /reference \|\| record\.judgment_type === 'release_readiness'[\s\S]*?type="radio"/)
+  assert.match(workbench, /const nextReason = reference \|\| value === selected \? primaryReason : ''/)
+  assert.match(workbench, /updateOutcomeDraft\(value, rationale, nextReason\)/)
+  assert.match(workbench, /<ReadinessGate pendingLabels=\{pendingReadinessLabels\(session, activeCase\.case_id\)\}/)
+})
+
+test('confirmed reference offers guarded continuation to the next reflection or readiness', () => {
+  const actions = []
+  const props = {
+    confirmed: true, disabled: false, hasNextReflection: true,
+    onNextReflection: () => actions.push('next'),
+    onReadiness: () => actions.push('readiness'),
+  }
+  assert.equal(ReferenceContinuation({ ...props, confirmed: false }), null)
+  const panel = ReferenceContinuation(props)
+  const [, next, readiness] = panel.props.children
+  assert.equal(next.props.disabled, false)
+  assert.equal(readiness.props.disabled, false)
+  next.props.onClick()
+  readiness.props.onClick()
+  assert.deepEqual(actions, ['next', 'readiness'])
+
+  const [, disabledNext, disabledReadiness] = ReferenceContinuation({ ...props, disabled: true }).props.children
+  assert.equal(disabledNext.props.disabled, true)
+  assert.equal(disabledReadiness.props.disabled, true)
+  const last = ReferenceContinuation({ ...props, hasNextReflection: false })
+  assert.equal(last.props.children[1].props.disabled, true)
+  assert.match(renderToStaticMarkup(last), /Dies ist die letzte Reflexion/)
+
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /confirmed=\{refConfirmed\}[\s\S]*?disabled=\{hasDirtyEditors \|\| Boolean\(session\.finalized_at\)\}/)
+  assert.match(workbench, /hasNextReflection=\{activeCaseIndex \+ 1 < cases\.length\}/)
+  assert.match(workbench, /onNextReflection=\{\(\) => \{ setActiveCaseIndex\(activeCaseIndex \+ 1\); setActiveStage\('reference'\)/)
+  assert.match(workbench, /onReadiness=\{\(\) => \{ setActiveStage\('readiness'\)/)
+})
+
+test('completed pairwise agreements explain global confirmation blockers and offer the appropriate next step', async () => {
+  const { bundle, sourceBundleHash, sources, attestation } = await fixture()
+  const first = bundle.cases[0]
+  const e01 = JSON.parse(sources.E01.raw_json)
+  const e02 = JSON.parse(sources.E02.raw_json)
+  e02.cases[0].pairwise_preferences = structuredClone(e01.cases[0].pairwise_preferences)
+  const raw_json = JSON.stringify(e02)
+  const updatedSources = { ...sources, E02: { ...sources.E02, raw_json, sha256: await sha256Text(raw_json) } }
+  let session = await createAdjudicationSession(bundle, sourceBundleHash, updatedSources, {
+    ...attestation, source_export_sha256: { E01: sources.E01.sha256, E02: updatedSources.E02.sha256 },
+  }, now)
+  session = resolveCaseKind(session, 'reference_score', first.case_id)
+  session = confirmReferenceStage(confirmReferenceStage(session, first.case_id, 'E01', now), first.case_id, 'E02', now)
+  session = resolveCaseKind(session, 'release_readiness', first.case_id)
+  const pairs = session.records.filter(record => record.case_id === first.case_id && record.judgment_type === 'pairwise_preference')
+  assert.equal(pairs.length, 3)
+  assert.ok(pairs.every(record => record.status === 'agreed_without_adjudication'))
+  assert.equal(reflectionProgress(session, first.case_id).complete, true)
+  assert.equal(adjudicationComplete(session), false)
+  const next = nextUnfinishedReflection(session, 0)
+  assert.equal(next.caseIndex, 1)
+  assert.equal(next.stage, 'reference')
+  const actions = []
+  const props = {
+    reflectionComplete: true, dirty: false, finalizationReady: false,
+    pendingJudgments: session.records.filter(record => record.status === 'pending').length,
+    unconfirmedReflections: bundle.cases.filter(item => !referenceStageConfirmed(session, item.case_id)).length,
+    nextReflectionNumber: next.caseIndex + 1,
+    onNextReflection: () => actions.push('next'),
+  }
+  const output = renderToStaticMarkup(createElement(PairwiseContinuation, props))
+  assert.match(output, /Diese Reflexion ist abgeschlossen/)
+  assert.match(output, new RegExp(`${props.pendingJudgments} Urteile über alle Reflexionen hinweg`))
+  assert.match(output, /In 17 Reflexionen sind die Referenzbewertungen noch nicht von beiden bestätigt/)
+  assert.match(output, /Nächste offene Reflexion · 2/)
+  PairwiseContinuation(props).props.children[3].props.onClick()
+  assert.deepEqual(actions, ['next'])
+  const referenceOnly = renderToStaticMarkup(createElement(PairwiseContinuation, { ...props, pendingJudgments: 0, unconfirmedReflections: 1 }))
+  assert.doesNotMatch(referenceOnly, /Urteile über alle Reflexionen hinweg/)
+  assert.match(referenceOnly, /In 1 Reflexion sind/)
+  const ready = { ...props, finalizationReady: true, pendingJudgments: 0, unconfirmedReflections: 0, nextReflectionNumber: null }
+  assert.equal(PairwiseContinuation(ready), null)
+  assert.equal(PairwiseContinuation({ ...props, dirty: true }), null)
+  assert.equal(PairwiseContinuation({ ...props, reflectionComplete: false }), null)
+  assert.match(renderToStaticMarkup(createElement(PairwiseContinuation, { ...props, nextReflectionNumber: null })), /role="alert"/)
+})
+
+test('final review stays in pairwise and is unavailable for incomplete or dirty work', async () => {
+  const { session } = await fixture()
+  let ready = finishAll(session)
+  assert.equal(adjudicationComplete(session), false)
+  assert.equal(adjudicationComplete(ready), true)
+  ready = confirmFinalStage(ready, 'E01', now)
+  assert.equal(ready.finalized_at, null)
+  const finalized = confirmFinalStage(ready, 'E02', now)
+  assert.ok(finalized.finalized_at)
+  assert.ok(createAdjudicationExport(finalized))
+
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(workbench, /4 · Gemeinsame Bestätigung/)
+  assert.match(workbench, /displayStage === 'pairwise' && <main[\s\S]*?allDone && !hasDirtyEditors && <section id="adjudication-final-review"/)
+  assert.match(workbench, /next\.finalized_at \? 'pairwise' : 'reference'/)
+  assert.match(workbench, /session\.finalized_at && <section className="adjudication-correction"/)
+  assert.match(workbench, /if \(!session \|\| dirtyEditors\.size > 0\) return/)
 })
 
 test('original reference comments stay attached to their expert and dimension', async () => {
@@ -621,6 +865,40 @@ test('original reference comments stay attached to their expert and dimension', 
   const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
   assert.match(workbench, /className="adjudication-original-comment"/)
   assert.match(workbench, /originalComments=\{originalCommentsBySource\.get\(record\.case_id\)/)
+})
+
+test('original readiness explanations stay attached to their case, candidate and expert', async () => {
+  const { bundle, sourceBundleHash, sources, attestation } = await fixture()
+  const first = bundle.cases[0]
+  const second = bundle.cases[1]
+  const [candidateA, candidateB, candidateC] = first.candidates.map(candidate => candidate.candidate_id)
+  const exports = Object.fromEntries(['E01', 'E02'].map(role => [role, JSON.parse(sources[role].raw_json)]))
+  exports.E01.cases[0].explanations = { [candidateA]: ' First expert.\nSecond line. ', [candidateB]: '  ' }
+  exports.E02.cases[0].explanations = { [candidateA]: 'Second expert.', [candidateC]: 'Other feedback.' }
+  exports.E01.cases[1].explanations = { [second.candidates[0].candidate_id]: 'Other reflection.' }
+  const updatedSources = {}
+  for (const role of ['E01', 'E02']) {
+    const raw_json = JSON.stringify(exports[role])
+    updatedSources[role] = { ...sources[role], raw_json, sha256: await sha256Text(raw_json) }
+  }
+  await validateAdjudicationInputs(bundle, sourceBundleHash, updatedSources)
+  const session = await createAdjudicationSession(bundle, sourceBundleHash, updatedSources, {
+    ...attestation, source_export_sha256: { E01: updatedSources.E01.sha256, E02: updatedSources.E02.sha256 },
+  }, now)
+  const comments = originalReadinessComments(session)
+  assert.deepEqual(comments.get(first.case_id).get(candidateA), { E01: 'First expert.\nSecond line.', E02: 'Second expert.' })
+  assert.equal(comments.get(first.case_id).get(candidateB), undefined)
+  assert.deepEqual(comments.get(first.case_id).get(candidateC), { E02: 'Other feedback.' })
+  assert.deepEqual(comments.get(second.case_id).get(second.candidates[0].candidate_id), { E01: 'Other reflection.' })
+  assert.equal(comments.get(bundle.cases[2].case_id), undefined)
+  assert.equal(originalReadinessComments((await fixture()).session).size, 0)
+  assert.deepEqual(session.source_exports, updatedSources)
+
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /originalComments=\{readinessCommentsBySource\.get\(record\.case_id\)\?\.get\(candidateId\)\}/)
+  assert.match(workbench, /const comment = originalComments\?\.\[role\]/)
+  assert.match(workbench, /Ursprüngliche Begründung/)
+  assert.match(workbench, /value === 'ready'[\s\S]*?früheren Freigabeentscheidung/)
 })
 
 test('rubric marking controls expose clear action and accurate persistence status', async () => {
@@ -651,10 +929,30 @@ test('optional rubric marks are clean when omitted or restored to the saved stat
   assert.equal(rubricMarkIsDirty({ dimension_id: 'SW', explanation: 'Old' }, new Set(), 'Old'), false)
 })
 
-test('adjudication annotation levels retain non-band and zero-band source values', () => {
-  assert.equal(adjudicationAnnotationLevel('Band 2'), 'Band B')
-  assert.equal(adjudicationAnnotationLevel('Band 0'), 'Band 0')
-  assert.equal(adjudicationAnnotationLevel('ausgeprägt'), 'ausgeprägt')
+test('adjudication displays only recognized nonzero annotation bands', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.deepEqual(['Band 0', 'Band 0 (prüfbedürftig)', 'Band 1', 'Band 2 (prüfbedürftig)', 'Band 3', 'Band A', 'Band C (prüfbedürftig)', 'ausgeprägt']
+    .map(adjudicationAnnotationLevel).filter(band => band !== null), ['Band A', 'Band B (prüfbedürftig)', 'Band C', 'Band A', 'Band C (prüfbedürftig)'])
+  assert.match(workbench, /band: adjudicationAnnotationLevel\(annotation\.level\)[\s\S]*?\.filter\(annotation => annotation\.band !== null\)/)
+})
+
+test('decision acknowledgement reflects persistence and never claims a failed save succeeded', () => {
+  assert.equal(decisionSaveStatus(false, 'saved'), '')
+  assert.match(decisionSaveStatus(true, 'saving'), /Speicherung läuft/)
+  assert.match(decisionSaveStatus(true, 'error'), /nicht lokal gespeichert/)
+  assert.equal(decisionSaveStatus(true, 'saved'), 'Entscheidung lokal gespeichert.')
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(workbench, /className="adjudication-decision-status" role="status"/)
+  assert.match(workbench, /setOutcomeAcknowledged\(false\)[\s\S]*?onDraft\(record\.unit_id, 'outcome'/)
+})
+
+test('marking actions share a row and researcher ID fields are stacked', () => {
+  const workbench = readFileSync(new URL('../src/AdjudicationWorkbench.tsx', import.meta.url), 'utf8')
+  const styles = readFileSync(new URL('../src/AdjudicationWorkbench.css', import.meta.url), 'utf8')
+  assert.match(workbench, /className="adjudication-ambiguity-actions"[\s\S]*?Auswahl speichern<\/button>[\s\S]*?Markierung entfernen<\/button>\s*<\/div>/)
+  assert.match(styles, /\.adjudication-ambiguity-actions \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
+  assert.doesNotMatch(styles, /\.adjudication-ambiguity-actions\s*\{[^}]*grid-template-columns: 1fr/)
+  assert.match(styles, /\.adjudication-attestation \.annotator-field \{[^}]*display: grid/)
 })
 
 test('rubric categories validate, export, and preserve older unclassified flags', async () => {
@@ -1573,8 +1871,27 @@ test('setup prioritizes saved sessions, resumes them safely, and shows only thre
   assert.match(workbench, /\$\{role\}-Export auswählen/)
   assert.match(workbench, /const roles: ExpertRole\[\] = \['E01', 'E02'\]/)
   assert.match(workbench, /adjudication-backup-import/)
-  assert.match(createHandler, /!mappingConfirmed \|\| !frozenEvidenceConfirmed/)
-  assert.match(workbench, /checked=\{mappingConfirmed\}/)
-  assert.match(workbench, /checked=\{frozenEvidenceConfirmed\}/)
+  assert.doesNotMatch(createHandler, /mappingConfirmed|frozenEvidenceConfirmed/)
+  assert.doesNotMatch(workbench, /Ich bestätige die Zuordnung|Ich bestätige für Baseline/)
+  assert.match(workbench, /Adjudikation starten/)
+  assert.match(workbench, /disabled=\{Boolean\(recoveryError\) \|\| savedSessionsLoading\}/)
+  assert.match(createHandler, /if \(!inputs\.bundle \|\| !sourcePair \|\| !check\.summary\) return/)
   assert.match(workbench, /attests_completed_frozen_evidence: true as const/)
+})
+
+test('adjudication start screen loads shared button styles and defines responsive hierarchy', () => {
+  const shell = readFileSync(new URL('../src/AppShell.tsx', import.meta.url), 'utf8')
+  const shellStyles = readFileSync(new URL('../src/AppShell.css', import.meta.url), 'utf8')
+  const ratingStyles = readFileSync(new URL('../src/RatingWorkbench.css', import.meta.url), 'utf8')
+  const adjudicationStyles = readFileSync(new URL('../src/AdjudicationWorkbench.css', import.meta.url), 'utf8')
+
+  assert.match(shell, /import '\.\/AppShell\.css'/)
+  assert.match(shellStyles, /\.rating-shell \{[^}]*--rating-line: #c4cec5/)
+  assert.match(shellStyles, /\.icon-button \{[^}]*display: inline-flex[^}]*border: 1px solid[^}]*font-weight: 700/)
+  assert.match(shellStyles, /\.rating-shell \.submit-button \{[^}]*background: var\(--ph-green\)/)
+  assert.doesNotMatch(ratingStyles, /^\.icon-button \{|^\.submit-button \{/m)
+  assert.match(adjudicationStyles, /\.adjudication-start \{ width: min\(100%, 680px\);/)
+  assert.match(adjudicationStyles, /\.adjudication-start \.submit-button \{[^}]*min-height: 48px[^}]*font-size: 16px/)
+  assert.match(adjudicationStyles, /\.adjudication-start \.icon-button \{[^}]*width: 100%[^}]*min-height: 44px/)
+  assert.match(adjudicationStyles, /\.adjudication-start \.start-description \{[^}]*line-height: 1\.55/)
 })

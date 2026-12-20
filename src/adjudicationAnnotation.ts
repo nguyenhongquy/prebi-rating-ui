@@ -1,8 +1,20 @@
 import type { AdjudicationRecord, RubricAmbiguityCategory } from './adjudication'
 import { humanAnnotationBand } from './pairwiseEvaluationValidation'
 
-export function adjudicationAnnotationLevel(level: string): string {
-  return humanAnnotationBand(level) ?? level
+export function adjudicationAnnotationLevel(level: string): string | null {
+  return humanAnnotationBand(level) ?? (/^\s*Band\s+[ABC]\b/.test(level) ? level.trim() : null)
+}
+
+export function decisionSaveStatus(acknowledged: boolean, persistence: 'saving' | 'saved' | 'error'): string {
+  if (!acknowledged) return ''
+  if (persistence === 'saving') return 'Entscheidung übernommen; lokale Speicherung läuft …'
+  if (persistence === 'error') return 'Entscheidung nicht lokal gespeichert. Beachten Sie den Speicherfehler.'
+  return 'Entscheidung lokal gespeichert.'
+}
+
+export function decisionDisplayState(status: AdjudicationRecord['status'], dirty: boolean): 'open' | 'complete' | 'unresolved' {
+  if (dirty || status === 'pending') return 'open'
+  return status === 'unresolved' ? 'unresolved' : 'complete'
 }
 
 export function rubricMarkIsDirty(

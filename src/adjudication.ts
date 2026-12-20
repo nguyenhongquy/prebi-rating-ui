@@ -406,38 +406,43 @@ function buildRecords(bundle: PairwiseInputBundle, e01: Map<string, Record<strin
   return records
 }
 
-export function originalReferenceComments(
+function originalSourceComments(
   session: Pick<AdjudicationSession, 'source_exports'>,
+  kind: 'reference' | 'readiness',
 ): Map<string, Map<string, Partial<Record<ExpertRole, string>>>> {
   const commentsByCase = new Map<string, Map<string, Partial<Record<ExpertRole, string>>>>()
   for (const role of roles) {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(session.source_exports[role].raw_json) as unknown
-    } catch {
-      throw new Error(`${role}-Originalexport enthält kein gültiges JSON.`)
-    }
-    const exportData = object(parsed, `${role}-Originalexport ist ungültig.`)
+    const exportData = parseSource(session.source_exports[role], role)
     if (!Array.isArray(exportData.cases)) throw new Error(`${role}-Originalexport enthält keine Fälle.`)
     for (const rawCase of exportData.cases) {
       const sourceCase = object(rawCase, `${role}-Originalexport enthält einen ungültigen Fall.`)
       if (typeof sourceCase.case_id !== 'string') throw new Error(`${role}-Originalexport enthält eine ungültige Fall-ID.`)
-      const scores = object(sourceCase.reference_scores, `${role}-Originalexport enthält ungültige Referenzbewertungen.`)
-      for (const [dimensionId, rawScore] of Object.entries(scores)) {
-        const score = object(rawScore, `${role}-Originalexport enthält einen ungültigen Referenzwert.`)
-        if (score.comment !== undefined && typeof score.comment !== 'string') {
-          throw new Error(`${role}-Originalexport enthält einen ungültigen Referenzkommentar.`)
+      const entries = kind === 'reference'
+        ? object(sourceCase.reference_scores, `${role}-Originalexport enthält ungültige Referenzbewertungen.`)
+        : sourceCase.explanations === undefined ? {} : object(sourceCase.explanations, `${role}-Originalexport enthält ungültige Freigabebegründungen.`)
+      for (const [key, value] of Object.entries(entries)) {
+        const comment = kind === 'reference' ? object(value, `${role}-Originalexport enthält einen ungültigen Referenzwert.`).comment : value
+        if (comment !== undefined && typeof comment !== 'string') {
+          throw new Error(`${role}-Originalexport enthält einen ungültigen ${kind === 'reference' ? 'Referenzkommentar' : 'Freigabekommentar'}.`)
         }
-        if (typeof score.comment !== 'string' || !score.comment.trim()) continue
+        if (typeof comment !== 'string' || !comment.trim()) continue
         const caseComments = commentsByCase.get(sourceCase.case_id) ?? new Map<string, Partial<Record<ExpertRole, string>>>()
-        const dimensionComments = caseComments.get(dimensionId) ?? {}
-        dimensionComments[role] = score.comment.trim()
-        caseComments.set(dimensionId, dimensionComments)
+        const unitComments = caseComments.get(key) ?? {}
+        unitComments[role] = comment.trim()
+        caseComments.set(key, unitComments)
         commentsByCase.set(sourceCase.case_id, caseComments)
       }
     }
   }
   return commentsByCase
+}
+
+export function originalReferenceComments(session: Pick<AdjudicationSession, 'source_exports'>) {
+  return originalSourceComments(session, 'reference')
+}
+
+export function originalReadinessComments(session: Pick<AdjudicationSession, 'source_exports'>) {
+  return originalSourceComments(session, 'readiness')
 }
 
 function attestationValue(value: unknown): Attestation {
