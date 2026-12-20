@@ -26,6 +26,8 @@ try {
   if (authorizationCompilation.status !== 0) throw new Error('Could not compile workspace authorizations for tests.')
   const testFiles = process.argv.includes('--m9-wp8')
     ? ['tests/m9-wp8.browser.test.mjs']
+    : process.argv.includes('--lecturer-pilot-browser')
+    ? ['tests/lecturerPilot.browser.test.mjs']
     : process.argv.includes('--m9-wp7')
     ? ['tests/m9-wp7.browser.test.mjs']
     : process.argv.includes('--wp7-export')
@@ -90,6 +92,9 @@ try {
       PREBI_FEEDBACK_GENERATION_MODULE: join(temporaryDirectory, 'feedbackGeneration.js'),
       PREBI_FEEDBACK_GENERATION_PRESENTATION_MODULE: join(temporaryDirectory, 'feedbackGenerationPresentation.js'),
       PREBI_GENERATION_LIFECYCLE_MODULE: join(temporaryDirectory, 'generationLifecycle.js'),
+      PREBI_BACKEND_ROOT: process.env.PREBI_BACKEND_ROOT ?? '',
+      PREBI_PYTHON: process.env.PREBI_PYTHON ?? 'python3',
+      PREBI_STATIC_DIR: join(projectRoot, 'dist-lecturer-pilot'),
     },
   })
   process.exitCode = result.status ?? 1

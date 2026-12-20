@@ -23,6 +23,7 @@ test('lecturer artifact includes only lecturer entry assets and nonsecret source
   assert.ok(relativeFiles.includes('lecturer.html'))
   assert.ok(relativeFiles.includes('PReBi_Logo.png'))
   assert.ok(relativeFiles.includes('ph-ludwigsburg-logo.png'))
+  assert.ok(relativeFiles.includes('fonts/Figtree/Figtree-Regular.ttf'))
   assert.equal(relativeFiles.some(path => path.includes('/examples/')), false)
   assert.equal(relativeFiles.some(path => /synthetic|pairwise|expert|ratingworkbench|reviewworkbench/i.test(path)), false)
 

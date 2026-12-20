@@ -69,6 +69,31 @@ export function syntheticPdf(content, { password = null, image = false, unicode 
   return Buffer.concat([...chunks, Buffer.from(xref + trailer)])
 }
 
+export function syntheticMultiPagePdf(contents) {
+  if (contents.length < 2) throw new RangeError('A multi-page synthetic PDF needs at least two pages.')
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${contents.map((_, index) => `${3 + index * 3} 0 R`).join(' ')}] /Count ${contents.length} >>`,
+    ...contents.flatMap((content, index) => [
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${4 + index * 3} 0 R >> >> /Contents ${5 + index * 3} 0 R >>`,
+      `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`,
+      `<< /Length ${Buffer.byteLength(content, 'ascii')} >>\nstream\n${content}\nendstream`,
+    ]),
+  ]
+  const chunks = [Buffer.from('%PDF-1.4\n')]
+  const offsets = [0]
+  let offset = chunks[0].length
+  for (const [index, object] of objects.entries()) {
+    offsets.push(offset)
+    const chunk = Buffer.from(`${index + 1} 0 obj\n${object}\nendobj\n`)
+    chunks.push(chunk)
+    offset += chunk.length
+  }
+  const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.slice(1).map(value => `${String(value).padStart(10, '0')} 00000 n \n`).join('')}`
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`
+  return Buffer.concat([...chunks, Buffer.from(xref + trailer)])
+}
+
 export const columnsPdf = () => syntheticPdf('BT /F1 12 Tf 40 730 Td (LEFT TOP) Tj ET\nBT /F1 12 Tf 40 700 Td (LEFT BOTTOM) Tj ET\nBT /F1 12 Tf 320 730 Td (RIGHT TOP) Tj ET\nBT /F1 12 Tf 320 700 Td (RIGHT BOTTOM) Tj ET')
 export const pseudonymPdf = () => syntheticPdf('BT /F1 12 Tf 40 730 Td (Student Example: pseudonym required.) Tj ET')
 export const imageOnlyPdf = () => syntheticPdf('q 100 0 0 100 100 500 cm /Im1 Do Q', { image: true })

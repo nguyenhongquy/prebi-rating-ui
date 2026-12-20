@@ -31,6 +31,11 @@ function lecturerBuildAssets(): Plugin {
       }
       this.emitFile({
         type: 'asset',
+        fileName: 'fonts/Figtree/Figtree-Regular.ttf',
+        source: readFileSync(resolve(root, 'public/fonts/Figtree/Figtree-Regular.ttf')),
+      })
+      this.emitFile({
+        type: 'asset',
         fileName: 'prebi-build-manifest.json',
         source: JSON.stringify({
           build_variant: 'lecturer-pilot',
